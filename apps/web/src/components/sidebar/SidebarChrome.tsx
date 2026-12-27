@@ -6,7 +6,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 
 import { APP_VERSION } from "../../branding";
 import { cn } from "../../lib/utils";
-import { T3Wordmark } from "../T3Wordmark";
+import { MXCodeLogo } from "../MXCodeLogo";
 import {
   SidebarFooter,
   SidebarMenu,
@@ -112,15 +112,7 @@ function SidebarBrand() {
 }
 
 function SidebarBrandMark() {
-  return (
-    <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
-      <T3Wordmark aria-label="MX" className="h-[1cap] w-auto shrink-0" />
-      <span className="truncate text-muted-foreground [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1">
-        {/* oxlint-disable-next-line mxcode/no-untranslated-copy -- product wordmark */}
-        {"Code"}
-      </span>
-    </span>
-  );
+  return <MXCodeLogo className="block w-20 max-w-full" />;
 }
 
 function SidebarUtilityItem({

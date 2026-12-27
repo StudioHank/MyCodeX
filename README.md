@@ -1,8 +1,13 @@
 <p align="center">
-  <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="MX Code logo" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./apps/web/public/MXCode-Dark.svg" />
+    <img src="./apps/web/public/MXCode-Light.svg" width="320" alt="MXCode" />
+  </picture>
 </p>
 
-<h1 align="center">MX Code</h1>
+<h1 align="center">MXCode</h1>
+
+<p align="center"><strong>Mind × Code</strong> · 思维与代码的融合<br />Think it. Build it. 所想，即所创。</p>
 
 <p align="center">面向多种编程代理（Coding Agents）的开源统一控制平面。</p>
 
@@ -14,16 +19,16 @@
 </p>
 
 <p align="center">
-  <img src="./.github/readme/hero.webp" width="100%" alt="MX Code 界面预览" />
+  <img src="./.github/readme/hero.webp" width="100%" alt="MXCode 界面预览" />
 </p>
 
-**MX Code**（MyCodeX）是一个开源的本地优先编程代理工作台。它在你的机器上运行并统一管理各类 Coding Agent，通过同一个高速桌面端与 Web 界面完成对话、权限审批、代码审查与源码提交。
+**MXCode**（MyCodeX）是一个开源的本地优先编程代理工作台。它在你的机器上运行并统一管理各类 Coding Agent，通过同一个高速桌面端与 Web 界面完成对话、权限审批、代码审查与源码提交。
 
-项目基于开源的 [T3 Code](https://github.com/pingdotgg/t3code) 演进并完成全量 MX Code 品牌化重构，同时移除了外发产品遥测（Telemetry）与中继追踪逻辑，更加专注本地开发体验与隐私可控。
+项目基于开源的 [T3 Code](https://github.com/pingdotgg/t3code) 演进并完成全量 MXCode 品牌化重构，同时移除了外发产品遥测（Telemetry）与中继追踪逻辑，更加专注本地开发体验与隐私可控。
 
 ## 支持的代理与工具
 
-MX Code 不绑定单一模型或厂商，只要本地安装并登录好对应工具即可直接调度：
+MXCode 不绑定单一模型或厂商，只要本地安装并登录好对应工具即可直接调度：
 
 - **内置接入**：Claude Code、Codex、Cursor、OpenCode、Grok Build、Antigravity、Kiro、Pi、Muse Code、fx
 - **通用协议**：支持任意兼容 [ACP](./docs/user/providers-acp.md) 的代理，以及通过 [MCP](./docs/user/outside-agents.md) 连接外部代理
@@ -39,9 +44,9 @@ MX Code 不绑定单一模型或厂商，只要本地安装并登录好对应工
 
 ### AI 操作电脑与浏览器（现状与边界）
 
-简单来说：**MX Code 已经能让 AI 直接操作内置浏览器，但还做不到像 Codex / Antigravity 桌面端那样控制整个电脑或无缝接手登录。**
+简单来说：**MXCode 已经能让 AI 直接操作内置浏览器，但还做不到像 Codex / Antigravity 桌面端那样控制整个电脑或无缝接手登录。**
 
-- **现在能做什么**：AI 可以在 MX Code 的[内置浏览器](./docs/user/browser.md)里自动打开网页、点击、输入、滚动、截图和录屏，界面上也能看到它的实时光标；需要人工插手时，点击**接管控制**自己操作完，再点**释放控制**交还给 AI。
+- **现在能做什么**：AI 可以在 MXCode 的[内置浏览器](./docs/user/browser.md)里自动打开网页、点击、输入、滚动、截图和录屏，界面上也能看到它的实时光标；需要人工插手时，点击**接管控制**自己操作完，再点**释放控制**交还给 AI。
 - **和 Codex 桌面端的差距**：目前 AI 主要只能操作这个内置浏览器，还不能像 Codex 那样直接操作电脑上的其他桌面软件，也没有自带 Chrome 插件去后台操作你平时已经登录好的 Chrome 标签页。
 - **和 Antigravity 桌面端的差距**：内置浏览器用的是独立账号环境，Windows 上平时使用的 Chrome 登录状态没法直接导进来（目前支持从 Firefox、Zen、Helium [导入 Cookie](./docs/user/browser-import.md)）；遇到需要登录的网页时，也需要你手动点**接管控制**去登录，不会像 Antigravity 那样自动暂停等你登完再继续。
 
@@ -51,7 +56,7 @@ MX Code 不绑定单一模型或厂商，只要本地安装并登录好对应工
 
 前往 [GitHub Releases](https://github.com/StudioHank/MyCodeX/releases) 下载最新的 Windows x64 安装包（`NSIS .exe`）。
 
-> 本仓库已配置 [MX Code Windows Release](./.github/workflows/mycodex-win-release.yml) 工作流，可自动构建并发布 Windows 安装包。macOS / Linux 用户目前可通过下方方式从源码构建。
+> 本仓库已配置 [MXCode Windows Release](./.github/workflows/mycodex-win-release.yml) 工作流，可自动构建并发布 Windows 安装包。macOS / Linux 用户目前可通过下方方式从源码构建。
 
 ### 2. 登录至少一个编程代理
 

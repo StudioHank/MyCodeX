@@ -1771,7 +1771,7 @@
   "4b4b64cc95acb8da": "Ny tråd i...",
   "3f581e98c86df72a": "Ny tråd utan projekt",
   "e510d9a7b684fbfe": "Triagera ett ärende",
-  "290afc4778b0d072": "En agent undersöker ett problem i MX Code och hjälper till att skapa ett ärende",
+  "0d481cb1229e60ec": "En agent undersöker ett problem i MXCode och hjälper till att skapa ett ärende",
   "44e13c9deb30e03c": "Sök i aktuell tråd",
   "2a5cc71a171eca12": "Sök på sidan i webbläsaren",
   "f496ce44f0581269": "Kopiera promptlänk",
@@ -1789,7 +1789,7 @@
   "594bcbef04093f72": "Öppna WSL-mapp",
   "04fd71efaa2c3b92": "Öppna pull requests",
   "57e875b79b98ab82": "Öppna ärenden",
-  "8c631406a59f5519": "Använd MX Code i en annan app (MCP)",
+  "58d431f83ae148cb": "Använd MXCode i en annan app (MCP)",
   "6050f22f63e2bcb5": "Öppna arbetsflöden",
   "a0cc19e60dd99851": "Öppna användning",
   "46694969044eee98": "Fokusera nästa område i arbetsytan",
@@ -2203,9 +2203,9 @@
   "809d74fd98dd8b0f": "Checka ut funktionsgren och fortsätt",
   "88b4d905ceab8dd2": "Stjärnmärker…",
   "a3b65ac8567c151f": "Tack för stjärnan!",
-  "452a112212d072e8": "Det hjälper verkligen MX Code att växa.",
+  "a294b4739b637f8b": "Det hjälper verkligen MXCode att växa.",
   "627b9319f42ac2d5": "Öppna GitHub",
-  "fe4cfbdb41540cb0": "Gillar du MX Code?",
+  "0942aba42eb0f41a": "Gillar du MXCode?",
   "7ffe3705e7b0ed0b": "Ge oss en stjärna på GitHub och berätta det!",
   "4c58cf06d9a4496c": "Stjärnmärk på GitHub",
   "5bbf199afe39d5e1": "Stäng",
@@ -2213,7 +2213,7 @@
   "ae659281075cedc6": "Ingen dator ansluten",
   "3ad17519c118edf8": "Slå på den igen eller anslut en annan dator.",
   "1fa714c0c7855545": "Dina agenter körs på din dator.",
-  "000907736ce3ec44": "Dina agenter körs på din dator. Starta MX Code där först.",
+  "7e9a501c5c0809f0": "Dina agenter körs på din dator. Starta MXCode där först.",
   "0e2f68b7c6915c72": "Öppna Miljöer",
   "6b4bbecf3df324fa": "Försök logga in igen",
   "83be7aade7ff6360": "Inloggad",
@@ -3180,8 +3180,8 @@
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
   "e9f4b93c4ec30453": "Inloggningskod",
-  "f6250372f42b5940": [
-    "Hämta en från Använd MX Code i en annan app (MCP), Inställningar → Delning och åtkomst eller",
+  "818edf7641ee7751": [
+    "Hämta en från Använd MXCode i en annan app (MCP), Inställningar → Delning och åtkomst eller",
     " ",
     {
       "t": "code",
@@ -6383,7 +6383,7 @@
   "2e54b83eebac5a5b": "Appar som Poke och Claude körs i molnet. De behöver en publik adress för att nå {environment}.",
   "bc1df399e298104e": "MX Connect ger {environment} den adressen. Varje app behöver fortfarande ditt godkännande.",
   "987158d85ee17ae8": "Anslut till {environment} först.",
-  "a9bda9d74c0a3af0": "Uppdatera MX Code på {environment}",
+  "6750e00b2d584cef": "Uppdatera MXCode på {environment}",
   "1f5ca8f60e873093": "Den här enheten behöver behörigheten Visa relä på {environment}.",
   "2fa31ba5b0186755": "Åtgärd: {fix}",
   "c85e7915fac8417a": "Aktivera MX Connect för {environment}",
@@ -6414,8 +6414,8 @@
   "9ec433045537acfc": "Kontrollera igen",
   "a5fa4d47b020acb6": "Kontrollerar MX Connect…",
   "6af56d6e80b464bf": "Ditt MX Connect-konto har slut på tunnlar.",
-  "e0810057f1912b57": [
-    "Starta om MX Code på ",
+  "7ee3f847c41b60ff": [
+    "Starta om MXCode på ",
     {
       "i": 1,
       "k": "_gt_value_1",
@@ -6535,7 +6535,7 @@
   "a0fd24f965eb070b": "Kunde inte importera trådhistorik.",
   "a506c135c2183ac3": "{count, plural, one {{count} mapp} other {{count} mappar}}",
   "efc48b9736a534bc": "nu",
-  "20d017fda962a600": "Välkommen till MX Code",
+  "8def68a1068d14f1": "Välkommen till MXCode",
   "3cc77f9daa7eeafd": [
     "Konfigurerar",
     " ",
@@ -6552,8 +6552,8 @@
   ],
   "216ab7514aea1d61": "Starta utan agent",
   "501ce2d99da8bfd1": "Konfigurera en agent för att starta.",
-  "16f11aeb0d12d908": [
-    "MX Code samlar in pseudonyma produktanvändningsdata för att förbättra appen. Se",
+  "d54bc3b4cae9cad8": [
+    "MXCode samlar in pseudonyma produktanvändningsdata för att förbättra appen. Se",
     " ",
     {
       "t": "a",
@@ -6586,8 +6586,8 @@
   "41c978af6006ea19": "Fler agenter i ACP Registry",
   "2e2db5059c528f47": "Bläddra",
   "53d6f3510e1d2505": "Ta med dina projekt",
-  "2a178a0d2052b627": [
-    "MX Code kan läsa din sessionshistorik från ",
+  "43c1f8c156d21551": [
+    "MXCode kan läsa din sessionshistorik från ",
     {
       "i": 1,
       "k": "_gt_value_1",
@@ -10544,9 +10544,9 @@
   "c424bee294b9f778": "Miljön hanteras av {organization}. Vissa inställningar och funktioner följer dess policy.",
   "76a8f66d44943999": "See your agents and import projects.",
   "6a48fd0a37e725a1": "Juridiskt",
-  "293ad95222aa52ce": "Hur vi hanterar dina data, inklusive de pseudonyma produktanvändningsdata som MX Code samlar in.",
+  "777b239f9babf4e1": "Hur vi hanterar dina data, inklusive de pseudonyma produktanvändningsdata som MXCode samlar in.",
   "e741b1ab9396053a": "Hur vi hanterar dina data. {telemetryOff}",
-  "58858ee531827278": "Meddelanden för beroenden, resurser och valfria verktyg som MX Code använder.",
+  "4730507af844829c": "Meddelanden för beroenden, resurser och valfria verktyg som MXCode använder.",
   "e39a57514be028e9": "Granska",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",

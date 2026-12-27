@@ -169,7 +169,7 @@ describe("DesktopPreReadyPlatform", () => {
         const identity = yield* Effect.promise(() => portalIdentity);
         assert.equal(identity.desktopName, "com.t3tools.MXCode.desktop");
         assert.include(identity.desktopEntry ?? "", "Exec=/Applications/current.AppImage %U");
-        assert.include(identity.desktopEntry ?? "", "Name=MX Code (Beta)");
+        assert.include(identity.desktopEntry ?? "", "Name=MXCode (Beta)");
         assert.include(identity.desktopEntry ?? "", "MimeType=x-scheme-handler/mxcode;");
         assert.include(
           identity.desktopEntry ?? "",

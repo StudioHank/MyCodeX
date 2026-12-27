@@ -1771,7 +1771,7 @@
   "4b4b64cc95acb8da": "Nouveau fil dans...",
   "3f581e98c86df72a": "Nouveau fil sans projet",
   "e510d9a7b684fbfe": "Trier un ticket",
-  "290afc4778b0d072": "Un agent examine un problème de MX Code et vous aide à ouvrir un ticket",
+  "0d481cb1229e60ec": "Un agent examine un problème de MXCode et vous aide à ouvrir un ticket",
   "44e13c9deb30e03c": "Rechercher dans le fil actuel",
   "2a5cc71a171eca12": "Rechercher dans la page du navigateur",
   "f496ce44f0581269": "Copier le lien du prompt",
@@ -1789,7 +1789,7 @@
   "594bcbef04093f72": "Ouvrir un dossier WSL",
   "04fd71efaa2c3b92": "Ouvrir les pull requests",
   "57e875b79b98ab82": "Ouvrir les tickets",
-  "8c631406a59f5519": "Utiliser MX Code dans une autre app (MCP)",
+  "58d431f83ae148cb": "Utiliser MXCode dans une autre app (MCP)",
   "6050f22f63e2bcb5": "Ouvrir les workflows",
   "a0cc19e60dd99851": "Ouvrir l’utilisation",
   "46694969044eee98": "Activer la zone de travail suivante",
@@ -2203,9 +2203,9 @@
   "809d74fd98dd8b0f": "Basculer sur une branche de fonctionnalité et continuer",
   "88b4d905ceab8dd2": "Ajout de l’étoile…",
   "a3b65ac8567c151f": "Merci pour l’étoile !",
-  "452a112212d072e8": "Ça aide vraiment MX Code à grandir.",
+  "a294b4739b637f8b": "Ça aide vraiment MXCode à grandir.",
   "627b9319f42ac2d5": "Ouvrir GitHub",
-  "fe4cfbdb41540cb0": "Vous aimez MX Code ?",
+  "0942aba42eb0f41a": "Vous aimez MXCode ?",
   "7ffe3705e7b0ed0b": "Donnez-nous une étoile sur GitHub pour nous le faire savoir !",
   "4c58cf06d9a4496c": "Mettre une étoile sur GitHub",
   "5bbf199afe39d5e1": "Ignorer",
@@ -2213,7 +2213,7 @@
   "ae659281075cedc6": "Aucun ordinateur connecté",
   "3ad17519c118edf8": "Rallumez-le ou connectez un autre ordinateur.",
   "1fa714c0c7855545": "Vos agents tournent sur votre ordinateur.",
-  "000907736ce3ec44": "Vos agents tournent sur votre ordinateur. Lancez d’abord MX Code dessus.",
+  "7e9a501c5c0809f0": "Vos agents tournent sur votre ordinateur. Lancez d’abord MXCode dessus.",
   "0e2f68b7c6915c72": "Ouvrir Environnements",
   "6b4bbecf3df324fa": "Réessayer la connexion",
   "83be7aade7ff6360": "Connecté",
@@ -3180,8 +3180,8 @@
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
   "e9f4b93c4ec30453": "Code de connexion",
-  "f6250372f42b5940": [
-    "Obtenez-en un via Utiliser MX Code dans une autre app (MCP), Paramètres → Partage et accès, ou",
+  "818edf7641ee7751": [
+    "Obtenez-en un via Utiliser MXCode dans une autre app (MCP), Paramètres → Partage et accès, ou",
     " ",
     {
       "t": "code",
@@ -6383,7 +6383,7 @@
   "2e54b83eebac5a5b": "Des apps comme Poke et Claude tournent dans le cloud. Elles ont besoin d’une adresse publique pour joindre {environment}.",
   "bc1df399e298104e": "MX Connect fournit cette adresse à {environment}. Chaque app nécessite toujours votre approbation.",
   "987158d85ee17ae8": "Connectez-vous d’abord à {environment}.",
-  "a9bda9d74c0a3af0": "Mettez à jour MX Code sur {environment}",
+  "6750e00b2d584cef": "Mettez à jour MXCode sur {environment}",
   "1f5ca8f60e873093": "Cet appareil a besoin de l’autorisation Voir le relais sur {environment}.",
   "2fa31ba5b0186755": "Correctif : {fix}",
   "c85e7915fac8417a": "Activer MX Connect pour {environment}",
@@ -6414,8 +6414,8 @@
   "9ec433045537acfc": "Vérifier à nouveau",
   "a5fa4d47b020acb6": "Vérification de MX Connect…",
   "6af56d6e80b464bf": "Votre compte MX Connect n’a plus de tunnels.",
-  "e0810057f1912b57": [
-    "Redémarrez MX Code sur ",
+  "7ee3f847c41b60ff": [
+    "Redémarrez MXCode sur ",
     {
       "i": 1,
       "k": "_gt_value_1",
@@ -6535,7 +6535,7 @@
   "a0fd24f965eb070b": "Impossible d’importer l’historique des fils.",
   "a506c135c2183ac3": "{count, plural, one {{count} dossier} other {{count} dossiers}}",
   "efc48b9736a534bc": "maintenant",
-  "20d017fda962a600": "Bienvenue dans MX Code",
+  "8def68a1068d14f1": "Bienvenue dans MXCode",
   "3cc77f9daa7eeafd": [
     "Configuration de",
     " ",
@@ -6552,8 +6552,8 @@
   ],
   "216ab7514aea1d61": "Commencer sans agent",
   "501ce2d99da8bfd1": "Configurez un agent pour commencer.",
-  "16f11aeb0d12d908": [
-    "MX Code collecte des données d’utilisation du produit pseudonymisées pour améliorer l’app. Pour vous désinscrire, consultez la",
+  "d54bc3b4cae9cad8": [
+    "MXCode collecte des données d’utilisation du produit pseudonymisées pour améliorer l’app. Pour vous désinscrire, consultez la",
     " ",
     {
       "t": "a",
@@ -6586,8 +6586,8 @@
   "41c978af6006ea19": "Plus d’agents dans l’ACP Registry",
   "2e2db5059c528f47": "Parcourir",
   "53d6f3510e1d2505": "Importez vos projets",
-  "2a178a0d2052b627": [
-    "MX Code peut lire votre historique de sessions ",
+  "43c1f8c156d21551": [
+    "MXCode peut lire votre historique de sessions ",
     {
       "i": 1,
       "k": "_gt_value_1",
@@ -10535,9 +10535,9 @@
   "c424bee294b9f778": "Cet environnement est géré par {organization}. Certains paramètres et fonctionnalités suivent sa politique.",
   "76a8f66d44943999": "See your agents and import projects.",
   "6a48fd0a37e725a1": "Mentions légales",
-  "293ad95222aa52ce": "Comment nous traitons vos données, y compris les données d’utilisation du produit pseudonymisées collectées par MX Code.",
+  "777b239f9babf4e1": "Comment nous traitons vos données, y compris les données d’utilisation du produit pseudonymisées collectées par MXCode.",
   "e741b1ab9396053a": "Comment nous traitons vos données. {telemetryOff}",
-  "58858ee531827278": "Mentions relatives aux dépendances, ressources et outils facultatifs utilisés par MX Code.",
+  "4730507af844829c": "Mentions relatives aux dépendances, ressources et outils facultatifs utilisés par MXCode.",
   "e39a57514be028e9": "Consulter",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",

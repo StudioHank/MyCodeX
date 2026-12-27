@@ -7,7 +7,8 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <meta name="theme-color" content="#000000" />
-    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
@@ -435,14 +436,19 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        width: 96px;
-        height: 96px;
+        flex-direction: column;
+        gap: 14px;
+        font: 14px system-ui;
       }
 
-      #boot-shell-logo {
-        width: 64px;
-        height: 64px;
-        object-fit: contain;
+      #boot-shell-card img {
+        width: min(240px, 70vw);
+        height: auto;
+      }
+
+      html.dark #boot-shell-card .light-logo,
+      html:not(.dark) #boot-shell-card .dark-logo {
+        display: none;
       }
 
       #boot-shell-progress {
@@ -690,13 +696,15 @@
       if (desktopDisplayName) document.title = desktopDisplayName;
     </script>
     <!-- vite.config.ts stamps the web build's channel into this title. -->
-    <title>MX Code</title>
+    <title>MXCode</title>
   </head>
   <body>
     <div id="root">
       <div id="boot-shell">
-        <div id="boot-shell-card" aria-label="MX Code splash screen">
-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="MX Code" />
+        <div id="boot-shell-card" aria-label="MXCode splash screen">
+          <img class="light-logo" src="/MXCode-Light.svg" alt="MXCode" />
+          <img class="dark-logo" src="/MXCode-Dark.svg" alt="MXCode" />
+          <span>Think it. Build it. 所想，即所创。</span>
           <p id="boot-shell-progress" role="status" aria-live="polite"></p>
         </div>
       </div>

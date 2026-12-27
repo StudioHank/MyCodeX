@@ -108,10 +108,13 @@ describe("electron development launcher", () => {
     const launcherPath = NodePath.join(directory, "launcher");
     try {
       writeDevelopmentLauncherScript(launcherPath, "/runtime/Electron");
-      NodeFS.chmodSync(launcherPath, 0o644);
+      NodeFS.chmodSync(launcherPath, 0o444);
 
       assert.isFalse(writeDevelopmentLauncherScript(launcherPath, "/runtime/Electron"));
-      assert.equal(NodeFS.statSync(launcherPath).mode & 0o777, 0o755);
+      // Windows chmod exposes the read-only bit, not POSIX execute bits.
+      const mode = NodeFS.statSync(launcherPath).mode;
+      if (NodePath.sep === "\\") assert.equal(mode & 0o200, 0o200);
+      else assert.equal(mode & 0o777, 0o755);
     } finally {
       NodeFS.rmSync(directory, { recursive: true, force: true });
     }

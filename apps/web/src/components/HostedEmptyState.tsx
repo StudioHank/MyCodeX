@@ -1,3 +1,4 @@
+import { MXCodeLogo } from "./MXCodeLogo";
 import { useAuth } from "@clerk/react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
@@ -5,7 +6,7 @@ import { T } from "gt-react";
 import { CheckIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import { APP_DISPLAY_NAME, DESKTOP_DOWNLOAD_URL } from "~/branding";
+import { DESKTOP_DOWNLOAD_URL } from "~/branding";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { isElectron } from "../env";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
@@ -29,9 +30,7 @@ export function HostedEmptyState() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
         <WorkspacePageHeader electron={isElectron} className="border-b border-border">
           <div className="flex items-center gap-2">
-            <span className="text-sm font-medium text-foreground md:text-muted-foreground/60">
-              {APP_DISPLAY_NAME}
-            </span>
+            <MXCodeLogo className="w-24" />
           </div>
         </WorkspacePageHeader>
 
@@ -47,7 +46,7 @@ export function HostedEmptyState() {
                 ) : cloudEnabled ? (
                   <T>Your agents run on your computer.</T>
                 ) : (
-                  <T>Your agents run on your computer. Start MX Code there first.</T>
+                  <T>Your agents run on your computer. Start MXCode there first.</T>
                 )}
               </EmptyDescription>
             </EmptyHeader>

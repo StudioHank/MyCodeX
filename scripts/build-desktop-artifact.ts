@@ -127,6 +127,7 @@ export const readWorkspaceConfig = Effect.fn("readWorkspaceConfig")(function* ()
 
 interface DesktopBuildIconAssets {
   readonly macIconPng: string;
+  readonly macIconIcns?: string;
   readonly linuxIconPng: string;
   readonly windowsIconIco: string;
 }
@@ -2427,6 +2428,7 @@ const stageMacIcons = Effect.fn("build-desktop-artifact.stageMacIcons")(function
   stageResourcesDir: string,
   sourcePng: string,
   verbose: boolean,
+  sourceIcns?: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -2449,6 +2451,7 @@ const stageMacIcons = Effect.fn("build-desktop-artifact.stageMacIcons")(function
     verbose,
   });
 
+  if (sourceIcns) return yield* fs.copyFile(sourceIcns, iconIcnsPath);
   yield* generateMacIconSet(sourcePng, iconIcnsPath, tmpRoot, path, verbose);
 });
 
@@ -2665,6 +2668,7 @@ export function resolveDesktopBuildIconAssets(version: string): DesktopBuildIcon
 
   return {
     macIconPng: BRAND_ASSET_PATHS.productionMacIconPng,
+    macIconIcns: "assets/prod/MXCode.icns",
     linuxIconPng: BRAND_ASSET_PATHS.productionLinuxIconPng,
     windowsIconIco: BRAND_ASSET_PATHS.productionWindowsIconIco,
   };
@@ -2687,8 +2691,8 @@ export function resolvePackageManagerUserAgent(packageManager: string): string {
 
 export function resolveDesktopProductName(version: string): string {
   return resolveDesktopUpdateChannel(version) === "nightly"
-    ? "MX Code (Nightly)"
-    : (desktopPackageJson.productName ?? "MX Code");
+    ? "MXCode (Nightly)"
+    : (desktopPackageJson.productName ?? "MXCode");
 }
 
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
@@ -2773,19 +2777,19 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         // macOS 26 offers Messages/Mail codes in every text field unless opted out.
         NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: true,
         NSLocalNetworkUsageDescription:
-          "MX Code connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
+          "MXCode connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
         NSCalendarsUsageDescription:
-          "Commands you run in MX Code may need access to your calendars.",
+          "Commands you run in MXCode may need access to your calendars.",
         NSCalendarsFullAccessUsageDescription:
-          "Commands you run in MX Code may need to read and write your calendar events.",
+          "Commands you run in MXCode may need to read and write your calendar events.",
         NSCalendarsWriteOnlyAccessUsageDescription:
-          "Commands you run in MX Code may need to add events to your calendars.",
+          "Commands you run in MXCode may need to add events to your calendars.",
         NSScreenCaptureUsageDescription:
-          "MX Code captures the active window when you use the window capture shortcut.",
+          "MXCode captures the active window when you use the window capture shortcut.",
         NSCameraUsageDescription:
-          "MX Code lets commands run by terminals and coding agents use the camera.",
+          "MXCode lets commands run by terminals and coding agents use the camera.",
         NSAppleEventsUsageDescription:
-          "MX Code lets commands run by terminals and coding agents control other apps.",
+          "MXCode lets commands run by terminals and coding agents control other apps.",
         // macOS lists an app under Default web browser only when it opens web
         // pages as documents as well as http and https links (see protocols).
         CFBundleDocumentTypes: [
@@ -2799,7 +2803,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       },
       protocols: [
         {
-          name: "MX Code",
+          name: "MXCode",
           schemes: ["mxcode", "mxcode-dev"],
         },
         {
@@ -2852,7 +2856,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       maintainer: "T3 Tools <hello@t3.codes>",
       protocols: [
         {
-          name: "MX Code",
+          name: "MXCode",
           schemes: ["mxcode", "mxcode-dev"],
         },
       ],
@@ -2902,6 +2906,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     const winConfig: Record<string, unknown> = {
       target: [target],
       icon: "icon.ico",
+      executableName: resolveDesktopProductName(version).replace("MXCode", "MX Code"),
       // Smart App Control validates unpacked native libraries independently; sign them too.
       signExts: [".node", ".dll"],
       // Resource editing sets product icons even when code signing is disabled.
@@ -2931,7 +2936,7 @@ const assertPlatformBuildResources = Effect.fn("assertPlatformBuildResources")(f
   verbose: boolean,
 ) {
   if (platform === "mac") {
-    yield* stageMacIcons(stageResourcesDir, iconAssets.macIconPng, verbose);
+    yield* stageMacIcons(stageResourcesDir, iconAssets.macIconPng, verbose, iconAssets.macIconIcns);
     return;
   }
 
@@ -3755,6 +3760,9 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     stageResourcesDir,
     {
       macIconPng: path.join(repoRoot, iconAssets.macIconPng),
+      ...(iconAssets.macIconIcns
+        ? { macIconIcns: path.join(repoRoot, iconAssets.macIconIcns) }
+        : {}),
       linuxIconPng: path.join(repoRoot, iconAssets.linuxIconPng),
       windowsIconIco: path.join(repoRoot, iconAssets.windowsIconIco),
     },
@@ -3832,7 +3840,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     private: true,
     packageManager: rootPackageJson.packageManager,
     description:
-      "MX Code is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop or web to continue working remotely.",
+      "MXCode is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop or web to continue working remotely.",
     license: "MIT",
     homepage: "https://t3.codes",
     author: "T3 Tools",
@@ -4160,7 +4168,7 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
     Flag.optional,
   ),
 }).pipe(
-  Command.withDescription("Build a desktop artifact for MX Code."),
+  Command.withDescription("Build a desktop artifact for MXCode."),
   Command.withHandler((input) => Effect.flatMap(resolveBuildOptions(input), buildDesktopArtifact)),
 );
 

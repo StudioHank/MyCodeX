@@ -13,7 +13,7 @@ const repoRoot = NodePath.resolve(desktopDir, "..", "..");
 const devBundleIdSuffix = NodePath.basename(repoRoot)
   .toLowerCase()
   .replaceAll(/[^a-z0-9]+/g, "");
-const APP_DISPLAY_NAME = isDevelopment ? "MX Code (Dev)" : "MX Code (Beta)";
+const APP_DISPLAY_NAME = isDevelopment ? "MXCode (Dev)" : "MXCode (Beta)";
 const APP_BUNDLE_ID = isDevelopment
   ? `com.t3tools.mxcode.dev.${devBundleIdSuffix || "local"}`
   : "com.t3tools.mxcode";
@@ -268,8 +268,8 @@ function resolveMacBundleInfoPlistStrings(executableName) {
     CFBundleExecutable: executableName,
     CFBundleIconFile: "icon.icns",
     NSScreenCaptureUsageDescription:
-      "MX Code captures the active window when you use the snapshot shortcut.",
-    NSDocumentsFolderUsageDescription: "MX Code reads project files you open in the desktop app.",
+      "MXCode captures the active window when you use the snapshot shortcut.",
+    NSDocumentsFolderUsageDescription: "MXCode reads project files you open in the desktop app.",
   };
 }
 

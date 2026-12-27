@@ -916,7 +916,7 @@ export const make = Effect.gen(function* () {
           Effect.andThen(
             electronTray.showHint({
               title: environment.displayName,
-              body: m(msg("MX Code is still running. Select its system tray icon to reopen it.")),
+              body: m(msg("MXCode is still running. Select its system tray icon to reopen it.")),
             }),
           ),
         ),

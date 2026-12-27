@@ -573,7 +573,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           undefined,
         );
         const unpacked = (file: string) =>
-          (config.asarUnpack as string[]).some((glob) => NodePath.matchesGlob(file, glob));
+          ((config.asarUnpack ?? []) as string[]).some((glob) => NodePath.matchesGlob(file, glob));
         for (const ext of ["otf", "ttf", "woff", "woff2", "glb"]) {
           assert.equal(
             unpacked(`apps/server/dist/client/assets/example.${ext}`),
@@ -584,6 +584,23 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.isFalse(unpacked("apps/server/dist/client/assets/main.js"));
         assert.isFalse(unpacked("node_modules/example/font.ttf"));
       }
+    }),
+  );
+
+  it.effect("keeps the Windows upgrade identity while displaying MXCode", () =>
+    Effect.gen(function* () {
+      const config = yield* createBuildConfig(
+        "win",
+        "nsis",
+        "1.2.3",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      assert.equal(config.productName, "MXCode (Beta)");
+      assert.nestedPropertyVal(config, "win.executableName", "MX Code (Beta)");
+      assert.nestedPropertyVal(config, "win.icon", "icon.ico");
     }),
   );
 
@@ -1658,7 +1675,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       /<key>com\.apple\.security\.automation\.apple-events<\/key>\s*<true\/>/u,
     );
     assert.match(entitlements, /<key>com\.apple\.security\.device\.camera<\/key>\s*<true\/>/u);
-    assert.match(entitlements, /<key>com\.apple\.security\.device\.audio-input<\/key>\s*<true\/>/u);
+    assert.notInclude(entitlements, "com.apple.security.device.audio-input");
     assert.notInclude(entitlements, "keychain-access-groups");
     assert.notInclude(entitlements, "com.apple.developer.web-browser.public-key-credential");
   });

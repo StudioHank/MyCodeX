@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "MX Code",
-  "short_name": "MX Code",
+  "name": "MXCode",
+  "short_name": "MXCode",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

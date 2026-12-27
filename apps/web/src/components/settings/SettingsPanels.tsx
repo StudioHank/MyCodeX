@@ -1,3 +1,4 @@
+import { MXCodeBrand } from "~/components/MXCodeLogo";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
@@ -2427,6 +2428,7 @@ export function AboutSettingsPanel() {
   const telemetryOff = managedTelemetryOffMessage(primaryPolicy, messages);
   return (
     <SettingsPageContainer>
+      <MXCodeBrand />
       <SettingsSection id="about" title={gt("App")}>
         {primaryPolicy ? (
           <SettingsRow
@@ -2480,7 +2482,7 @@ export function AboutSettingsPanel() {
           description={
             telemetryOff === undefined
               ? gt(
-                  "How we handle your data, including the pseudonymous product usage data MX Code collects.",
+                  "How we handle your data, including the pseudonymous product usage data MXCode collects.",
                 )
               : gt("How we handle your data. {telemetryOff}", { telemetryOff })
           }
@@ -2496,7 +2498,7 @@ export function AboutSettingsPanel() {
         />
         <SettingsRow
           {...setting("open-source-licenses")}
-          description={gt("Notices for dependencies, assets, and optional tools used by MX Code.")}
+          description={gt("Notices for dependencies, assets, and optional tools used by MXCode.")}
           control={
             <Button
               render={<Link to="/settings/open-source-licenses" />}

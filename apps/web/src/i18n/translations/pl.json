@@ -1771,7 +1771,7 @@
   "4b4b64cc95acb8da": "Nowy wątek w...",
   "3f581e98c86df72a": "Nowy wątek bez projektu",
   "e510d9a7b684fbfe": "Klasyfikuj zgłoszenie",
-  "290afc4778b0d072": "Agent bada problem z MX Code i pomaga utworzyć zgłoszenie",
+  "0d481cb1229e60ec": "Agent bada problem z MXCode i pomaga utworzyć zgłoszenie",
   "44e13c9deb30e03c": "Znajdź w bieżącym wątku",
   "2a5cc71a171eca12": "Znajdź na stronie w przeglądarce",
   "f496ce44f0581269": "Skopiuj link do promptu",
@@ -1789,7 +1789,7 @@
   "594bcbef04093f72": "Otwórz folder WSL",
   "04fd71efaa2c3b92": "Otwórz pull requesty",
   "57e875b79b98ab82": "Otwórz zgłoszenia",
-  "8c631406a59f5519": "Użyj MX Code w innej aplikacji (MCP)",
+  "58d431f83ae148cb": "Użyj MXCode w innej aplikacji (MCP)",
   "6050f22f63e2bcb5": "Otwórz przepływy pracy",
   "a0cc19e60dd99851": "Otwórz użycie",
   "46694969044eee98": "Przejdź do następnego obszaru workspace",
@@ -2203,9 +2203,9 @@
   "809d74fd98dd8b0f": "Checkoutnij gałąź funkcjonalności i kontynuuj",
   "88b4d905ceab8dd2": "Dodawanie gwiazdki…",
   "a3b65ac8567c151f": "Dzięki za gwiazdkę!",
-  "452a112212d072e8": "To naprawdę pomaga MX Code rosnąć.",
+  "a294b4739b637f8b": "To naprawdę pomaga MXCode rosnąć.",
   "627b9319f42ac2d5": "Otwórz GitHuba",
-  "fe4cfbdb41540cb0": "Podoba Ci się MX Code?",
+  "0942aba42eb0f41a": "Podoba Ci się MXCode?",
   "7ffe3705e7b0ed0b": "Daj nam gwiazdkę na GitHubie, żebyśmy wiedzieli!",
   "4c58cf06d9a4496c": "Daj gwiazdkę na GitHubie",
   "5bbf199afe39d5e1": "Zamknij",
@@ -2213,7 +2213,7 @@
   "ae659281075cedc6": "Brak podłączonego komputera",
   "3ad17519c118edf8": "Włącz go ponownie lub podłącz inny komputer.",
   "1fa714c0c7855545": "Twoi agenci działają na Twoim komputerze.",
-  "000907736ce3ec44": "Twoi agenci działają na Twoim komputerze. Najpierw uruchom MX Code tam.",
+  "7e9a501c5c0809f0": "Twoi agenci działają na Twoim komputerze. Najpierw uruchom MXCode tam.",
   "0e2f68b7c6915c72": "Otwórz Środowiska",
   "6b4bbecf3df324fa": "Ponów logowanie",
   "83be7aade7ff6360": "Zalogowano",
@@ -3180,8 +3180,8 @@
   ],
   "c54cc9c75db9dc58": "Zatwierdzaj tylko logowanie, które właśnie rozpocząłeś.",
   "e9f4b93c4ec30453": "Kod logowania",
-  "f6250372f42b5940": [
-    "Uzyskaj go w opcji Użyj MX Code w innej aplikacji (MCP), w Ustawienia → Udostępnianie i dostęp albo po wykonaniu",
+  "818edf7641ee7751": [
+    "Uzyskaj go w opcji Użyj MXCode w innej aplikacji (MCP), w Ustawienia → Udostępnianie i dostęp albo po wykonaniu",
     " ",
     {
       "t": "code",
@@ -6384,7 +6384,7 @@
   "2e54b83eebac5a5b": "Aplikacje takie jak Poke i Claude działają w chmurze. Potrzebują publicznego adresu, aby dotrzeć do {environment}.",
   "bc1df399e298104e": "MX Connect przydziela {environment} ten adres. Każda aplikacja nadal wymaga Twojej zgody.",
   "987158d85ee17ae8": "Najpierw połącz się z {environment}.",
-  "a9bda9d74c0a3af0": "Zaktualizuj MX Code w {environment}",
+  "6750e00b2d584cef": "Zaktualizuj MXCode w {environment}",
   "1f5ca8f60e873093": "To urządzenie wymaga uprawnienia Podgląd relay w {environment}.",
   "2fa31ba5b0186755": "Poprawka: {fix}",
   "c85e7915fac8417a": "Włącz MX Connect dla {environment}",
@@ -6415,8 +6415,8 @@
   "9ec433045537acfc": "Sprawdź ponownie",
   "a5fa4d47b020acb6": "Sprawdzanie MX Connect…",
   "6af56d6e80b464bf": "Konto MX Connect wykorzystało już wszystkie tunele.",
-  "e0810057f1912b57": [
-    "Zrestartuj MX Code w ",
+  "7ee3f847c41b60ff": [
+    "Zrestartuj MXCode w ",
     {
       "i": 1,
       "k": "_gt_value_1",
@@ -6536,7 +6536,7 @@
   "a0fd24f965eb070b": "Nie udało się zaimportować historii wątków.",
   "a506c135c2183ac3": "{count, plural, one {{count} folder} few {{count} foldery} many {{count} folderów} other {{count} folderów}}",
   "efc48b9736a534bc": "teraz",
-  "20d017fda962a600": "Witamy w MX Code",
+  "8def68a1068d14f1": "Witamy w MXCode",
   "3cc77f9daa7eeafd": [
     "Konfigurowanie",
     " ",
@@ -6553,8 +6553,8 @@
   ],
   "216ab7514aea1d61": "Rozpocznij bez agenta",
   "501ce2d99da8bfd1": "Aby rozpocząć, skonfiguruj jednego agenta.",
-  "16f11aeb0d12d908": [
-    "MX Code zbiera pseudonimowe dane o użytkowaniu produktu, aby ulepszać aplikację. Jak z tego zrezygnować, opisuje",
+  "d54bc3b4cae9cad8": [
+    "MXCode zbiera pseudonimowe dane o użytkowaniu produktu, aby ulepszać aplikację. Jak z tego zrezygnować, opisuje",
     " ",
     {
       "t": "a",
@@ -6587,8 +6587,8 @@
   "41c978af6006ea19": "Więcej agentów w rejestrze ACP",
   "2e2db5059c528f47": "Przeglądaj",
   "53d6f3510e1d2505": "Zaimportuj swoje projekty",
-  "2a178a0d2052b627": [
-    "MX Code może odczytać historię sesji ",
+  "43c1f8c156d21551": [
+    "MXCode może odczytać historię sesji ",
     {
       "i": 1,
       "k": "_gt_value_1",
@@ -10545,9 +10545,9 @@
   "c424bee294b9f778": "To środowisko jest zarządzane przez {organization}. Niektóre ustawienia i funkcje podlegają jej zasadom.",
   "76a8f66d44943999": "See your agents and import projects.",
   "6a48fd0a37e725a1": "Informacje prawne",
-  "293ad95222aa52ce": "Jak postępujemy z Twoimi danymi, w tym z pseudonimowymi danymi o użytkowaniu produktu, które zbiera MX Code.",
+  "777b239f9babf4e1": "Jak postępujemy z Twoimi danymi, w tym z pseudonimowymi danymi o użytkowaniu produktu, które zbiera MXCode.",
   "e741b1ab9396053a": "Jak przetwarzamy Twoje dane. {telemetryOff}",
-  "58858ee531827278": "Uwagi o zależnościach, zasobach i opcjonalnych narzędziach używanych przez MX Code.",
+  "4730507af844829c": "Uwagi o zależnościach, zasobach i opcjonalnych narzędziach używanych przez MXCode.",
   "e39a57514be028e9": "Przegląd",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",

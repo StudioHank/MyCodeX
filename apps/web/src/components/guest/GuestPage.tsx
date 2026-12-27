@@ -1,3 +1,4 @@
+import { MXCodeLogo } from "~/components/MXCodeLogo";
 import {
   GUEST_MESSAGE_MAX_LENGTH,
   GUEST_HISTORY_ROUTE,
@@ -371,6 +372,7 @@ function NameForm({
   };
   return (
     <form className="m-auto flex w-full max-w-xs flex-col gap-3 p-6" onSubmit={submit}>
+      <MXCodeLogo />
       <h1 className="text-base font-medium">
         <T>Join a shared thread</T>
       </h1>
