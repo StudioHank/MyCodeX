@@ -44,6 +44,7 @@ import {
   resolveMacPasskeySigningConfiguration,
   resolveMergedStageDependencies,
   resolveBuildOptions,
+  resolveWindowsExecutableName,
   stageWslRuntimeArchive,
   ancestorNodeModulesPaths,
   copyDirectoryPreservingSymlinks,
@@ -599,7 +600,8 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         undefined,
       );
       assert.equal(config.productName, "MXCode (Beta)");
-      assert.nestedPropertyVal(config, "win.executableName", "MX Code (Beta)");
+      assert.equal(resolveWindowsExecutableName("1.2.3"), "MX Code (Beta)");
+      assert.nestedPropertyVal(config, "win.executableName", resolveWindowsExecutableName("1.2.3"));
       assert.nestedPropertyVal(config, "win.icon", "icon.ico");
     }),
   );

@@ -2695,6 +2695,10 @@ export function resolveDesktopProductName(version: string): string {
     : (desktopPackageJson.productName ?? "MXCode");
 }
 
+export function resolveWindowsExecutableName(version: string): string {
+  return resolveDesktopProductName(version).replace("MXCode", "MX Code");
+}
+
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   platform: typeof BuildPlatform.Type,
   target: string,
@@ -2906,7 +2910,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     const winConfig: Record<string, unknown> = {
       target: [target],
       icon: "icon.ico",
-      executableName: resolveDesktopProductName(version).replace("MXCode", "MX Code"),
+      executableName: resolveWindowsExecutableName(version),
       // Smart App Control validates unpacked native libraries independently; sign them too.
       signExts: [".node", ".dll"],
       // Resource editing sets product icons even when code signing is disabled.
@@ -4021,7 +4025,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   if (options.platform === "win") {
     yield* validateWindowsPackagedPayload({
       stageDistDir,
-      appExecutableName: `${resolveDesktopProductName(appVersion)}.exe`,
+      appExecutableName: `${resolveWindowsExecutableName(appVersion)}.exe`,
       targetArch: options.arch,
       appVersion,
       expectWslRuntime: bundlesWslRuntime({
