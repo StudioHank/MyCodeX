@@ -571,6 +571,30 @@ it.effect(
         assert.isTrue(yield* fs.exists(claimedImagePath));
         assert.isTrue(yield* fs.exists(claimedFilePath));
 
+        const pair = yield* Effect.forEach(["svg", "zip"], (ext) =>
+          Effect.gen(function* () {
+            const id = ChatAttachmentId.make(createPendingAttachmentId("." + ext));
+            yield* fs.writeFile(path.join(config.attachmentsDir, id + "." + ext), csvBytes);
+            return {
+              type: "file" as const,
+              id,
+              name: "MXCode." + ext,
+              mimeType: ext === "svg" ? "image/svg+xml" : "application/zip",
+              sizeBytes: csvBytes.byteLength,
+            };
+          }),
+        );
+        yield* service.sendMessage({
+          botId: mainBot.id,
+          sessionId,
+          text: "两个附件",
+          attachments: pair,
+        });
+        assert.deepEqual(
+          directSeenAttachments[1]?.map((file) => file.name),
+          ["MXCode.svg", "MXCode.zip"],
+        );
+
         // Mentioning another Bot forwards claimed attachments to the dispatched Bot.
         const pendingMentionFileId = ChatAttachmentId.make(createPendingAttachmentId(".txt"));
         const noteBytes = new TextEncoder().encode("review note");

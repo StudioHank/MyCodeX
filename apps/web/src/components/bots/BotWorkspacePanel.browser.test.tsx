@@ -17,6 +17,7 @@ import {
   type BotSession,
   type ServerProvider,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -35,6 +36,16 @@ const mockDirectory = vi.fn<
 >();
 
 const mockSendMessage = vi.fn();
+const releaseUpload = vi.fn();
+vi.mock("../../lib/attachmentUploadQueue", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/attachmentUploadQueue")>()),
+  startAttachmentUpload: vi.fn(),
+  awaitAttachmentUploads: async () => {},
+  refreshExpiredAttachmentUploads: async () => {},
+  getUploadedAttachments: ({ images }: { images: readonly File[] }) =>
+    images.map(({ name }, index) => ({ type: "file", name, id: "pending-" + index })),
+  releaseAttachmentUpload: (id: string) => releaseUpload(id),
+}));
 const mockInterruptSession = vi.fn(async () => ({
   _tag: "Success" as const,
   value: { interrupted: true },
@@ -312,6 +323,43 @@ it("renders both user avatar from settings profile and bot avatar alongside mess
   expect(foldButton).not.toBeNull();
   await userEvent.click(foldButton!);
   await expect.element(screen.getByText(/基础算术验证题/)).toBeVisible();
+});
+
+it("retains both pending files and text until the Bot accepts a retry", async () => {
+  using _scope = createProfileScope();
+  releaseUpload.mockClear();
+  mockDirectory.mockReturnValue({ bots: [makeBot([])], dispatches: [] });
+  const response = Promise.withResolvers<unknown>();
+  mockSendMessage
+    .mockReturnValueOnce(response.promise)
+    .mockResolvedValueOnce({ _tag: "Success", value: {} });
+  await using screen = await render(
+    <SidebarProvider>
+      <BotWorkspacePanel botId={BOT_ID} environmentId={ENV_ID} sessionId={SESSION_ID} />
+    </SidebarProvider>,
+  );
+  const editor = screen.container.querySelector<HTMLElement>('[contenteditable="true"]')!;
+  await userEvent.type(editor, "核对图标");
+  await userEvent.upload(screen.container.querySelector<HTMLInputElement>('input[type="file"]')!, [
+    new File(["<svg/>"], "brand.svg", { type: "image/svg+xml" }),
+    new File(["PK"], "icons.zip", { type: "application/zip" }),
+  ]);
+  const send = screen.getByRole("button", { name: "Submit message" });
+  await userEvent.click(send);
+  await vi.waitFor(() => expect(mockSendMessage).toHaveBeenCalledTimes(1));
+  expect(mockSendMessage.mock.calls[0]?.[0].input.attachments).toHaveLength(2);
+  expect(releaseUpload).not.toHaveBeenCalled();
+  response.resolve({ _tag: "Failure", cause: Cause.fail(new Error("附件已过期")) });
+  await expect.element(screen.getByText(/附件已过期/)).toBeVisible();
+  expect(editor.textContent).toContain("核对图标");
+  await expect.element(screen.getByText("icons.zip")).toBeVisible();
+  await expect.element(screen.getByText("brand.svg")).toBeVisible();
+  await userEvent.click(send);
+  await vi.waitFor(() => expect(releaseUpload).toHaveBeenCalledTimes(2));
+  expect(mockSendMessage.mock.calls[1]?.[0].input).toEqual(
+    mockSendMessage.mock.calls[0]?.[0].input,
+  );
+  await expect.element(screen.getByText("icons.zip")).not.toBeInTheDocument();
 });
 
 it("clears the composer immediately and keeps editing responsive while the Bot is thinking", async () => {

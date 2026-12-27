@@ -78,7 +78,7 @@ import {
 } from "../../lib/imageCompression";
 import { randomUUID } from "../../lib/utils";
 import { resolveComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -781,6 +781,7 @@ export function BotWorkspacePanel({
   } | null>(null);
   const lastScrollContextRef = useRef<string>("");
   const dragDepthRef = useRef(0);
+  const sendingUploadIds = useRef(new Set<string>());
   const stagedRef = useRef<{
     images: ReadonlyArray<ComposerImageAttachment>;
     files: ReadonlyArray<ComposerFileAttachment>;
@@ -807,11 +808,12 @@ export function BotWorkspacePanel({
       }
       for (const image of stagedRef.current.images) {
         URL.revokeObjectURL(image.previewUrl);
-        releaseAttachmentUpload(image.id);
+        if (!sendingUploadIds.current.has(image.id)) releaseAttachmentUpload(image.id);
       }
       for (const file of stagedRef.current.files) {
-        releaseAttachmentUpload(file.id);
+        if (!sendingUploadIds.current.has(file.id)) releaseAttachmentUpload(file.id);
       }
+      stagedRef.current = { images: [], files: [] };
       if (draftBeforeEditRef.current) {
         for (const image of draftBeforeEditRef.current.images) {
           URL.revokeObjectURL(image.previewUrl);
@@ -1752,7 +1754,7 @@ export function BotWorkspacePanel({
 
   const handleBeginEditQueuedMessage = (item: BotQueuedMessage) => {
     if (!activeSession || !currentSessionKey || !canOperateBot || bot.paused) return;
-    if (item.role === "system") return;
+    if (isDispatchingCurrentSession || item.role === "system") return;
     if (activeEditingQueued?.item.id === item.id) {
       window.setTimeout(() => promptEditorRef.current?.focus(), 0);
       return;
@@ -1890,6 +1892,13 @@ export function BotWorkspacePanel({
     window.setTimeout(() => promptEditorRef.current?.focus(), 0);
   };
 
+  const describeSendFailure = (cause: Parameters<typeof squashAtomCommandFailure>[0]) => {
+    const detail = errorDisplayMessage(squashAtomCommandFailure(cause), messages);
+    const missing = detail?.match(/^Attachment '(.+)' cannot be sent: attachment not found\.$/);
+    if (missing) return gt("附件「{name}」已过期，请重新发送。", { name: missing[1] ?? "" });
+    return detail || gt("消息未发送，请重试。");
+  };
+
   const sendTextPayload = async (overrideText?: string, intent?: ComposerSubmissionIntent) => {
     if (!activeSession || !canCompose || !canOperateBot) return;
     const usingOverride = overrideText !== undefined;
@@ -1966,16 +1975,9 @@ export function BotWorkspacePanel({
       }
     }
 
-    if (!usingOverride) {
-      setComposerText("");
-      if (imagesSnapshot.length > 0 || filesSnapshot.length > 0) {
-        const sentImageIds = new Set(imagesSnapshot.map((item) => item.id));
-        const sentFileIds = new Set(filesSnapshot.map((item) => item.id));
-        releaseStagedDraftAttachments(imagesSnapshot, filesSnapshot);
-        syncStagedImages((prev) => prev.filter((item) => !sentImageIds.has(item.id)));
-        syncStagedFiles((prev) => prev.filter((item) => !sentFileIds.has(item.id)));
-      }
-    }
+    if (!usingOverride && allStaged.length === 0) setComposerText("");
+    // Unmount cleanup must not delete pending uploads while the server is copying them.
+    for (const item of allStaged) sendingUploadIds.current.add(item.id);
 
     const result = await sendMessage({
       environmentId: primaryEnvironmentId,
@@ -1989,11 +1991,27 @@ export function BotWorkspacePanel({
         waitForCompletion: false,
       },
     });
+    for (const item of allStaged) sendingUploadIds.current.delete(item.id);
     if (result._tag !== "Success") {
-      setSendError(gt("发送失败，请检查连接后重试。"));
+      for (const item of allStaged) {
+        if (
+          ![...stagedRef.current.images, ...stagedRef.current.files].some(
+            (draft) => draft.id === item.id,
+          )
+        ) {
+          releaseAttachmentUpload(item.id);
+        }
+      }
+      setSendError(describeSendFailure(result));
       if (!usingOverride && allStaged.length === 0) {
         setComposerText((prev) => (prev.trim().length === 0 ? rawSource : prev));
       }
+    } else if (allStaged.length > 0) {
+      setComposerText((prev) => (prev === rawSource ? "" : prev));
+      const sentIds = new Set(allStaged.map((item) => item.id));
+      releaseStagedDraftAttachments(imagesSnapshot, filesSnapshot);
+      syncStagedImages((prev) => prev.filter((item) => !sentIds.has(item.id)));
+      syncStagedFiles((prev) => prev.filter((item) => !sentIds.has(item.id)));
     }
     setDispatchingSessionKey((prev) => (prev === targetSessionKey ? null : prev));
     setSubmittingSessionKey((prev) => (prev === targetSessionKey ? null : prev));
@@ -2034,7 +2052,7 @@ export function BotWorkspacePanel({
       },
     });
     if (result._tag !== "Success") {
-      setSendError(gt("重试失败，请检查连接后重试。"));
+      setSendError(describeSendFailure(result));
     }
     setDispatchingSessionKey((prev) => (prev === targetSessionKey ? null : prev));
     setSubmittingSessionKey((prev) => (prev === targetSessionKey ? null : prev));
@@ -3048,7 +3066,7 @@ export function BotWorkspacePanel({
                               existingAttachments={existingEditAttachments}
                               environmentId={primaryEnvironmentId}
                               resolvedTheme={resolvedTheme}
-                              disabled={bot.paused}
+                              disabled={bot.paused || isDispatchingCurrentSession}
                               onExpandImage={setExpandedPreview}
                               onPreviewFile={setPreviewFile}
                               onRemoveImage={handleRemoveStagedImage}
@@ -3345,7 +3363,9 @@ export function BotWorkspacePanel({
         <BotFilePreviewDialog
           target={previewFile}
           environmentId={primaryEnvironmentId}
-          onRemove={previewFile.localId ? handleRemoveStagedFile : undefined}
+          onRemove={
+            previewFile.localId && !isDispatchingCurrentSession ? handleRemoveStagedFile : undefined
+          }
           onClose={() => setPreviewFile(null)}
         />
       ) : null}
