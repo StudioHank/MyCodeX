@@ -1698,7 +1698,7 @@ html[data-theme-id] :is(.chat-markdown, .composer-tiptap) .chat-markdown-codeblo
    secondary tokens are substantially darker than those visible pixels. */
 html[data-theme-id="t3-chat"] {
   @variant light {
-    & .chat-markdown :not(pre) > code {
+    & .chat-markdown:not(.user-message-markdown) :not(pre) > code {
       background-color: var(--message-surface);
       border-color: transparent;
       color: var(--contrast-message-foreground);
@@ -2086,6 +2086,16 @@ code {
   color: var(--contrast-muted-foreground);
 }
 
+/* Sent message bubbles own their surface polarity, so markdown elements inside
+   must derive ink and separators from the bubble foreground instead of the page. */
+.chat-markdown.user-message-markdown :is(h1, h2, h3, h4, h5) {
+  color: var(--contrast-message-foreground);
+}
+
+.chat-markdown.user-message-markdown h6 {
+  color: color-mix(in srgb, var(--contrast-message-foreground) 78%, transparent);
+}
+
 :is(.chat-markdown, .composer-tiptap) ul {
   /* Reset for nested uls under a widened ol. --list-gutter is an inherited
      custom property, so without this a task-list under a multi-digit ordered
@@ -2251,6 +2261,55 @@ code {
   color: var(--user-message-link-color, var(--info-foreground));
 }
 
+/* When link ink matches the bubble's body text, keep a subtle underline at rest. */
+:root[data-user-message-color="custom"]
+  .chat-markdown.user-message-markdown
+  a:not(
+    .chat-markdown-file-link,
+    :has([data-slot="context-chip-label"]),
+    [data-markdown-image-link]
+  ) {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentcolor 45%, transparent);
+  text-underline-offset: 0.2em;
+}
+
+:root[data-user-message-color="custom"]
+  .chat-markdown.user-message-markdown
+  a:not(
+    .chat-markdown-file-link,
+    :has([data-slot="context-chip-label"]),
+    [data-markdown-image-link]
+  ):is(:hover, :focus-visible) {
+  text-decoration: none;
+}
+
+:root[data-user-message-color="black"] {
+  @variant light {
+    &
+      .chat-markdown.user-message-markdown
+      a:not(
+        .chat-markdown-file-link,
+        :has([data-slot="context-chip-label"]),
+        [data-markdown-image-link]
+      ) {
+      text-decoration: underline;
+      text-decoration-color: color-mix(in srgb, currentcolor 45%, transparent);
+      text-underline-offset: 0.2em;
+    }
+
+    &
+      .chat-markdown.user-message-markdown
+      a:not(
+        .chat-markdown-file-link,
+        :has([data-slot="context-chip-label"]),
+        [data-markdown-image-link]
+      ):is(:hover, :focus-visible) {
+      text-decoration: none;
+    }
+  }
+}
+
 .chat-markdown
   a:not(
     .chat-markdown-file-link,
@@ -2286,6 +2345,10 @@ code {
   }
 }
 
+.chat-markdown.user-message-markdown hr {
+  border-color: color-mix(in srgb, var(--contrast-message-foreground) 22%, transparent);
+}
+
 .composer-tiptap hr {
   margin: 0.65rem 0;
 }
@@ -2312,6 +2375,11 @@ code {
   padding-top: 0.75rem;
   color: var(--contrast-muted-foreground);
   font-size: 0.75rem;
+}
+
+.chat-markdown.user-message-markdown section[data-footnotes] {
+  border-top-color: color-mix(in srgb, var(--contrast-message-foreground) 22%, transparent);
+  color: color-mix(in srgb, var(--contrast-message-foreground) 78%, transparent);
 }
 
 .chat-markdown section[data-footnotes] ol {
@@ -2428,6 +2496,10 @@ code {
   font-variant-ligatures: none;
 }
 
+.chat-markdown.user-message-markdown pre {
+  color: var(--contrast-foreground);
+}
+
 /* Sent messages color prose with the message foreground, which is not chosen
    for the code surface, so their plain-text fences keep the global foreground. */
 .chat-markdown.user-message-markdown
@@ -2438,6 +2510,22 @@ code {
     [data-language="plaintext" i]
   ) {
   color: var(--contrast-foreground) !important;
+}
+
+/* Dark-mode code blocks use a translucent white fill (input/32), which lets a
+   light custom bubble bleed behind dark-theme code ink. Keep an opaque surface. */
+:root[data-user-message-color="custom"][data-user-message-tone="light"] {
+  @variant dark {
+    & .chat-markdown.user-message-markdown :is(.chat-markdown-codeblock, pre) {
+      background-color: color-mix(in srgb, var(--color-neutral-950) 92%, var(--color-white));
+      border-color: rgb(255 255 255 / 12%);
+    }
+
+    & .chat-markdown.user-message-markdown .chat-markdown-codeblock pre {
+      background-color: transparent;
+      border-color: transparent;
+    }
+  }
 }
 
 /* Paragraphs and code blocks arrive in chunks while a response streams. Fade
@@ -2500,6 +2588,10 @@ code {
   border-bottom: 1px solid color-mix(in srgb, var(--contrast-border) 60%, transparent);
 }
 
+.chat-markdown.user-message-markdown :is(thead th, tbody td) {
+  border-bottom-color: color-mix(in srgb, var(--contrast-message-foreground) 22%, transparent);
+}
+
 /* Caps a long path, URL, or chip at 24rem; text past the cap wraps. */
 .chat-markdown :is(th, td) {
   max-width: 24rem;
@@ -2527,6 +2619,33 @@ code {
   opacity: 1;
   --app-scrollbar-thumb: color-mix(in srgb, var(--muted-foreground) 60%, transparent);
   --app-scrollbar-thumb-hover: color-mix(in srgb, var(--muted-foreground) 80%, transparent);
+}
+
+.chat-markdown.user-message-markdown
+  .chat-markdown-table-container
+  [data-slot="scroll-area-scrollbar"][data-orientation="horizontal"] {
+  --app-scrollbar-thumb: color-mix(in srgb, var(--contrast-message-foreground) 45%, transparent);
+  --app-scrollbar-thumb-hover: color-mix(
+    in srgb,
+    var(--contrast-message-foreground) 65%,
+    transparent
+  );
+}
+
+/* Keep ghost-muted controls directly on non-default bubbles (fold toggle, table copy)
+   aligned with the bubble foreground instead of the page muted token. */
+:root[data-user-message-color]:not([data-user-message-color="default"])
+  :is(
+    [data-user-message-bubble] [data-user-message-footer],
+    .chat-markdown.user-message-markdown .chat-markdown-table-container > div:last-child
+  ) {
+  --contrast-muted-foreground: color-mix(
+    in srgb,
+    var(--contrast-message-foreground) 76%,
+    transparent
+  );
+  --contrast-foreground: var(--contrast-message-foreground);
+  --accent: color-mix(in srgb, var(--contrast-message-foreground) 12%, transparent);
 }
 
 :root {
