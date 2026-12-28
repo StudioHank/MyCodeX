@@ -629,3 +629,96 @@ it("links both expanded and collapsed '打开 Bot' actions directly to the card'
     expect(rawCollaborationId ? JSON.parse(rawCollaborationId) : null).toBe(expectedCollabKey);
   }
 });
+
+it("shows fork button only on completed direct @Bot project cards when permitted and forks from the source thread/run", async () => {
+  const envId = EnvironmentId.make("local");
+  const ancestorThreadId = ThreadId.make("thread_ancestor_fork");
+  const projectId = ProjectId.make("proj_1");
+  const messageId = MessageId.make("msg_fork_1");
+  const runId = RunId.make("run_fork_1");
+  const botId = BotId.make("bot_daisy_fork");
+  const now = IsoDateTime.make("2026-12-09T09:00:00.000Z");
+  const onForkFromRun = vi.fn(async () => {});
+  const source = {
+    kind: "project" as const,
+    projectId,
+    threadId: ancestorThreadId,
+    messageId,
+  };
+  const makeCard = (id: string, overrides: Partial<BotDispatchRequest>): BotDispatchRequest => ({
+    id,
+    source,
+    botId,
+    botName: "Daisy",
+    mode: "ask",
+    origin: "mention",
+    summary: "@Daisy 梳理方案",
+    status: "completed",
+    result: "这是 Daisy 的完整回复。",
+    depth: 1,
+    callChain: [botId],
+    createdAt: now,
+    ...overrides,
+  });
+
+  mockDirectory.mockReturnValue({
+    bots: [makeBot(botId, "Daisy")],
+    dispatches: [
+      makeCard("disp_fork_ok", { status: "completed", origin: "mention" }),
+      makeCard("disp_fork_running", { status: "running", origin: "mention" }),
+      makeCard("disp_fork_queued", { status: "queued", origin: "mention" }),
+      makeCard("disp_fork_failed", { status: "failed", origin: "mention" }),
+      makeCard("disp_fork_cancelled", { status: "cancelled", origin: "mention" }),
+      makeCard("disp_fork_tool", { status: "completed", origin: "tool" }),
+    ],
+  });
+
+  await using screen = await render(
+    <BotDispatchCards
+      environmentId={envId}
+      sourceKind="project"
+      messageId={messageId}
+      sourceId={ancestorThreadId}
+      runId={runId}
+      canFork
+      onForkFromRun={onForkFromRun}
+    />,
+  );
+
+  const forkButtons = screen.container.querySelectorAll('button[aria-label="从这条回复分支"]');
+  expect(forkButtons).toHaveLength(1);
+  (forkButtons[0] as HTMLButtonElement).click();
+  await expect.poll(() => onForkFromRun).toHaveBeenCalledTimes(1);
+  expect(onForkFromRun).toHaveBeenCalledWith({
+    sourceThreadId: ancestorThreadId,
+    runId,
+  });
+
+  // Read-only / guest mode (no onForkFromRun) hides the fork button.
+  await screen.rerender(
+    <BotDispatchCards
+      environmentId={envId}
+      sourceKind="project"
+      messageId={messageId}
+      sourceId={ancestorThreadId}
+      runId={runId}
+      canFork
+      onForkFromRun={undefined}
+    />,
+  );
+  expect(screen.container.querySelectorAll('button[aria-label="从这条回复分支"]')).toHaveLength(0);
+
+  // Disabled canFork hides the fork button even when callback is provided.
+  await screen.rerender(
+    <BotDispatchCards
+      environmentId={envId}
+      sourceKind="project"
+      messageId={messageId}
+      sourceId={ancestorThreadId}
+      runId={runId}
+      canFork={false}
+      onForkFromRun={onForkFromRun}
+    />,
+  );
+  expect(screen.container.querySelectorAll('button[aria-label="从这条回复分支"]')).toHaveLength(0);
+});

@@ -9242,6 +9242,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               "attempts",
               "providerThreads",
               "providerTurns",
+              "contextHandoffs",
             ])
             .pipe(
               Effect.mapError(
@@ -9347,26 +9348,45 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : sourceProjection.runs.filter(
             (candidate) => sourceRun === null || candidate.ordinal > sourceRun.ordinal,
           );
+    const sourceIsBotMentionRun =
+      sourceProjection !== null &&
+      sourceRun !== null &&
+      sourceProjection.contextHandoffs.some(
+        (handoff) =>
+          handoff.id === `handoff:bot-mention:${sourceRun.id}` && handoff.status === "ready",
+      );
     const forkExecution =
       pendingForkTransfer === undefined || sourceRun === null
         ? null
-        : yield* mapDispatchError(command)(
-            commandPolicy.decideForkExecution({
-              commandId: command.commandId,
-              threadId: command.threadId,
-              providerInstanceId: modelSelection.instanceId,
-              capabilities,
-              sameProvider:
-                pendingForkTransfer.sourceProviderInstanceId === modelSelection.instanceId,
-              hasStrongNativeSource: sourceProviderThread?.nativeThreadRef?.strength === "strong",
-              hasNativeTurnBoundary:
-                sourceProjection?.providerTurns.find((turn) => turn.id === sourceProviderTurnId)
-                  ?.nativeTurnRef != null,
-              sourceRunStatus: sourceRun.status,
-              fromSpecificTurn: sourceRun !== null,
-              sourceBusy: sourceRunsAfterFork.some(isActiveRun),
-            }),
-          );
+        : sourceIsBotMentionRun
+          ? yield* mapDispatchError(command)(
+              commandPolicy
+                .ensureContextHandoff({
+                  commandId: command.commandId,
+                  threadId: command.threadId,
+                  providerInstanceId: modelSelection.instanceId,
+                  capabilities,
+                  strategy: "full_thread_summary",
+                })
+                .pipe(Effect.as("portable_context" as const)),
+            )
+          : yield* mapDispatchError(command)(
+              commandPolicy.decideForkExecution({
+                commandId: command.commandId,
+                threadId: command.threadId,
+                providerInstanceId: modelSelection.instanceId,
+                capabilities,
+                sameProvider:
+                  pendingForkTransfer.sourceProviderInstanceId === modelSelection.instanceId,
+                hasStrongNativeSource: sourceProviderThread?.nativeThreadRef?.strength === "strong",
+                hasNativeTurnBoundary:
+                  sourceProjection?.providerTurns.find((turn) => turn.id === sourceProviderTurnId)
+                    ?.nativeTurnRef != null,
+                sourceRunStatus: sourceRun.status,
+                fromSpecificTurn: sourceRun !== null,
+                sourceBusy: sourceRunsAfterFork.some(isActiveRun),
+              }),
+            );
     const canResolveForkNatively = forkExecution === "native_fork";
     const requiresPortableFork = forkExecution === "portable_context";
 

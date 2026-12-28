@@ -498,3 +498,211 @@ it.effect("portable fork history keeps history past a restarted scheduled fresh 
     ]);
   }),
 );
+
+it.effect(
+  "portable fork history includes completed bot_mention_reply entries in order and stops at /clear",
+  () =>
+    Effect.gen(function* () {
+      const ancestorThreadId = ThreadId.make("thread:bot-mention-ancestor");
+      const ancestorRun1 = RunId.make("run:bot-anc-1");
+      const ancestorRun2 = RunId.make("run:bot-anc-2");
+      const sourceThreadId = ThreadId.make("thread:bot-mention-source");
+      const sourceRun1 = RunId.make("run:bot-src-1");
+      const sourceRun2 = RunId.make("run:bot-src-2");
+      const sourceRun3 = RunId.make("run:bot-src-3-clear");
+      const forkId = ThreadId.make("thread:bot-mention-fork");
+      const mentionHandoff = (
+        threadId: ThreadId,
+        runId: RunId,
+        ordinal: number,
+        messageId: string,
+        replyText: string,
+        itemId: string,
+      ) => ({
+        id: `handoff:bot-mention:${runId}` as never,
+        transferId: null,
+        threadId,
+        targetRunId: runId,
+        fromProviderThreadIds: [],
+        toProviderThreadId: ProviderThreadId.make(`pt:${runId}`),
+        coveredRunOrdinals: { from: ordinal, to: ordinal },
+        strategy: "manual_context" as const,
+        status: "ready" as const,
+        summaryMessageId: MessageId.make(messageId),
+        summaryText: replyText,
+        history: {
+          coverage: `Direct @Bot reply from thread ${threadId}, run ${ordinal}.`,
+          omittedItems: 0,
+          messages: [
+            {
+              role: "user" as const,
+              text: "ignored duplicate user entry",
+              runStatus: "completed",
+              threadId,
+              runId,
+              itemId: TurnItemId.make(`${itemId}:u`),
+              providerThreadId: null,
+              status: "completed",
+              kind: "bot_mention_user",
+            },
+            {
+              role: "assistant" as const,
+              text: replyText,
+              runStatus: "completed",
+              threadId,
+              runId,
+              itemId: TurnItemId.make(`${itemId}:r`),
+              providerThreadId: null,
+              status: "completed",
+              kind: "bot_mention_reply",
+            },
+          ],
+        },
+        createdByProviderInstanceId: null,
+        createdAt: clearNow,
+        updatedAt: clearNow,
+      });
+
+      const ancestorThread = clearThread(ancestorThreadId, null);
+      const sourceThread = clearThread(sourceThreadId, {
+        type: "run",
+        threadId: ancestorThreadId,
+        runId: ancestorRun2,
+      });
+      const forkThread = clearThread(forkId, {
+        type: "run",
+        threadId: sourceThreadId,
+        runId: sourceRun2,
+      });
+      const store = {
+        getForkSourceRunIds: (threadId: ThreadId) =>
+          Effect.succeed(
+            threadId === sourceThreadId ? [ancestorRun1, ancestorRun2] : [sourceRun1, sourceRun2],
+          ),
+        getThreadRecords: (
+          threadId: ThreadId,
+          _fields: ReadonlyArray<string>,
+          filter?: { readonly turnItemRunIds?: ReadonlyArray<RunId | null> },
+        ) => {
+          const allowedRunIds =
+            filter?.turnItemRunIds === undefined ? null : new Set(filter.turnItemRunIds);
+          const pick = (items: ReadonlyArray<OrchestrationV2TurnItem>) =>
+            allowedRunIds === null ? items : items.filter((item) => allowedRunIds.has(item.runId));
+          return Effect.succeed(
+            (threadId === ancestorThreadId
+              ? {
+                  thread: ancestorThread,
+                  runs: [
+                    clearRun(ancestorRun1, ancestorThreadId, 1),
+                    clearRun(ancestorRun2, ancestorThreadId, 2),
+                  ],
+                  attempts: [],
+                  turnItems: pick([
+                    clearUserItem("anc-u1", ancestorThreadId, ancestorRun1, "anc native q", 1),
+                    clearUserItem("anc-u2", ancestorThreadId, ancestorRun2, "@Daisy anc q", 2),
+                  ]),
+                  contextHandoffs: [
+                    mentionHandoff(
+                      ancestorThreadId,
+                      ancestorRun2,
+                      2,
+                      "msg:anc-2",
+                      "[Daisy]: anc bot reply",
+                      "item:anc-bot",
+                    ),
+                  ],
+                }
+              : {
+                  thread: sourceThread,
+                  runs: [
+                    clearRun(sourceRun1, sourceThreadId, 1),
+                    clearRun(sourceRun2, sourceThreadId, 2),
+                    clearRun(sourceRun3, sourceThreadId, 3, true),
+                  ],
+                  attempts: [],
+                  turnItems: pick([
+                    clearUserItem("src-u1", sourceThreadId, sourceRun1, "@Bob src q1", 1),
+                    clearUserItem("src-u2", sourceThreadId, sourceRun2, "src native q2", 2),
+                    clearUserItem("src-u3", sourceThreadId, sourceRun3, "after clear", 3),
+                  ]),
+                  contextHandoffs: [
+                    mentionHandoff(
+                      sourceThreadId,
+                      sourceRun1,
+                      1,
+                      "msg:src-1",
+                      "[Bob]: src bot reply",
+                      "item:src-bot",
+                    ),
+                  ],
+                }) as never,
+          );
+        },
+      };
+
+      const inherited = yield* ContextHandoffService.readForkHistoryItems(
+        store as never,
+        {
+          thread: sourceThread,
+          runs: [
+            clearRun(sourceRun1, sourceThreadId, 1),
+            clearRun(sourceRun2, sourceThreadId, 2),
+            clearRun(sourceRun3, sourceThreadId, 3, true),
+          ],
+          attempts: [],
+        } as never,
+        clearRun(sourceRun2, sourceThreadId, 2),
+        forkThread,
+      );
+      assert.deepEqual(
+        inherited.map((item) =>
+          item.type === "user_message" || item.type === "assistant_message" ? item.text : "",
+        ),
+        [
+          "anc native q",
+          "@Daisy anc q",
+          "[Daisy]: anc bot reply",
+          "@Bob src q1",
+          "[Bob]: src bot reply",
+          "src native q2",
+        ],
+      );
+
+      const clearedFork = clearThread(ThreadId.make("thread:bot-mention-cleared"), {
+        type: "run",
+        threadId: sourceThreadId,
+        runId: sourceRun3,
+      });
+      const storeWithClear = {
+        ...store,
+        getForkSourceRunIds: (threadId: ThreadId) =>
+          Effect.succeed(
+            threadId === sourceThreadId
+              ? [ancestorRun1, ancestorRun2]
+              : threadId === clearedFork.id
+                ? [sourceRun1, sourceRun2, sourceRun3]
+                : [sourceRun1, sourceRun2],
+          ),
+      };
+      const afterClear = yield* ContextHandoffService.readForkHistoryItems(
+        storeWithClear as never,
+        {
+          thread: sourceThread,
+          runs: [
+            clearRun(sourceRun1, sourceThreadId, 1),
+            clearRun(sourceRun2, sourceThreadId, 2),
+            clearRun(sourceRun3, sourceThreadId, 3, true),
+          ],
+          attempts: [],
+        } as never,
+        clearRun(sourceRun3, sourceThreadId, 3, true),
+        clearedFork,
+      );
+      assert.deepEqual(
+        afterClear.map((item) =>
+          item.type === "user_message" || item.type === "assistant_message" ? item.text : "",
+        ),
+        ["after clear"],
+      );
+    }),
+);

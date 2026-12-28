@@ -5,6 +5,8 @@ import {
   type BotRecord,
   type BotSessionId,
   type EnvironmentId,
+  type RunId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
@@ -12,6 +14,7 @@ import {
   AlertTriangleIcon,
   CheckIcon,
   ChevronRightIcon,
+  GitForkIcon,
   MessageSquareIcon,
   XIcon,
 } from "lucide-react";
@@ -33,6 +36,11 @@ export function BotDispatchCards(props: {
   readonly messageId: string;
   readonly sourceId: string;
   readonly sessionId?: BotSessionId | undefined;
+  readonly runId?: RunId | undefined;
+  readonly canFork?: boolean | undefined;
+  readonly onForkFromRun?:
+    | ((input: { readonly sourceThreadId: ThreadId; readonly runId: RunId }) => Promise<void>)
+    | undefined;
 }) {
   const { bots, dispatches } = useBotDirectory(props.environmentId);
   const cards = (dispatches ?? []).filter(
@@ -58,6 +66,9 @@ export function BotDispatchCards(props: {
             card={card}
             environmentId={props.environmentId}
             target={target}
+            runId={props.runId}
+            canFork={props.canFork}
+            onForkFromRun={props.onForkFromRun}
           />
         );
       })}
@@ -139,11 +150,19 @@ export function BotDispatchCard({
   environmentId,
   target,
   showConversation = false,
+  runId,
+  canFork = true,
+  onForkFromRun,
 }: {
   readonly card: BotDispatchRequest;
   readonly environmentId: EnvironmentId;
   readonly target: BotRecord | undefined;
   readonly showConversation?: boolean;
+  readonly runId?: RunId | undefined;
+  readonly canFork?: boolean | undefined;
+  readonly onForkFromRun?:
+    | ((input: { readonly sourceThreadId: ThreadId; readonly runId: RunId }) => Promise<void>)
+    | undefined;
 }) {
   const gt = useGT();
   const dispatchAction = useAtomCommand(serverEnvironment.actOnBotDispatch);
@@ -151,6 +170,7 @@ export function BotDispatchCard({
   const isDirectMention = card.origin === "mention";
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [forkBusy, setForkBusy] = useState(false);
   const [expanded, setExpanded] = useState(
     isDirectMention || showConversation || card.status === "failed",
   );
@@ -189,6 +209,22 @@ export function BotDispatchCard({
   const canRetry = card.status === "failed" || card.status === "cancelled";
   const canResumeHeldQueue =
     card.status === "queued" && card.held === true && card.heldReason !== "bot_paused";
+  const canForkCard =
+    isDirectMention &&
+    card.status === "completed" &&
+    card.source.kind === "project" &&
+    canFork &&
+    canAct &&
+    onForkFromRun !== undefined &&
+    runId !== undefined;
+
+  const forkFromCard = () => {
+    if (!canForkCard || card.source.kind !== "project") return;
+    setForkBusy(true);
+    void onForkFromRun({ sourceThreadId: card.source.threadId, runId }).finally(() =>
+      setForkBusy(false),
+    );
+  };
 
   const action = async (choice: "resume" | "confirm" | "cancel" | "retry") => {
     setError(null);
@@ -401,6 +437,27 @@ export function BotDispatchCard({
               >
                 <T>重新执行</T>
               </button>
+            )}
+            {canForkCard && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      disabled={forkBusy}
+                      aria-label={gt("从这条回复分支")}
+                      onClick={forkFromCard}
+                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-medium text-muted-foreground transition-colors hover:bg-background/80 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
+                    />
+                  }
+                >
+                  <GitForkIcon className={cn("size-3", forkBusy && "animate-pulse")} />
+                  <span>
+                    <T>分支</T>
+                  </span>
+                </TooltipTrigger>
+                <TooltipPopup>{gt("从这条回复分支")}</TooltipPopup>
+              </Tooltip>
             )}
             {target && !showConversation && (
               <Link

@@ -2079,3 +2079,278 @@ it.effect("a native fork that fails before its last attempt still forks natively
     assert.equal(projection.contextTransfers[0]?.resolution?.strategy, "native_fork");
   }),
 );
+
+it.effect(
+  "forking from a completed direct @Bot mention run uses portable_context with prior history and bot reply, excluding later runs",
+  () => {
+    const instanceId = ProviderInstanceId.make("codex");
+    const driver = ProviderDriverKind.make("codex");
+    const modelSelection = { instanceId, model: "test-model" };
+    const sourceThreadId = ThreadId.make("fork-bot-mention-source");
+    const targetThreadId = ThreadId.make("fork-bot-mention-target");
+    const run1Id = RunId.make("fork-bot-run-1");
+    const run2Id = RunId.make("fork-bot-run-2-mention");
+    const run3Id = RunId.make("fork-bot-run-3-later");
+    const providerThreadId = ProviderThreadId.make("fork-bot-source-pt");
+    let forkCalls = 0;
+
+    const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+      instanceId,
+      driver,
+      getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+      planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+      openSession: (input) =>
+        Effect.gen(function* () {
+          const now = yield* DateTime.now;
+          return {
+            driver,
+            instanceId,
+            providerSessionId: input.providerSessionId,
+            providerSession: {
+              id: input.providerSessionId,
+              driver,
+              providerInstanceId: instanceId,
+              status: "ready",
+              cwd: "/tmp/fork-bot-mention",
+              model: modelSelection.model,
+              capabilities: CodexProviderCapabilitiesV2,
+              createdAt: now,
+              updatedAt: now,
+              lastError: null,
+            },
+            events: Stream.never,
+            ensureThread: () => Effect.die("paused for handoff inspection"),
+            resumeThread: () => Effect.die("paused for handoff inspection"),
+            startTurn: () => Effect.die("paused for handoff inspection"),
+            steerTurn: () => Effect.void,
+            interruptTurn: () => Effect.void,
+            respondToRuntimeRequest: () => Effect.void,
+            readThreadSnapshot: () => Effect.die("unused"),
+            rollbackThread: () => Effect.die("unused"),
+            forkThread: () => {
+              forkCalls += 1;
+              return Effect.die("native fork must not run for a direct @Bot mention run");
+            },
+          } satisfies ProviderAdapter.ProviderAdapterV2SessionRuntime;
+        }),
+    };
+
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("fork-bot-create"),
+        threadId: sourceThreadId,
+        projectId: ProjectId.make("fork-bot-project"),
+        title: "Bot mention source",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("fork-bot-pt"),
+            type: "provider-thread.updated",
+            threadId: sourceThreadId,
+            occurredAt: now,
+            payload: {
+              id: providerThreadId,
+              driver,
+              providerInstanceId: instanceId,
+              providerSessionId: null,
+              appThreadId: sourceThreadId,
+              ownerNodeId: null,
+              nativeThreadRef: { driver, nativeId: "native-bot-source", strength: "strong" },
+              nativeConversationHeadRef: null,
+              status: "idle",
+              firstRunOrdinal: 1,
+              lastRunOrdinal: 3,
+              handoffIds: [],
+              forkedFrom: null,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+          ...[
+            { id: run1Id, ordinal: 1, msg: "fork-bot-m1" },
+            { id: run2Id, ordinal: 2, msg: "fork-bot-m2" },
+            { id: run3Id, ordinal: 3, msg: "fork-bot-m3" },
+          ].map(({ id, ordinal, msg }) => ({
+            id: EventId.make(`fork-bot-ev-run-${ordinal}`),
+            type: "run.created" as const,
+            threadId: sourceThreadId,
+            runId: id,
+            occurredAt: now,
+            payload: {
+              id,
+              threadId: sourceThreadId,
+              ordinal,
+              providerInstanceId: instanceId,
+              modelSelection,
+              providerThreadId,
+              userMessageId: MessageId.make(msg),
+              rootNodeId: null,
+              activeAttemptId: null,
+              status: "completed" as const,
+              requestedAt: now,
+              startedAt: now,
+              completedAt: now,
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          })),
+          ...[
+            {
+              id: "fork-bot-i1",
+              runId: run1Id,
+              ordinal: 1,
+              msg: "fork-bot-m1",
+              text: "EARLIER_NATIVE_MARKER",
+            },
+            {
+              id: "fork-bot-i2",
+              runId: run2Id,
+              ordinal: 2,
+              msg: "fork-bot-m2",
+              text: "@Daisy 梳理问题特点",
+            },
+            {
+              id: "fork-bot-i3",
+              runId: run3Id,
+              ordinal: 3,
+              msg: "fork-bot-m3",
+              text: "LATER_NATIVE_MARKER",
+            },
+          ].map(({ id, runId, ordinal, msg, text }) => ({
+            id: EventId.make(`fork-bot-ev-${id}`),
+            type: "turn-item.updated" as const,
+            threadId: sourceThreadId,
+            runId,
+            occurredAt: now,
+            payload: {
+              id: TurnItemId.make(id),
+              threadId: sourceThreadId,
+              runId,
+              nodeId: null,
+              providerThreadId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal,
+              status: "completed" as const,
+              title: null,
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              type: "user_message" as const,
+              createdBy: "user" as const,
+              creationSource: "web" as const,
+              inputIntent: "turn_start" as const,
+              messageId: MessageId.make(msg),
+              text,
+              attachments: [],
+            },
+          })),
+          {
+            id: EventId.make("fork-bot-handoff-ev"),
+            type: "context-handoff.updated" as const,
+            threadId: sourceThreadId,
+            runId: run2Id,
+            occurredAt: now,
+            payload: {
+              id: `handoff:bot-mention:${run2Id}` as never,
+              transferId: null,
+              threadId: sourceThreadId,
+              targetRunId: run2Id,
+              fromProviderThreadIds: [],
+              toProviderThreadId: providerThreadId,
+              coveredRunOrdinals: { from: 2, to: 2 },
+              strategy: "manual_context" as const,
+              status: "ready" as const,
+              summaryMessageId: MessageId.make("fork-bot-m2"),
+              summaryText: "[Daisy]: BOT_REPLY_MARKER",
+              history: {
+                coverage: `Direct @Bot reply from thread ${sourceThreadId}, run 2.`,
+                omittedItems: 0,
+                messages: [
+                  {
+                    role: "user" as const,
+                    text: "@Daisy 梳理问题特点",
+                    runStatus: "completed",
+                    threadId: sourceThreadId,
+                    runId: run2Id,
+                    itemId: TurnItemId.make("fork-bot-h-u2"),
+                    providerThreadId: null,
+                    status: "completed",
+                    kind: "bot_mention_user",
+                  },
+                  {
+                    role: "assistant" as const,
+                    text: "[Daisy]: BOT_REPLY_MARKER",
+                    runStatus: "completed",
+                    threadId: sourceThreadId,
+                    runId: run2Id,
+                    itemId: TurnItemId.make("fork-bot-h-r2"),
+                    providerThreadId: null,
+                    status: "completed",
+                    kind: "bot_mention_reply",
+                  },
+                ],
+              },
+              createdByProviderInstanceId: null,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+        ],
+      });
+
+      yield* orchestrator.dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make("fork-bot-dispatch"),
+        sourceThreadId,
+        targetThreadId,
+        sourcePoint: { type: "run", runId: run2Id },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("fork-bot-continue"),
+        threadId: targetThreadId,
+        messageId: MessageId.make("fork-bot-continue"),
+        text: "基于 Daisy 的结论补充方案",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      const projection = yield* orchestrator.getThreadProjection(targetThreadId);
+      assert.equal(forkCalls, 0);
+      assert.equal(projection.contextTransfers[0]?.resolution?.strategy, "portable_context");
+      const summaryText = projection.contextHandoffs[0]?.summaryText ?? "";
+      assert.include(summaryText, "EARLIER_NATIVE_MARKER");
+      assert.include(summaryText, "@Daisy 梳理问题特点");
+      assert.include(summaryText, "[Daisy]: BOT_REPLY_MARKER");
+      assert.notInclude(summaryText, "LATER_NATIVE_MARKER");
+    }).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "fork-bot-mention-portable" },
+          ProviderAdapterRegistry.layerFromAdapters([adapter]),
+          { runEffectWorker: false },
+        ),
+      ),
+    );
+  },
+);

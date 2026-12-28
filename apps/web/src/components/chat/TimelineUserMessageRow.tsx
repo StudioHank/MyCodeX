@@ -282,7 +282,10 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
           environmentId={ctx.activeThreadEnvironmentId}
           sourceKind="project"
           messageId={row.message.id}
-          sourceId={ctx.threadRef.threadId}
+          sourceId={row.projectedItem?.sourceThreadId ?? ctx.threadRef.threadId}
+          runId={row.projectedItem?.item.runId ?? row.message.runId ?? undefined}
+          canFork={ctx.canOperateThread}
+          onForkFromRun={ctx.onForkFromRun}
         />
       )}
     </>

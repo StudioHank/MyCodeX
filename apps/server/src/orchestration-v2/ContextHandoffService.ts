@@ -1,4 +1,5 @@
 import {
+  MessageId,
   type OrchestrationV2AppThread,
   OrchestrationV2ContextHandoff,
   type OrchestrationV2TurnItem,
@@ -149,6 +150,105 @@ export function visibleConversationItems(
 
 type ForkHistorySource = Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "attempts">;
 
+const BOT_MENTION_HANDOFF_PREFIX = "handoff:bot-mention:";
+
+function botMentionReplyItemsByRunId(
+  turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
+  contextHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff>,
+  throughRuns: ReadonlyArray<Pick<OrchestrationV2Run, "id">>,
+): Map<RunId, Array<OrchestrationV2TurnItem>> {
+  const allowedRunIds = new Set(throughRuns.map((run) => run.id));
+  const existingIds = new Set(turnItems.map((item) => item.id));
+  const maxOrdinalByRunId = new Map<RunId, number>();
+  for (const item of turnItems) {
+    if (item.runId === null) continue;
+    maxOrdinalByRunId.set(
+      item.runId,
+      Math.max(maxOrdinalByRunId.get(item.runId) ?? 0, item.ordinal),
+    );
+  }
+  const byRunId = new Map<RunId, Array<OrchestrationV2TurnItem>>();
+  for (const handoff of contextHandoffs) {
+    if (
+      handoff.status !== "ready" ||
+      !handoff.id.startsWith(BOT_MENTION_HANDOFF_PREFIX) ||
+      !handoff.history?.messages.length
+    ) {
+      continue;
+    }
+    for (const entry of handoff.history.messages) {
+      if (
+        entry.kind !== "bot_mention_reply" ||
+        entry.text.trim() === "" ||
+        entry.runId === null ||
+        !allowedRunIds.has(entry.runId) ||
+        existingIds.has(entry.itemId)
+      ) {
+        continue;
+      }
+      existingIds.add(entry.itemId);
+      const nextOrdinal = (maxOrdinalByRunId.get(entry.runId) ?? 0) + 1;
+      maxOrdinalByRunId.set(entry.runId, nextOrdinal);
+      const list = byRunId.get(entry.runId) ?? [];
+      list.push({
+        id: entry.itemId,
+        threadId: entry.threadId,
+        runId: entry.runId,
+        nodeId: null,
+        providerThreadId: entry.providerThreadId,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: nextOrdinal,
+        status: "completed",
+        title: null,
+        startedAt: handoff.createdAt,
+        completedAt: handoff.updatedAt,
+        updatedAt: handoff.updatedAt,
+        type: "assistant_message",
+        messageId: handoff.summaryMessageId ?? MessageId.make(entry.itemId),
+        text: entry.text,
+        streaming: false,
+      });
+      byRunId.set(entry.runId, list);
+    }
+  }
+  return byRunId;
+}
+
+function interleaveBotMentionReplyItems(
+  turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
+  contextHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff>,
+  throughRuns: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "ordinal">>,
+): Array<OrchestrationV2TurnItem> {
+  if (contextHandoffs.length === 0) return [...turnItems];
+  const repliesByRunId = botMentionReplyItemsByRunId(turnItems, contextHandoffs, throughRuns);
+  if (repliesByRunId.size === 0) return [...turnItems];
+  const merged: Array<OrchestrationV2TurnItem> = [];
+  const flushed = new Set<RunId>();
+  for (let index = 0; index < turnItems.length; index++) {
+    const item = turnItems[index]!;
+    merged.push(item);
+    const runId = item.runId;
+    if (runId === null || flushed.has(runId)) continue;
+    const nextRunId = turnItems[index + 1]?.runId;
+    if (nextRunId !== runId) {
+      const replies = repliesByRunId.get(runId);
+      if (replies !== undefined) {
+        merged.push(...replies);
+        flushed.add(runId);
+      }
+    }
+  }
+  const remainingRuns = [...throughRuns].sort((left, right) => left.ordinal - right.ordinal);
+  for (const run of remainingRuns) {
+    if (flushed.has(run.id)) continue;
+    const replies = repliesByRunId.get(run.id);
+    if (replies !== undefined) merged.push(...replies);
+  }
+  return merged;
+}
+
 /** Visible rows of `source`'s own runs through `throughRun` since its latest `/clear` boundary. */
 const readOwnHistoryItems = Effect.fn("orchestrationV2.contextHandoff.readOwnHistoryItems")(
   function* (
@@ -170,13 +270,20 @@ const readOwnHistoryItems = Effect.fn("orchestrationV2.contextHandoff.readOwnHis
             }
           : run,
       );
-    const { turnItems } = yield* projectionStore.getThreadRecords(source.thread.id, ["turnItems"], {
-      turnItemRunIds: [
-        ...throughRuns.map((run) => run.id),
-        ...(source.thread.historyOrigin === "v1_import" ? [null] : []),
-      ],
+    const { turnItems, contextHandoffs = [] } = yield* projectionStore.getThreadRecords(
+      source.thread.id,
+      ["turnItems", "contextHandoffs"],
+      {
+        turnItemRunIds: [
+          ...throughRuns.map((run) => run.id),
+          ...(source.thread.historyOrigin === "v1_import" ? [null] : []),
+        ],
+      },
+    );
+    const bounded = turnItemsSinceContextBoundary({
+      runs: throughRuns,
+      turnItems: interleaveBotMentionReplyItems(turnItems, contextHandoffs, throughRuns),
     });
-    const bounded = turnItemsSinceContextBoundary({ runs: throughRuns, turnItems });
     return {
       items: visibleConversationItems(
         { runs: throughRuns, attempts: source.attempts },
