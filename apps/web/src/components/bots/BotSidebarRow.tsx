@@ -606,7 +606,9 @@ export function BotSidebarRow({
                   onClick={() => onBatchArchiveConversations?.(batchArchivable)}
                 >
                   <ArchiveIcon />
-                  {gt("归档全部已看完的旧会话 ({count})", { count: batchArchivable.length })}
+                  {archiveBusy
+                    ? gt("归档中…")
+                    : gt("归档全部已看完的旧会话 ({count})", { count: batchArchivable.length })}
                 </MenuItem>
               ) : null}
 
@@ -797,12 +799,12 @@ export function BotSidebarRow({
             );
           })}
           {!searchActive && expanded && (hiddenCount > 0 || canCollapse || showBatchArchive) ? (
-            <li className="flex items-center justify-between gap-1">
+            <li className="flex min-w-0 flex-wrap items-center justify-between gap-x-1 gap-y-0.5">
               {hiddenCount > 0 || canCollapse ? (
                 <button
                   type="button"
                   onClick={() => setShowAllConversations((prev) => !prev)}
-                  className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-left text-2xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-ring"
+                  className="flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-left text-2xs whitespace-nowrap text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-ring"
                 >
                   {showAllConversations && canCollapse ? (
                     <ChevronDownIcon aria-hidden className="size-3 shrink-0" />
@@ -815,18 +817,21 @@ export function BotSidebarRow({
                       : gt("展开其余 {count} 条", { count: hiddenCount })}
                   </span>
                 </button>
-              ) : (
-                <span />
-              )}
+              ) : null}
               {showBatchArchive ? (
                 <button
                   type="button"
                   disabled={archiveBusy}
+                  aria-busy={archiveBusy || undefined}
                   onClick={() => onBatchArchiveConversations?.(batchArchivable)}
-                  className="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-2xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-45"
+                  className="ms-auto flex max-w-full shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-2xs whitespace-nowrap text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-45"
                 >
                   <ArchiveIcon aria-hidden className="size-3 shrink-0" />
-                  <span>{gt("归档旧会话 ({count})", { count: batchArchivable.length })}</span>
+                  <span>
+                    {archiveBusy
+                      ? gt("归档中…")
+                      : gt("归档旧会话 ({count})", { count: batchArchivable.length })}
+                  </span>
                 </button>
               ) : null}
             </li>

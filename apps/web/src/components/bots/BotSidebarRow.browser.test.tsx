@@ -902,3 +902,60 @@ it("handles rename, delete, archived restore, new chat copy, and search hits fro
     .toBeVisible();
   await expect.element(screen.getByRole("button", { name: "恢复 已归档旧方案" })).toBeVisible();
 });
+
+it("keeps batch archive label and closing parenthesis unclipped in a narrow sidebar and shows busy feedback", async () => {
+  const ts = IsoDateTime.make("2026-12-28T10:00:00.000Z");
+  const userMsg = { id: "u1", role: "user" as const, sender: "Owner", text: "Hi", createdAt: ts };
+  const main: BotSession = { ...makeSession("sess_main", "主对话", 0), messages: [userMsg] };
+  const sides = Array.from({ length: 14 }, (_, index) => ({
+    ...makeSession(`sess_old_${index + 1}`, `旧会话 ${index + 1}`, index + 1),
+    messages: [userMsg],
+  }));
+  const bot = makeBot([main, ...sides]);
+  const conversations = botConversationList(bot.sessions!, []);
+
+  const renderNarrow = (archiveBusy: boolean) => (
+    <div className="w-56 overflow-hidden bg-sidebar" data-testid="narrow-sidebar">
+      <ul>
+        <BotSidebarRow
+          bot={bot}
+          summary="最近动态"
+          latestAt={ts}
+          dispatches={[]}
+          conversations={conversations}
+          directory={[bot]}
+          projects={new Map()}
+          selectedId={undefined}
+          onOpenConversation={vi.fn()}
+          active={false}
+          onOpen={vi.fn()}
+          canArchive
+          archiveBusy={archiveBusy}
+          onBatchArchiveConversations={vi.fn()}
+        />
+      </ul>
+    </div>
+  );
+
+  await using screen = await render(renderNarrow(false));
+  await userEvent.hover(screen.container.querySelector("li > div > button")!);
+  await userEvent.click(screen.getByRole("button", { name: "对话列表 · Alam" }));
+
+  const expandBtn = screen.getByRole("button", { name: "展开其余 9 条" });
+  const batchBtn = screen.getByRole("button", { name: "归档旧会话 (14)" });
+  await expect.element(expandBtn).toBeVisible();
+  await expect.element(batchBtn).toBeVisible();
+
+  const containerRect = screen.getByTestId("narrow-sidebar").element().getBoundingClientRect();
+  const expandLabel = expandBtn.element().querySelector("span")!;
+  const batchRect = batchBtn.element().getBoundingClientRect();
+  expect(batchRect.right).toBeLessThanOrEqual(containerRect.right + 1);
+  expect(batchBtn.element().scrollWidth).toBeLessThanOrEqual(batchBtn.element().clientWidth + 1);
+  expect(expandLabel.scrollWidth).toBeLessThanOrEqual(expandLabel.clientWidth + 1);
+
+  await screen.rerender(renderNarrow(true));
+  const busyBtn = screen.getByRole("button", { name: "归档中…" });
+  await expect.element(busyBtn).toBeVisible();
+  await expect.element(busyBtn).toBeDisabled();
+  await expect.element(busyBtn).toHaveAttribute("aria-busy", "true");
+});

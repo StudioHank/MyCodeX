@@ -126,7 +126,11 @@ function SidebarBotArchiveRow({
   const canArchive = useAtomValue(
     serverEnvironment.setBotConversationArchived.permissionAtom(environmentId),
   );
+  const canBatchArchive = useAtomValue(
+    serverEnvironment.setBotConversationsArchived.permissionAtom(environmentId),
+  );
   const setConversationArchived = useAtomCommand(serverEnvironment.setBotConversationArchived);
+  const setConversationsArchived = useAtomCommand(serverEnvironment.setBotConversationsArchived);
   const renameSession = useAtomCommand(serverEnvironment.renameBotSession);
   const deleteSession = useAtomCommand(serverEnvironment.deleteBotSession);
   const [archiveBusy, setArchiveBusy] = useState(false);
@@ -225,44 +229,66 @@ function SidebarBotArchiveRow({
   };
 
   const handleBatchArchiveConversations = async (targets: readonly BotConversation[]) => {
-    if (!canArchive || archiveBusy || targets.length === 0) return;
+    if (!canBatchArchive || archiveBusy || targets.length === 0) return;
+    const eligible = targets.filter(
+      (entry) => getBotConversationArchiveBlockReason(entry, mainEntry?.id) === null,
+    );
+    if (eligible.length === 0) return;
     setArchiveBusy(true);
-    let archivedCount = 0;
-    let failedCount = 0;
-    let archivedSelected = false;
-    for (const entry of targets) {
-      if (getBotConversationArchiveBlockReason(entry, mainEntry?.id) !== null) continue;
-      const result = await setArchiveState(entry, true);
-      if (result._tag === "Success") {
-        archivedCount += 1;
-        if (isCurrentRoute && selectedId === entry.id) {
-          archivedSelected = true;
-        }
-      } else if (!isAtomCommandInterrupted(result)) {
-        failedCount += 1;
-      }
-    }
+    const result = await setConversationsArchived({
+      environmentId,
+      input: {
+        botId: bot.id,
+        conversations: eligible.map((entry) =>
+          entry.kind === "direct"
+            ? { kind: "direct" as const, sessionId: entry.id }
+            : { kind: "collaboration" as const, dispatchId: entry.latest.id },
+        ),
+        archived: true,
+      },
+    });
     setArchiveBusy(false);
-    if (archivedSelected) {
-      onFallbackToMain();
+    if (result._tag === "Success") {
+      const { archivedCount, skippedCount } = result.value;
+      const includesSelected =
+        isCurrentRoute &&
+        selectedId !== undefined &&
+        eligible.some((entry) => entry.id === selectedId);
+      if (includesSelected && archivedCount > 0) {
+        onFallbackToMain();
+      }
+      if (archivedCount > 0) {
+        toastManager.add({
+          type: skippedCount > 0 ? "warning" : "success",
+          title:
+            skippedCount > 0
+              ? gt("已归档 {archived} 条旧会话，{failed} 条跳过", {
+                  archived: archivedCount,
+                  failed: skippedCount,
+                })
+              : gt("已归档 {count} 条旧会话，可在左侧「已归档」中恢复", {
+                  count: archivedCount,
+                }),
+        });
+      } else if (skippedCount > 0) {
+        toastManager.add({
+          type: "warning",
+          title: gt("未归档任何旧会话，{count} 条跳过", {
+            count: skippedCount,
+          }),
+        });
+      }
+      return;
     }
-    if (archivedCount > 0) {
-      toastManager.add({
-        type: failedCount > 0 ? "warning" : "success",
-        title:
-          failedCount > 0
-            ? gt("已归档 {archived} 条旧会话，{failed} 条跳过", {
-                archived: archivedCount,
-                failed: failedCount,
-              })
-            : gt("已归档 {count} 条旧会话，可在左侧「已归档」中恢复", {
-                count: archivedCount,
-              }),
-      });
-    } else if (failedCount > 0) {
+    if (!isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
         title: gt("归档旧会话失败，请稍后重试"),
+        description:
+          error instanceof Error
+            ? (thrownErrorMessage(error, messages) ?? error.message)
+            : gt("操作失败，请稍后重试。"),
       });
     }
   };
@@ -276,7 +302,12 @@ function SidebarBotArchiveRow({
       archiveBusy={archiveBusy}
       onArchiveConversation={(entry) => void handleSetConversationArchived(entry, true)}
       onRestoreConversation={(entry) => void handleSetConversationArchived(entry, false)}
-      onBatchArchiveConversations={(entries) => void handleBatchArchiveConversations(entries)}
+      {...(canBatchArchive
+        ? {
+            onBatchArchiveConversations: (entries: readonly BotConversation[]) =>
+              void handleBatchArchiveConversations(entries),
+          }
+        : {})}
       onRenameSession={(session, nextTitle) => void handleRenameSession(session, nextTitle)}
       onDeleteSession={(session) => void handleDeleteSession(session)}
     />

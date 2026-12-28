@@ -40,9 +40,25 @@ const mockDirectories = vi.fn<
 const mockPresentations = vi.fn<() => SidebarProviderQuotaPresentations>(() => new Map());
 let mockCanArchive = true;
 const mockSetConversationArchived = vi.fn(async () => ({ _tag: "Success" as const, value: {} }));
+const mockSetConversationsArchived = vi.fn<
+  (...args: unknown[]) => Promise<
+    | {
+        readonly _tag: "Success";
+        readonly value: { readonly archivedCount: number; readonly skippedCount: number };
+      }
+    | { readonly _tag: "Failure"; readonly message?: string }
+  >
+>(async () => ({ _tag: "Success" as const, value: { archivedCount: 2, skippedCount: 0 } }));
 const mockRenameSession = vi.fn(async () => ({ _tag: "Success" as const, value: {} }));
 const mockDeleteSession = vi.fn(async () => ({ _tag: "Success" as const, value: {} }));
 const mockConfirmDialog = vi.fn((..._args: unknown[]) => Promise.resolve(true));
+const mockToastAdd = vi.fn();
+
+vi.mock("../ui/toast", () => ({
+  toastManager: {
+    add: (...args: unknown[]) => mockToastAdd(...args),
+  },
+}));
 
 vi.mock("../../confirmDialog", () => ({
   requestConfirmDialog: (...args: unknown[]) => mockConfirmDialog(...args),
@@ -64,6 +80,10 @@ vi.mock("../../state/server", async (importOriginal) => {
       ...actual.serverEnvironment,
       setBotConversationArchived: {
         ...actual.serverEnvironment.setBotConversationArchived,
+        permissionAtom: () => ({ __mockPermission: mockCanArchive }),
+      },
+      setBotConversationsArchived: {
+        ...actual.serverEnvironment.setBotConversationsArchived,
         permissionAtom: () => ({ __mockPermission: mockCanArchive }),
       },
     },
@@ -122,6 +142,9 @@ vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (cmd: { label?: string }) => {
     if (cmd?.label === "environment-data:server:bot:set-conversation-archived") {
       return mockSetConversationArchived;
+    }
+    if (cmd?.label === "environment-data:server:bot:set-conversations-archived") {
+      return mockSetConversationsArchived;
     }
     if (cmd?.label === "environment-data:server:bot:rename-session") {
       return mockRenameSession;
@@ -462,21 +485,106 @@ it("archives active sub-conversations with fallback to main and batch-archives o
     search: { environmentId: ENV_ID, sessionId: main.id },
   });
 
-  // Batch archive from the bot card menu archives both eligible idle sessions and skips the running one.
+  // Batch archive from the bot card menu sends a single bots.setConversationsArchived request.
   mockSetConversationArchived.mockClear();
+  mockSetConversationsArchived.mockClear();
+  mockNavigate.mockClear();
+  mockToastAdd.mockClear();
+  mockSetConversationsArchived.mockResolvedValueOnce({
+    _tag: "Success",
+    value: { archivedCount: 2, skippedCount: 0 },
+  });
   await userEvent.hover(screen.getByRole("button", { name: /^Ethan / }));
   await userEvent.click(screen.getByRole("button", { name: "更多操作 · Ethan" }));
   await userEvent.click(page.getByRole("menuitem", { name: "归档全部已看完的旧会话 (2)" }));
   await vi.waitFor(() => {
-    expect(mockSetConversationArchived).toHaveBeenCalledTimes(2);
+    expect(mockSetConversationsArchived).toHaveBeenCalledTimes(1);
   });
-  expect(
-    mockSetConversationArchived.mock.calls.map(
-      (call) =>
-        (call as unknown as [{ input: { conversation: { sessionId: string } } }])[0].input
-          .conversation.sessionId,
-    ),
-  ).toEqual([selectedIdle.id, anotherIdle.id]);
+  expect(mockSetConversationArchived).not.toHaveBeenCalled();
+  expect(mockSetConversationsArchived).toHaveBeenCalledWith({
+    environmentId: ENV_ID,
+    input: {
+      botId: bot.id,
+      conversations: [
+        { kind: "direct", sessionId: selectedIdle.id },
+        { kind: "direct", sessionId: anotherIdle.id },
+      ],
+      archived: true,
+    },
+  });
+  expect(mockNavigate).toHaveBeenCalledWith({
+    to: "/bots/$botId",
+    params: { botId: bot.id },
+    search: { environmentId: ENV_ID, sessionId: main.id },
+  });
+  expect(mockToastAdd).toHaveBeenCalledWith({
+    type: "success",
+    title: "已归档 2 条旧会话，可在左侧「已归档」中恢复",
+  });
+
+  // Footer batch archive shows pending 归档中… feedback and handles partial skip toast.
+  mockSetConversationsArchived.mockClear();
+  mockNavigate.mockClear();
+  mockToastAdd.mockClear();
+  let resolveBatch!: (value: {
+    readonly _tag: "Success";
+    readonly value: { readonly archivedCount: number; readonly skippedCount: number };
+  }) => void;
+  mockSetConversationsArchived.mockReturnValueOnce(
+    new Promise((resolve) => {
+      resolveBatch = resolve;
+    }),
+  );
+  await userEvent.hover(screen.getByRole("button", { name: /^Ethan / }));
+  await userEvent.click(screen.getByRole("button", { name: "对话列表 · Ethan" }));
+  await userEvent.click(screen.getByRole("button", { name: "归档旧会话 (2)" }));
+  await expect.element(screen.getByRole("button", { name: "归档中…" })).toBeDisabled();
+  await expect
+    .element(screen.getByRole("button", { name: "归档中…" }))
+    .toHaveAttribute("aria-busy", "true");
+  resolveBatch({ _tag: "Success", value: { archivedCount: 1, skippedCount: 1 } });
+  await vi.waitFor(() => {
+    expect(mockToastAdd).toHaveBeenCalledWith({
+      type: "warning",
+      title: "已归档 1 条旧会话，1 条跳过",
+    });
+  });
+  expect(mockSetConversationsArchived).toHaveBeenCalledTimes(1);
+  expect(mockSetConversationArchived).not.toHaveBeenCalled();
+
+  // All skipped: warning toast and NO fallback to main.
+  mockSetConversationsArchived.mockClear();
+  mockNavigate.mockClear();
+  mockToastAdd.mockClear();
+  mockSetConversationsArchived.mockResolvedValueOnce({
+    _tag: "Success",
+    value: { archivedCount: 0, skippedCount: 2 },
+  });
+  await userEvent.click(screen.getByRole("button", { name: "归档旧会话 (2)" }));
+  await vi.waitFor(() => {
+    expect(mockToastAdd).toHaveBeenCalledWith({
+      type: "warning",
+      title: "未归档任何旧会话，2 条跳过",
+    });
+  });
+  expect(mockNavigate).not.toHaveBeenCalled();
+
+  // Failure: error toast with detail and NO fallback to main.
+  mockSetConversationsArchived.mockClear();
+  mockNavigate.mockClear();
+  mockToastAdd.mockClear();
+  mockSetConversationsArchived.mockResolvedValueOnce(
+    Object.assign(new Error("database locked"), { _tag: "Failure" as const }),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "归档旧会话 (2)" }));
+  await vi.waitFor(() => {
+    expect(mockToastAdd).toHaveBeenCalledWith({
+      type: "error",
+      title: "归档旧会话失败，请稍后重试",
+      description: "database locked",
+    });
+  });
+  expect(mockNavigate).not.toHaveBeenCalled();
 });
 
 it("searches conversations, renames/deletes direct sessions, and restores archived entries from the left sidebar", async () => {
