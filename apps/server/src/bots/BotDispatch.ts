@@ -24,12 +24,12 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
 import type { BotTurnExecutionInput, BotTurnRuntimeController } from "./BotService.ts";
+import type { BotStore, StoredDispatchEntry } from "./BotStore.ts";
 
 export type BotDispatchActivityUpdate =
   | {
@@ -184,22 +184,8 @@ function stripTransientDispatchFields(card: BotDispatchRequest): BotDispatchRequ
     : persisted;
 }
 
-const StoredDispatchEntry = Schema.Struct({
-  card: BotDispatchRequest,
-  contextPack: Schema.optional(BotContextPack),
-});
-type StoredDispatchEntry = typeof StoredDispatchEntry.Type;
-
-const readDispatches = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(
-    Schema.Union([Schema.Array(StoredDispatchEntry), Schema.Array(BotDispatchRequest)]),
-  ),
-);
 const encodeReview = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const encodeKey = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
-const writeDispatches = Schema.encodeEffect(
-  Schema.fromJsonString(Schema.Array(StoredDispatchEntry)),
-);
 
 export interface DispatchBotsInput {
   readonly context: BotContextPack;
@@ -293,8 +279,14 @@ function fallbackContextPackForCard(card: BotDispatchRequest): BotContextPack {
 }
 
 export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (services: {
-  readonly fs: FileSystem.FileSystem;
-  readonly file: string;
+  readonly store: Pick<
+    BotStore,
+    | "upsertDispatch"
+    | "upsertDispatchesBatch"
+    | "setDispatchArchived"
+    | "setDispatchesArchivedBatch"
+  >;
+  readonly savedEntries: ReadonlyArray<StoredDispatchEntry>;
   readonly scope: Scope.Scope;
   readonly now: () => Effect.Effect<IsoDateTime>;
   readonly uuid: () => Effect.Effect<string>;
@@ -312,30 +304,16 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
   readonly triggerPump?: (botId: BotId) => Effect.Effect<void>;
   readonly run: (input: BotTurnExecutionInput) => Effect.Effect<string, BotError>;
 }) {
-  const { fs, file } = services;
+  const { store, savedEntries } = services;
   const tryClaimBotSlot = services.tryClaimBotSlot ?? (() => Effect.succeed(true));
   const enqueueDispatchSlot = services.enqueueDispatchSlot ?? (() => Effect.void);
   const removeQueuedDispatch = services.removeQueuedDispatch ?? (() => Effect.void);
   const releaseBotSlot = services.releaseBotSlot ?? (() => Effect.void);
   const triggerPump = services.triggerPump ?? (() => Effect.void);
 
-  const rawSaved = yield* fs.readFileString(file).pipe(
-    Effect.flatMap(readDispatches),
-    Effect.catch((cause) =>
-      fs.exists(file).pipe(
-        Effect.orElseSucceed(() => true),
-        Effect.flatMap((exists) =>
-          exists ? Effect.fail(new BotError({ message: String(cause) })) : Effect.succeed([]),
-        ),
-      ),
-    ),
-  );
-  const savedEntries: ReadonlyArray<StoredDispatchEntry> = rawSaved.map((item) =>
-    "card" in item ? item : { card: item },
-  );
   const recoveredAt = yield* DateTime.now;
   const recoveredIso = DateTime.formatIso(recoveredAt) as IsoDateTime;
-  let recoveredAnyOnStartup = false;
+  const recoveredCardsToPersist: StoredDispatchEntry[] = [];
   const recoveredRestartCards: BotDispatchRequest[] = [];
   const recoveredQueuedEntries: Array<{
     readonly card: BotDispatchRequest;
@@ -351,7 +329,6 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
         card.status === "paused" ||
         card.status === "needs_confirmation"
       ) {
-        recoveredAnyOnStartup = true;
         const wasRunning = card.status === "running";
         const settledTurnItems = settleDispatchTurnItems(card.turnItems, "failed", recoveredAt);
         const {
@@ -374,6 +351,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
             : SERVER_RESTART_DISPATCH_MESSAGE,
           updatedAt: recoveredIso,
         };
+        recoveredCardsToPersist.push({ card: stripTransientDispatchFields(recoveredCard) });
         if (wasRunning) {
           recoveredRestartCards.push(recoveredCard);
         }
@@ -396,7 +374,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
                 updatedAt: recoveredIso,
               };
         if (card.held !== true) {
-          recoveredAnyOnStartup = true;
+          recoveredCardsToPersist.push({ card: stripTransientDispatchFields(heldCard) });
         }
         recoveredQueuedEntries.push({
           card: heldCard,
@@ -408,32 +386,15 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
     }),
   );
 
-  const persistAll = Effect.fn("BotService.persistAllDispatches")(
-    function* (nextCards: ReadonlyMap<string, BotDispatchRequest>) {
-      const persisted: StoredDispatchEntry[] = [...nextCards.values()].map((entry) => {
-        const contextPack = contextPacks.get(entry.id);
-        return {
-          card: stripTransientDispatchFields(entry),
-          ...(contextPack ? { contextPack } : {}),
-        };
-      });
-      const json = yield* writeDispatches(persisted);
-      yield* fs.writeFileString(`${file}.tmp`, json);
-      yield* fs.rename(`${file}.tmp`, file);
-    },
-    Effect.mapError((cause) => new BotError({ message: String(cause) })),
-  );
-
-  if (recoveredAnyOnStartup) {
-    yield* persistAll(cards).pipe(Effect.ignore);
+  if (recoveredCardsToPersist.length > 0) {
+    yield* store.upsertDispatchesBatch(recoveredCardsToPersist).pipe(Effect.ignore);
   }
   const live = new Map<string, LiveDispatch>();
   const lock = Semaphore.makeUnsafe(1);
 
   const publish = Effect.fn("BotService.publishDispatch")(function* (card: BotDispatchRequest) {
     const persistedCard = stripTransientDispatchFields(card);
-    const next = new Map(cards).set(persistedCard.id, persistedCard);
-    yield* persistAll(next);
+    yield* store.upsertDispatch({ card: persistedCard });
     cards.set(persistedCard.id, persistedCard);
     yield* services.notify;
   });
@@ -468,8 +429,75 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
       return yield* new BotError({ message: "This conversation still has an active request." });
     }
     if (Boolean(card.archivedAt) === archived) return;
+    const archivedAt = archived ? yield* services.now() : null;
+    yield* store.setDispatchArchived(botId, dispatchId, archivedAt);
     const { archivedAt: _archivedAt, ...active } = card;
-    yield* publish(archived ? { ...active, archivedAt: yield* services.now() } : active);
+    cards.set(dispatchId, archivedAt ? { ...active, archivedAt } : active);
+    yield* services.notify;
+  }, lock.withPermit);
+
+  const setArchivedBatch = Effect.fn("BotService.setCollaborationsArchivedBatch")(function* (
+    botId: BotId,
+    dispatchIds: ReadonlyArray<string>,
+    archived: boolean,
+    archivedAt: IsoDateTime,
+  ) {
+    const uniqueIds = [...new Set(dispatchIds)];
+    if (uniqueIds.length === 0) return { archivedCount: 0, skippedCount: 0 };
+
+    const latestByKey = new Map<string, BotDispatchRequest>();
+    const activeKeys = new Set<string>();
+    for (const entry of cards.values()) {
+      if (entry.botId !== botId) continue;
+      const key = botCollaborationKey(entry.source);
+      latestByKey.set(key, entry);
+      if (
+        entry.status === "queued" ||
+        entry.status === "running" ||
+        entry.status === "paused" ||
+        entry.status === "needs_confirmation"
+      ) {
+        activeKeys.add(key);
+      }
+    }
+
+    const toUpdate: BotDispatchRequest[] = [];
+    let skippedCount = 0;
+    for (const dispatchId of uniqueIds) {
+      const card = cards.get(dispatchId);
+      if (!card || card.botId !== botId) {
+        skippedCount += 1;
+        continue;
+      }
+      const key = botCollaborationKey(card.source);
+      if (latestByKey.get(key)?.id !== dispatchId) {
+        skippedCount += 1;
+        continue;
+      }
+      if (archived && activeKeys.has(key)) {
+        skippedCount += 1;
+        continue;
+      }
+      if (Boolean(card.archivedAt) === archived) {
+        skippedCount += 1;
+        continue;
+      }
+      toUpdate.push(card);
+    }
+
+    if (toUpdate.length > 0) {
+      yield* store.setDispatchesArchivedBatch(
+        botId,
+        toUpdate.map((card) => card.id),
+        archived ? archivedAt : null,
+      );
+      for (const card of toUpdate) {
+        const { archivedAt: _archivedAt, ...active } = card;
+        cards.set(card.id, archived ? { ...active, archivedAt } : active);
+      }
+    }
+
+    return { archivedCount: toUpdate.length, skippedCount };
   }, lock.withPermit);
 
   const notifyLive = services.notifyLive ?? services.notify;
@@ -1093,15 +1121,25 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
           admitDispatchUnlocked(input, botId, budget),
         );
         if (entries.some((entry) => entry.publishNeeded)) {
-          yield* persistAll(cards).pipe(
-            Effect.onError(() =>
-              Effect.forEach(
-                entries,
-                (entry) => ("rollback" in entry ? entry.rollback() : Effect.void),
-                { discard: true },
+          const toPersist: StoredDispatchEntry[] = entries
+            .filter((entry) => entry.publishNeeded)
+            .map((entry) => {
+              const card =
+                cards.get(entry.previous.id) ?? stripTransientDispatchFields(entry.previous);
+              const contextPack = contextPacks.get(entry.previous.id);
+              return contextPack ? { card, contextPack } : { card };
+            });
+          yield* store
+            .upsertDispatchesBatch(toPersist)
+            .pipe(
+              Effect.onError(() =>
+                Effect.forEach(
+                  entries,
+                  (entry) => ("rollback" in entry ? entry.rollback() : Effect.void),
+                  { discard: true },
+                ),
               ),
-            ),
-          );
+            );
           yield* services.notify;
         }
         return entries;
@@ -1159,18 +1197,18 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
     yield* lock.withPermit(
       Effect.gen(function* () {
         const now = yield* services.now();
-        let changed = false;
-        const next = new Map(cards);
-        for (const [id, card] of cards.entries()) {
+        const changedCards: BotDispatchRequest[] = [];
+        for (const card of cards.values()) {
           if (card.botId === botId && card.status === "queued" && card.held !== true) {
-            next.set(id, { ...card, held: true, heldReason: "bot_paused", updatedAt: now });
-            changed = true;
+            changedCards.push({ ...card, held: true, heldReason: "bot_paused", updatedAt: now });
           }
         }
-        if (!changed) return;
-        yield* persistAll(next);
-        for (const [id, card] of next.entries()) {
-          cards.set(id, card);
+        if (changedCards.length === 0) return;
+        yield* store.upsertDispatchesBatch(
+          changedCards.map((card) => ({ card: stripTransientDispatchFields(card) })),
+        );
+        for (const card of changedCards) {
+          cards.set(card.id, card);
         }
         yield* services.notify;
       }),
@@ -1182,9 +1220,8 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
       yield* lock.withPermit(
         Effect.gen(function* () {
           const now = yield* services.now();
-          let changed = false;
-          const next = new Map(cards);
-          for (const [id, card] of cards.entries()) {
+          const changedCards: BotDispatchRequest[] = [];
+          for (const card of cards.values()) {
             if (
               card.botId === botId &&
               card.status === "queued" &&
@@ -1192,14 +1229,15 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
               card.heldReason === "bot_paused"
             ) {
               const { held: _held, heldReason: _heldReason, ...rest } = card;
-              next.set(id, { ...rest, updatedAt: now });
-              changed = true;
+              changedCards.push({ ...rest, updatedAt: now });
             }
           }
-          if (!changed) return;
-          yield* persistAll(next);
-          for (const [id, card] of next.entries()) {
-            cards.set(id, card);
+          if (changedCards.length === 0) return;
+          yield* store.upsertDispatchesBatch(
+            changedCards.map((card) => ({ card: stripTransientDispatchFields(card) })),
+          );
+          for (const card of changedCards) {
+            cards.set(card.id, card);
           }
           yield* services.notify;
         }),
@@ -1240,6 +1278,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
     action,
     respondToUserInput,
     setArchived,
+    setArchivedBatch,
     list: () => [...cards.values()],
     recoveredRestartCards,
     getQueuedCardState,

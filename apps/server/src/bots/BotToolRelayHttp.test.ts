@@ -8,6 +8,7 @@ import { HttpClient, HttpClientResponse, HttpServerRequest } from "effect/http";
 
 import * as ServerConfig from "../config.ts";
 import { BotService } from "./BotService.ts";
+import { botTestSqlLayer } from "./BotTestSqlLayer.ts";
 import { BotToolRelay } from "./BotToolRelay.ts";
 import { handleBotMcpRelayPost } from "./BotToolRelayHttp.ts";
 
@@ -79,6 +80,7 @@ it.effect("forwards the complete MCP tool list and runs write calls directly", (
       Layer.provide(NodeServices.layer),
     );
     const botLayer = BotService.layer.pipe(
+      Layer.provide(botTestSqlLayer),
       Layer.provideMerge(serverConfigLayer),
       Layer.provideMerge(NodeCrypto.layer),
       Layer.provideMerge(NodeServices.layer),

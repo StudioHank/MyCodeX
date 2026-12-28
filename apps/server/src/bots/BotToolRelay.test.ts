@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
 import { BotService } from "./BotService.ts";
+import { botTestSqlLayer } from "./BotTestSqlLayer.ts";
 import { BotToolRelay } from "./BotToolRelay.ts";
 
 it.effect("resolves MCP relay credentials only for active Bot sessions", () =>
@@ -17,6 +18,7 @@ it.effect("resolves MCP relay credentials only for active Bot sessions", () =>
       Layer.provide(NodeServices.layer),
     );
     const botLayer = BotService.layer.pipe(
+      Layer.provide(botTestSqlLayer),
       Layer.provideMerge(serverConfigLayer),
       Layer.provideMerge(NodeCrypto.layer),
       Layer.provideMerge(NodeServices.layer),

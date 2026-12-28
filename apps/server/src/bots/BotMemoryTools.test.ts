@@ -17,6 +17,7 @@ import * as ServerConfig from "../config.ts";
 import { makeBotContextPack } from "./BotDispatch.ts";
 import { makeBotMemoryTools } from "./BotMemoryTools.ts";
 import { BOT_OWNER_SENDER, BotService, type BotTurnExecutionInput } from "./BotService.ts";
+import { botTestSqlLayer } from "./BotTestSqlLayer.ts";
 
 function makeDispatchInput(input: {
   readonly bot: BotRecord;
@@ -86,6 +87,7 @@ it.effect(
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-bot-memory-dispatch-" });
       const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provide(
           ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
         ),
@@ -116,7 +118,8 @@ it.effect(
           service,
           undefined,
         )!;
-        const before = yield* fs.readFileString(created.bot.workspaceDir + "/bot.json");
+        const botJsonPath = created.bot.workspaceDir + "/bot.json";
+        assert.isFalse(yield* fs.exists(botJsonPath));
         const save = (fileName: string) =>
           tools.call("bot_save_knowledge", {
             fileName,
@@ -144,7 +147,7 @@ it.effect(
         ]);
         yield* service.deleteKnowledge({ botId: created.bot.id, fileName: "guide.md" });
         assert.isFalse(yield* fs.exists(dir + "guide.md"));
-        assert.equal(yield* fs.readFileString(created.bot.workspaceDir + "/bot.json"), before);
+        assert.isFalse(yield* fs.exists(botJsonPath));
         const preferenceText = "@Daisy 以后交付文档都默认用 HTML 展示。";
         const preferenceTools = makeBotMemoryTools(
           makeDispatchInput({ bot: created.bot, userText: preferenceText }),
@@ -301,6 +304,7 @@ it.effect(
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-bot-memory-guards-" });
       const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provide(
           ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
         ),

@@ -2172,6 +2172,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:bot:set-conversation-archived",
       tag: WS_METHODS.botsSetConversationArchived,
     }),
+    setBotConversationsArchived: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bot:set-conversations-archived",
+      tag: WS_METHODS.botsSetConversationsArchived,
+    }),
     deleteBotSession: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:bot:delete-session",
       tag: WS_METHODS.botsDeleteSession,

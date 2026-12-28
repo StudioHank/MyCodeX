@@ -153,6 +153,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.botsCreateSession]: "bots",
   [WS_METHODS.botsRenameSession]: "bots",
   [WS_METHODS.botsSetConversationArchived]: "bots",
+  [WS_METHODS.botsSetConversationsArchived]: "bots",
   [WS_METHODS.botsDeleteSession]: "bots",
   [WS_METHODS.botsDispatchAction]: "bots",
   [WS_METHODS.botsAddKnowledge]: "bots",

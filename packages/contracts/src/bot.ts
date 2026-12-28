@@ -539,18 +539,34 @@ export const BotRenameSessionInput = Schema.Struct({
 });
 export type BotRenameSessionInput = typeof BotRenameSessionInput.Type;
 
+export const BotConversationRef = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("direct"), sessionId: BotSessionId }),
+  Schema.Struct({
+    kind: Schema.Literal("collaboration"),
+    dispatchId: BotDispatchRequest.fields.id,
+  }),
+]);
+export type BotConversationRef = typeof BotConversationRef.Type;
+
 export const BotSetConversationArchivedInput = Schema.Struct({
   botId: BotId,
-  conversation: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal("direct"), sessionId: BotSessionId }),
-    Schema.Struct({
-      kind: Schema.Literal("collaboration"),
-      dispatchId: BotDispatchRequest.fields.id,
-    }),
-  ]),
+  conversation: BotConversationRef,
   archived: Schema.Boolean,
 });
 export type BotSetConversationArchivedInput = typeof BotSetConversationArchivedInput.Type;
+
+export const BotSetConversationsArchivedInput = Schema.Struct({
+  botId: BotId,
+  conversations: Schema.Array(BotConversationRef),
+  archived: Schema.Boolean,
+});
+export type BotSetConversationsArchivedInput = typeof BotSetConversationsArchivedInput.Type;
+
+export const BotSetConversationsArchivedResult = Schema.Struct({
+  archivedCount: NonNegativeInt,
+  skippedCount: NonNegativeInt,
+});
+export type BotSetConversationsArchivedResult = typeof BotSetConversationsArchivedResult.Type;
 
 export const BotDeleteSessionInput = Schema.Struct({
   botId: BotId,

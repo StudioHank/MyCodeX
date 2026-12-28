@@ -169,6 +169,8 @@ import {
   BotPromoteQueuedMessageInput,
   BotRenameSessionInput,
   BotSetConversationArchivedInput,
+  BotSetConversationsArchivedInput,
+  BotSetConversationsArchivedResult,
   BotSendMessageInput,
   BotSessionMutationResult,
   BotUpdateQueuedMessageInput,
@@ -723,6 +725,7 @@ export const WS_METHODS = {
   botsCreateSession: "bots.createSession",
   botsRenameSession: "bots.renameSession",
   botsSetConversationArchived: "bots.setConversationArchived",
+  botsSetConversationsArchived: "bots.setConversationsArchived",
   botsDeleteSession: "bots.deleteSession",
   botsDispatchAction: "bots.dispatchAction",
   botsAddKnowledge: "bots.addKnowledge",
@@ -2660,6 +2663,12 @@ const WsBotsSetConversationArchivedRpc = Rpc.make(WS_METHODS.botsSetConversation
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsBotsSetConversationsArchivedRpc = Rpc.make(WS_METHODS.botsSetConversationsArchived, {
+  payload: BotSetConversationsArchivedInput,
+  success: BotSetConversationsArchivedResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsBotsDeleteSessionRpc = Rpc.make(WS_METHODS.botsDeleteSession, {
   payload: BotDeleteSessionInput,
   success: BotMutationResult,
@@ -3012,6 +3021,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsRenameSessionRpc,
   WsBotsDeleteSessionRpc,
   WsBotsSetConversationArchivedRpc,
+  WsBotsSetConversationsArchivedRpc,
   WsBotsDispatchActionRpc,
   WsBotsAddKnowledgeRpc,
   WsBotsDeleteKnowledgeRpc,

@@ -33,6 +33,7 @@ import * as ServerConfig from "../config.ts";
 import { makeBotCollaborationTools } from "./BotCollaborationTools.ts";
 import { makeBotContextPack } from "./BotDispatch.ts";
 import { BotService } from "./BotService.ts";
+import { botTestSqlLayer } from "./BotTestSqlLayer.ts";
 import { projectBotContext } from "./ProjectBotCollaboration.ts";
 
 it("builds hybrid context packs with recent messages and older excerpts", () => {
@@ -74,6 +75,7 @@ it.effect(
       yield* fs.makeDirectory(botsRoot, { recursive: true });
 
       const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provide(
           ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
         ),
@@ -296,6 +298,7 @@ it.effect(
       yield* fs.writeFileString(outsideFile, "do not read");
 
       const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provide(
           ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
         ),

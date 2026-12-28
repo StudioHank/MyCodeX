@@ -48,6 +48,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as TextGenerators from "../textGeneration/TextGenerators.ts";
 import { BotRunner } from "./BotRunner.ts";
 import { BOT_OWNER_SENDER, BotService, type BotTurnRuntimeController } from "./BotService.ts";
+import { botTestSqlLayer } from "./BotTestSqlLayer.ts";
 import { makeBotContextPack } from "./BotDispatch.ts";
 import { BotToolRelay } from "./BotToolRelay.ts";
 
@@ -67,6 +68,7 @@ it.effect(
         Layer.provide(NodeServices.layer),
       );
       const botServiceLayer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provideMerge(serverConfigLayer),
         Layer.provideMerge(NodeCrypto.layer),
         Layer.provideMerge(NodeServices.layer),
@@ -272,6 +274,7 @@ it.effect("loads enabled MCP servers and accepts native tool requests in direct 
       Layer.provide(NodeServices.layer),
     );
     const botServiceLayer = BotService.layer.pipe(
+      Layer.provide(botTestSqlLayer),
       Layer.provideMerge(serverConfigLayer),
       Layer.provideMerge(NodeCrypto.layer),
       Layer.provideMerge(NodeServices.layer),
@@ -477,6 +480,7 @@ it.effect(
         Layer.provide(NodeServices.layer),
       );
       const botServiceLayer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provideMerge(serverConfigLayer),
         Layer.provideMerge(NodeCrypto.layer),
         Layer.provideMerge(NodeServices.layer),
@@ -740,6 +744,7 @@ it.effect(
         Layer.provide(NodeServices.layer),
       );
       const botServiceLayer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provideMerge(serverConfigLayer),
         Layer.provideMerge(NodeCrypto.layer),
         Layer.provideMerge(NodeServices.layer),
@@ -1024,6 +1029,7 @@ it.effect(
         Layer.provide(NodeServices.layer),
       );
       const botServiceLayer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provideMerge(serverConfigLayer),
         Layer.provideMerge(NodeCrypto.layer),
         Layer.provideMerge(NodeServices.layer),
@@ -1409,6 +1415,7 @@ it.effect(
         Layer.provide(NodeServices.layer),
       );
       const botServiceLayer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provideMerge(serverConfigLayer),
         Layer.provideMerge(NodeCrypto.layer),
         Layer.provideMerge(NodeServices.layer),
@@ -1699,6 +1706,11 @@ it.effect(
         const send = (text: string) => bots.sendMessage({ botId, sessionId: session1Id, text });
         const sendAfterRequestCloses = (text: string) =>
           Effect.gen(function* () {
+            const before = yield* bots.list;
+            const previousLastId = before.bots
+              .find((bot) => bot.id === botId)
+              ?.sessions?.find((session) => session.id === session1Id)
+              ?.messages.at(-1)?.id;
             requestClosed = yield* Deferred.make<void>();
             yield* bots
               .sendMessage({
@@ -1718,7 +1730,9 @@ it.effect(
               ),
               Stream.filter(
                 (message) =>
-                  message?.role === "bot" &&
+                  message !== undefined &&
+                  message.id !== previousLastId &&
+                  message.role === "bot" &&
                   (message.status === "completed" || message.status === "failed"),
               ),
               Stream.runHead,
@@ -1772,6 +1786,7 @@ it.effect("auto-compacts long direct chat history when exceeding the context bud
       Layer.provide(NodeServices.layer),
     );
     const botServiceLayer = BotService.layer.pipe(
+      Layer.provide(botTestSqlLayer),
       Layer.provideMerge(serverConfigLayer),
       Layer.provideMerge(NodeCrypto.layer),
       Layer.provideMerge(NodeServices.layer),
@@ -1865,6 +1880,7 @@ it.effect("passes both image base64 payloads and text file contents to TextGener
       Layer.provide(NodeServices.layer),
     );
     const botServiceLayer = BotService.layer.pipe(
+      Layer.provide(botTestSqlLayer),
       Layer.provideMerge(serverConfigLayer),
       Layer.provideMerge(NodeCrypto.layer),
       Layer.provideMerge(NodeServices.layer),
@@ -1972,6 +1988,7 @@ it.effect(
         Layer.provide(NodeServices.layer),
       );
       const botServiceLayer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provideMerge(serverConfigLayer),
         Layer.provideMerge(NodeCrypto.layer),
         Layer.provideMerge(NodeServices.layer),
@@ -2241,6 +2258,7 @@ it.effect(
         Layer.provide(NodeServices.layer),
       );
       const botServiceLayer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provideMerge(serverConfigLayer),
         Layer.provideMerge(NodeCrypto.layer),
         Layer.provideMerge(NodeServices.layer),
@@ -2491,6 +2509,7 @@ it.effect("forwards bot primaryModelOptions into provider modelSelection on dire
       Layer.provide(NodeServices.layer),
     );
     const botServiceLayer = BotService.layer.pipe(
+      Layer.provide(botTestSqlLayer),
       Layer.provideMerge(serverConfigLayer),
       Layer.provideMerge(NodeCrypto.layer),
       Layer.provideMerge(NodeServices.layer),
@@ -2646,6 +2665,7 @@ it.effect(
         Layer.provide(NodeServices.layer),
       );
       const botServiceLayer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provideMerge(serverConfigLayer),
         Layer.provideMerge(NodeCrypto.layer),
         Layer.provideMerge(NodeServices.layer),
@@ -2938,6 +2958,7 @@ it.effect(
         Layer.provide(NodeServices.layer),
       );
       const botServiceLayer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provideMerge(serverConfigLayer),
         Layer.provideMerge(NodeCrypto.layer),
         Layer.provideMerge(NodeServices.layer),
@@ -3210,6 +3231,7 @@ it.effect(
         Layer.provide(NodeServices.layer),
       );
       const botServiceLayer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provideMerge(serverConfigLayer),
         Layer.provideMerge(NodeCrypto.layer),
         Layer.provideMerge(NodeServices.layer),
@@ -3497,6 +3519,7 @@ it.effect(
         Layer.provide(NodeServices.layer),
       );
       const botServiceLayer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provideMerge(serverConfigLayer),
         Layer.provideMerge(NodeCrypto.layer),
         Layer.provideMerge(NodeServices.layer),

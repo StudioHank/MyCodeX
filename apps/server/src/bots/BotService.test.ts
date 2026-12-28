@@ -20,6 +20,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { createPendingAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
@@ -27,6 +28,7 @@ import * as ServerConfig from "../config.ts";
 import { makeBotCollaborationTools } from "./BotCollaborationTools.ts";
 import { makeBotContextPack } from "./BotDispatch.ts";
 import { botSessionConversationHistory, BotService } from "./BotService.ts";
+import { botTestSqlLayer } from "./BotTestSqlLayer.ts";
 
 it.effect("creates a non-git bot workspace with the supplied instructions and toggles pause", () =>
   Effect.gen(function* () {
@@ -37,6 +39,7 @@ it.effect("creates a non-git bot workspace with the supplied instructions and to
       Layer.provide(NodeServices.layer),
     );
     const botLayer = BotService.layer.pipe(
+      Layer.provideMerge(botTestSqlLayer.pipe(Layer.provide(serverConfigLayer))),
       Layer.provideMerge(serverConfigLayer),
       Layer.provideMerge(NodeCrypto.layer),
       Layer.provideMerge(NodeServices.layer),
@@ -63,9 +66,11 @@ it.effect("creates a non-git bot workspace with the supplied instructions and to
       assert.include(soulContent, created.bot.soul);
       assert.include(soulContent, "<!-- EVOLVED_SOUL: AUTO-MANAGED -->");
       assert.strictEqual(created.bot.avatar, "mascot:E1");
-      const savedBot = JSON.parse(
-        yield* fs.readFileString(path.join(created.bot.workspaceDir, "bot.json")),
-      ) as { avatar?: unknown };
+      const sql = yield* SqlClient.SqlClient;
+      const [savedBotRow] = yield* sql<{ readonly record_json: string }>`
+        SELECT record_json FROM bots WHERE id = ${created.bot.id}
+      `;
+      const savedBot = JSON.parse(savedBotRow!.record_json) as { avatar?: unknown };
       assert.strictEqual(savedBot.avatar, "mascot:E1");
 
       const dir = path.join(created.bot.workspaceDir, "knowledge");
@@ -156,6 +161,7 @@ it.effect(
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-collaboration-test-" });
       const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provide(
           ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
         ),
@@ -369,6 +375,13 @@ it.effect(
       );
 
       const layer = BotService.layer.pipe(
+        Layer.provideMerge(
+          botTestSqlLayer.pipe(
+            Layer.provide(
+              ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
+            ),
+          ),
+        ),
         Layer.provide(
           ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
         ),
@@ -378,6 +391,7 @@ it.effect(
 
       yield* Effect.gen(function* () {
         const service = yield* BotService;
+        const sql = yield* SqlClient.SqlClient;
         const { bots } = yield* service.list;
         const migrated = bots.find((b) => b.id === "bot_legacy")!;
         assert.strictEqual(migrated.sessions?.length, 1);
@@ -440,13 +454,18 @@ it.effect(
           conversation,
           archived: true,
         });
-        const savedArchived = JSON.parse(
-          yield* fs.readFileString(path.join(migrated.workspaceDir, "bot.json")),
-        ) as { sessions: Array<{ id: string; archivedAt?: string }> };
-        assert.notProperty(savedArchived, "imChannels");
-        assert.strictEqual(savedArchived.sessions.length, 1);
-        assert.strictEqual(savedArchived.sessions[0]?.id, secondSessionId);
-        assert.isString(savedArchived.sessions[0]?.archivedAt);
+        const [savedBotRow] = yield* sql<{ readonly record_json: string }>`
+          SELECT record_json FROM bots WHERE id = ${migrated.id}
+        `;
+        const savedBot = JSON.parse(savedBotRow!.record_json) as Record<string, unknown>;
+        assert.notProperty(savedBot, "imChannels");
+        const savedSessionRows = yield* sql<{
+          readonly id: string;
+          readonly archived_at: string | null;
+        }>`SELECT id, archived_at FROM bot_sessions WHERE bot_id = ${migrated.id}`;
+        assert.strictEqual(savedSessionRows.length, 1);
+        assert.strictEqual(savedSessionRows[0]?.id, secondSessionId);
+        assert.isString(savedSessionRows[0]?.archived_at);
         const blocked = yield* Effect.result(
           service.sendMessage({ botId: migrated.id, sessionId: secondSessionId, text: "Archived" }),
         );
@@ -483,6 +502,7 @@ it.effect(
         Layer.provide(NodeServices.layer),
       );
       const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provideMerge(serverConfigLayer),
         Layer.provideMerge(NodeCrypto.layer),
         Layer.provideMerge(NodeServices.layer),
@@ -652,6 +672,7 @@ it.effect(
         prefix: "mxcode-bot-model-options-test-",
       });
       const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provide(
           ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
         ),
@@ -717,6 +738,7 @@ it.effect(
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-bot-stop-queue-test-" });
       const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provide(
           ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
         ),
@@ -968,6 +990,7 @@ it.effect(
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-bot-steer-test-" });
       const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provide(
           ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
         ),
@@ -1169,6 +1192,7 @@ it.effect(
       const path = yield* Path.Path;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-bot-async-collab-" });
       const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provide(
           ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
         ),
@@ -1530,6 +1554,7 @@ it.effect(
 
       const makeLayer = () =>
         BotService.layer.pipe(
+          Layer.provide(botTestSqlLayer),
           Layer.provide(
             ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
           ),
@@ -1581,6 +1606,7 @@ it.effect(
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-bot-fifo-queue-" });
       const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provide(
           ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
         ),
@@ -1820,6 +1846,7 @@ it.effect(
       );
 
       const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provide(
           ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
         ),
@@ -1893,6 +1920,7 @@ it.effect(
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-bot-retry-card-" });
       const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provide(
           ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
         ),
@@ -2003,6 +2031,7 @@ it.effect("links setPaused with abortRunning and holds/releases queued tasks on 
     const fs = yield* FileSystem.FileSystem;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-bot-pause-abort-" });
     const layer = BotService.layer.pipe(
+      Layer.provide(botTestSqlLayer),
       Layer.provide(
         ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
       ),
@@ -2145,6 +2174,7 @@ it.effect(
         Layer.provide(NodeServices.layer),
       );
       const botLayer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provideMerge(serverConfigLayer),
         Layer.provideMerge(NodeCrypto.layer),
         Layer.provideMerge(NodeServices.layer),
@@ -2177,6 +2207,7 @@ it.effect(
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-bot-callback-q-" });
       const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provide(
           ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
         ),
@@ -2336,6 +2367,7 @@ it.effect(
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-bot-unexp-int-" });
       const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provide(
           ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
         ),
@@ -2401,6 +2433,7 @@ it.effect(
       const path = yield* Path.Path;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-bot-wake-batch-" });
       const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provide(
           ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
         ),
@@ -2673,6 +2706,7 @@ it.effect(
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "bot-main-source-title-" });
       const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
         Layer.provide(
           ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
         ),

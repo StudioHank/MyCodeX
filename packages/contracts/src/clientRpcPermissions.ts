@@ -22,6 +22,7 @@ import { WS_METHODS } from "./rpc.ts";
 export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.toolsManage]: AuthProvidersManageScope,
   [WS_METHODS.botsSetConversationArchived]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsSetConversationsArchived]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsUpsertMemory]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsGetEvolutionEvent]: AuthOrchestrationReadScope,
   [WS_METHODS.botsRevertEvolution]: AuthOrchestrationOperateScope,

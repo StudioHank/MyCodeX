@@ -17,6 +17,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { listKnowledge, changeKnowledge, watchKnowledge } from "./BotKnowledge.ts";
@@ -49,7 +50,6 @@ import {
   type BotMutationResult,
   type BotPromoteQueuedMessageInput,
   type BotQueuedMessage,
-  BotQueueHeldReason,
   type BotRecord,
   type BotRenameSessionInput,
   type BotSendMessageInput,
@@ -58,6 +58,8 @@ import {
   type BotSessionMutationResult,
   type BotSessionProviderState,
   type BotSetConversationArchivedInput,
+  type BotSetConversationsArchivedInput,
+  type BotSetConversationsArchivedResult,
   type BotBulkUpdateModelsInput,
   type BotBulkUpdateModelsResult,
   type BotSetPausedInput,
@@ -105,6 +107,7 @@ import {
   type DispatchBotsInput,
 } from "./BotDispatch.ts";
 
+import { makeBotStore, type PersistedBotQueueEntry } from "./BotStore.ts";
 import {
   applyEvolutionChanges,
   isLearnableText,
@@ -383,6 +386,9 @@ export interface BotServiceShape {
   readonly setConversationArchived: (
     input: BotSetConversationArchivedInput,
   ) => Effect.Effect<void, BotError>;
+  readonly setConversationsArchived: (
+    input: BotSetConversationsArchivedInput,
+  ) => Effect.Effect<BotSetConversationsArchivedResult, BotError>;
   readonly updateSessionState: (input: {
     readonly botId: BotId;
     readonly sessionId: BotSessionId;
@@ -453,6 +459,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const random = yield* SecureRandom.SecureRandom;
+      const sql = yield* SqlClient.SqlClient;
       const documentTextOption = yield* Effect.serviceOption(DocumentText.DocumentText);
       const botsRootDir = path.join(config.baseDir, "bots");
 
@@ -519,8 +526,6 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         .makeDirectory(botsRootDir, { recursive: true })
         .pipe(Effect.mapError((cause) => new BotError({ message: String(cause) })));
 
-      const decodeBotRecord = Schema.decodeUnknownEffect(Schema.fromJsonString(StoredBotRecord));
-      const encodeBotRecord = Schema.encodeEffect(Schema.fromJsonString(StoredBotRecord));
       const encodeHistory = Schema.encodeEffect(
         Schema.fromJsonString(StoredBotRecord.fields.evolutionHistory.schema),
       );
@@ -530,14 +535,8 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         .uuidV4()
         .pipe(Effect.map((uuid) => BotSessionId.make(`sess_${uuid}`)));
 
-      const writeBotJson = Effect.fn("BotService.writeBotJson")(
-        function* (file: string, bot: BotRecord) {
-          const json = yield* encodeBotRecord(bot);
-          yield* fs.writeFileString(`${file}.tmp`, json);
-          yield* fs.rename(`${file}.tmp`, file);
-        },
-        Effect.mapError((cause) => new BotError({ message: String(cause) })),
-      );
+      const store = makeBotStore({ sql, fs, path, botsRootDir });
+      const lastPersistedBot = new Map<BotId, StoredBotRecord>();
 
       const writeProjection = Effect.fn("BotService.writeProjection")(function* (
         file: string,
@@ -675,30 +674,21 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         return { bot: normalized, changed };
       });
 
-      const loadAllFromDisk = Effect.fn("BotService.loadAllFromDisk")(function* () {
-        const entries = yield* fs
-          .readDirectory(botsRootDir)
-          .pipe(Effect.orElseSucceed(() => [] as string[]));
+      const loadedStorage = yield* store.loadAll();
+      const normalizeInitialBots = Effect.fn("BotService.normalizeInitialBots")(function* () {
         const bots: StoredBotRecord[] = [];
-        for (const entry of entries) {
-          const jsonPath = path.join(botsRootDir, entry, "bot.json");
-          const exists = yield* fs.exists(jsonPath).pipe(Effect.orElseSucceed(() => false));
-          if (!exists) continue;
-          const raw = yield* fs.readFileString(jsonPath).pipe(Effect.orElseSucceed(() => ""));
-          if (!raw) continue;
-          const decoded = yield* decodeBotRecord(raw).pipe(Effect.option);
-          if (decoded._tag === "Some") {
-            const { bot, changed } = yield* normalizeLoadedBot(decoded.value);
-            if (changed) yield* writeBotJson(jsonPath, bot);
-            if (bot.evolutionHistory !== undefined) yield* projectSafely(bot);
-            bots.push(bot);
-          }
+        for (const rawBot of loadedStorage.bots) {
+          const { bot, changed } = yield* normalizeLoadedBot(rawBot);
+          if (changed) yield* store.saveBotDiff(rawBot, bot);
+          lastPersistedBot.set(bot.id, bot);
+          if (bot.evolutionHistory !== undefined) yield* projectSafely(bot);
+          bots.push(bot);
         }
         bots.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         return bots;
       });
 
-      const initialBots = yield* loadAllFromDisk();
+      const initialBots = yield* normalizeInitialBots();
       const stateRef = yield* SubscriptionRef.make<ReadonlyArray<StoredBotRecord>>(initialBots);
       const changesPubSub = yield* PubSub.sliding<void>(1);
       const stateLock = Semaphore.makeUnsafe(1);
@@ -744,40 +734,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         | { readonly kind: "dispatch"; readonly dispatchId: string };
       const activeBotRun = new Map<BotId, ActiveBotRun>();
 
-      const PersistedBotQueueEntry = Schema.Union([
-        Schema.Struct({
-          id: Schema.String,
-          kind: Schema.Literal("direct"),
-          botId: BotId,
-          sessionId: BotSessionId,
-          queuedMessageId: Schema.String,
-          held: Schema.optional(Schema.Boolean),
-          heldReason: Schema.optional(BotQueueHeldReason),
-          createdAt: Schema.String,
-        }),
-        Schema.Struct({
-          id: Schema.String,
-          kind: Schema.Literal("dispatch"),
-          botId: BotId,
-          dispatchId: Schema.String,
-          held: Schema.optional(Schema.Boolean),
-          heldReason: Schema.optional(BotQueueHeldReason),
-          createdAt: Schema.String,
-        }),
-      ]);
-      type PersistedBotQueueEntry = typeof PersistedBotQueueEntry.Type;
-      const readPersistedBotQueue = Schema.decodeUnknownEffect(
-        Schema.fromJsonString(Schema.Array(PersistedBotQueueEntry)),
-      );
-      const writePersistedBotQueue = Schema.encodeEffect(
-        Schema.fromJsonString(Schema.Array(PersistedBotQueueEntry)),
-      );
-      const queueFilePath = path.join(botsRootDir, "queue.json");
-      const rawQueue = yield* fs.readFileString(queueFilePath).pipe(
-        Effect.flatMap(readPersistedBotQueue),
-        Effect.orElseSucceed(() => [] as ReadonlyArray<PersistedBotQueueEntry>),
-      );
-      const botQueue: PersistedBotQueueEntry[] = [...rawQueue];
+      const botQueue: PersistedBotQueueEntry[] = [...loadedStorage.queue];
       const queueLock = Semaphore.makeUnsafe(1);
       const botPumpLocks = new Map<BotId, Semaphore.Semaphore>();
       const getBotPumpLock = (botId: BotId) => {
@@ -790,9 +747,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
       };
       const queuedTurnWaiters = new Map<string, Deferred.Deferred<BotRecord, BotError>>();
       const persistQueueUnlocked = Effect.fn("BotService.persistQueue")(function* () {
-        const json = yield* writePersistedBotQueue(botQueue);
-        yield* fs.writeFileString(`${queueFilePath}.tmp`, json);
-        yield* fs.rename(`${queueFilePath}.tmp`, queueFilePath);
+        yield* store.replaceQueue(botQueue);
       });
 
       const reportDevBotActivity = () => {
@@ -887,11 +842,15 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
       });
 
       const persistBot = Effect.fn("BotService.persistBot")(function* (bot: StoredBotRecord) {
-        const dir = bot.workspaceDir;
-        yield* fs.makeDirectory(dir, { recursive: true });
-        yield* fs.makeDirectory(path.join(dir, "knowledge"), { recursive: true });
-        yield* fs.makeDirectory(path.join(dir, "artifacts"), { recursive: true });
-        yield* writeBotJson(path.join(dir, "bot.json"), bot);
+        const prev = lastPersistedBot.get(bot.id);
+        if (!prev) {
+          const dir = bot.workspaceDir;
+          yield* fs.makeDirectory(dir, { recursive: true });
+          yield* fs.makeDirectory(path.join(dir, "knowledge"), { recursive: true });
+          yield* fs.makeDirectory(path.join(dir, "artifacts"), { recursive: true });
+        }
+        yield* store.saveBotDiff(prev, bot);
+        lastPersistedBot.set(bot.id, bot);
         const previous = lastProjection.get(bot.id);
         if (
           previous?.soul === bot.soul &&
@@ -1397,6 +1356,9 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
               Effect.tapError(() => watchBot(target)),
               Effect.mapError((cause) => new BotError({ message: String(cause) })),
             );
+            yield* store.deleteBot(input.id);
+            lastPersistedBot.delete(input.id);
+            lastProjection.delete(input.id);
             yield* updateAndBroadcast((prev) => prev.filter((item) => item.id !== input.id));
             return true;
           }),
@@ -2236,8 +2198,8 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
             );
 
       const collaboration = yield* makeBotDispatch({
-        fs,
-        file: path.join(botsRootDir, "dispatches.json"),
+        store,
+        savedEntries: loadedStorage.dispatches,
         scope,
         now: nowIso,
         uuid: () => random.uuidV4(),
@@ -4720,6 +4682,12 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
             }
             if (Boolean(session.archivedAt) === archived) return;
             const now = yield* nowIso();
+            yield* store.setSessionsArchivedBatch({
+              botId,
+              sessionIds: [sessionId],
+              archivedAt: archived ? now : null,
+              updatedAt: now,
+            });
             const { archivedAt: _archivedAt, ...active } = session;
             const updated = withSyncedSessions(
               target,
@@ -4732,9 +4700,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
               ),
               now,
             );
-            yield* persistBot(updated).pipe(
-              Effect.mapError((cause) => new BotError({ message: String(cause) })),
-            );
+            lastPersistedBot.set(updated.id, updated);
             yield* updateAndBroadcast((prev) =>
               prev.map((item) => (item.id === updated.id ? updated : item)),
             );
@@ -4742,6 +4708,129 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         );
         if (archived && reflectionRunner)
           yield* reflectionRunner.notify({ botId, sessionId }, true);
+      });
+
+      const setConversationsArchived: BotServiceShape["setConversationsArchived"] = Effect.fn(
+        "BotService.setConversationsArchived",
+      )(function* ({ botId, conversations, archived }) {
+        const directSessionIds: BotSessionId[] = [];
+        const seenDirect = new Set<string>();
+        const collabDispatchIds: string[] = [];
+        const seenCollab = new Set<string>();
+        for (const conversation of conversations) {
+          if (conversation.kind === "direct") {
+            if (!seenDirect.has(conversation.sessionId)) {
+              seenDirect.add(conversation.sessionId);
+              directSessionIds.push(conversation.sessionId);
+            }
+          } else if (!seenCollab.has(conversation.dispatchId)) {
+            seenCollab.add(conversation.dispatchId);
+            collabDispatchIds.push(conversation.dispatchId);
+          }
+        }
+        if (directSessionIds.length === 0 && collabDispatchIds.length === 0) {
+          return { archivedCount: 0, skippedCount: 0 };
+        }
+
+        const outcome = yield* stateLock.withPermit(
+          Effect.gen(function* () {
+            const now = yield* nowIso();
+            const current = yield* SubscriptionRef.get(stateRef);
+            const target = current.find((bot) => bot.id === botId);
+            const directToUpdate: BotSessionId[] = [];
+            let directSkipped = 0;
+
+            if (directSessionIds.length > 0) {
+              if (!target) {
+                directSkipped = directSessionIds.length;
+              } else {
+                const sessions = getBotSessions(target);
+                const sessionById = new Map(sessions.map((entry) => [entry.id, entry]));
+                for (const sessionId of directSessionIds) {
+                  const session = sessionById.get(sessionId);
+                  if (!session) {
+                    directSkipped += 1;
+                    continue;
+                  }
+                  if (Boolean(session.archivedAt) === archived) {
+                    directSkipped += 1;
+                    continue;
+                  }
+                  if (archived) {
+                    if (
+                      isMainBotSession(target, session) ||
+                      activeSessionRuns.has(`${botId}:${sessionId}`) ||
+                      session.messages.some((entry) => entry.status === "running") ||
+                      (session.queuedMessages?.length ?? 0) > 0 ||
+                      !session.messages.some((entry) => entry.dispatchId === undefined)
+                    ) {
+                      directSkipped += 1;
+                      continue;
+                    }
+                  }
+                  directToUpdate.push(sessionId);
+                }
+              }
+            }
+
+            const collabResult = yield* collaboration.setArchivedBatch(
+              botId,
+              collabDispatchIds,
+              archived,
+              now,
+            );
+
+            if (directToUpdate.length > 0 && target) {
+              yield* store.setSessionsArchivedBatch({
+                botId,
+                sessionIds: directToUpdate,
+                archivedAt: archived ? now : null,
+                updatedAt: now,
+              });
+              const updatedIds = new Set<string>(directToUpdate);
+              const sessions = getBotSessions(target);
+              const updated = withSyncedSessions(
+                target,
+                sessions.map((entry) => {
+                  if (!updatedIds.has(entry.id)) return entry;
+                  const { archivedAt: _archivedAt, ...active } = entry;
+                  return archived ? { ...active, archivedAt: now } : active;
+                }),
+                now,
+              );
+              lastPersistedBot.set(updated.id, updated);
+              yield* SubscriptionRef.set(
+                stateRef,
+                current.map((item) => (item.id === updated.id ? updated : item)),
+              );
+            }
+
+            const archivedCount = directToUpdate.length + collabResult.archivedCount;
+            if (archivedCount > 0) {
+              // Single broadcast for the whole batch across direct and collaboration records.
+              yield* publishNow;
+            }
+            return {
+              archivedCount,
+              skippedCount: directSkipped + collabResult.skippedCount,
+              directArchivedIds: directToUpdate,
+              collabArchivedCount: collabResult.archivedCount,
+            };
+          }),
+        );
+
+        if (archived && reflectionRunner && outcome.archivedCount > 0) {
+          const notifyInput =
+            outcome.collabArchivedCount === 0 && outcome.directArchivedIds.length === 1
+              ? { botId, sessionId: outcome.directArchivedIds[0]! }
+              : { botId };
+          yield* reflectionRunner.notify(notifyInput, true);
+        }
+
+        return {
+          archivedCount: outcome.archivedCount,
+          skippedCount: outcome.skippedCount,
+        };
       });
 
       return {
@@ -4771,6 +4860,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         renameSession,
         deleteSession,
         setConversationArchived,
+        setConversationsArchived,
         updateSessionState,
         dispatch: collaboration.dispatch,
         resolveMentions,
