@@ -134,3 +134,126 @@ export function removeAntigravityToolProfile(scope: string | undefined) {
     ? Promise.resolve()
     : NodeFSP.rm(scope, { recursive: true, force: true });
 }
+
+const WINDOWS_DRIVE_PREFIX = /^[A-Za-z]:[\\/]/;
+const SESSION_ONLY_CONFIG_PATHS = ["config/mcp_config.json", "config/skills.json"] as const;
+const MAX_SESSION_ONLY_CONFIG_LENGTH = Math.max(
+  ...SESSION_ONLY_CONFIG_PATHS.map((entry) => entry.length),
+);
+const PATH_DELIMITER = /[\\/\s"'`()[\]<>]/;
+
+function normalizeSlashes(value: string): string {
+  return value.replaceAll("\\", "/").replace(/\/+$/, "");
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function isValidLeadingBoundary(text: string, index: number, isWindowsDrive: boolean): boolean {
+  if (index === 0) return true;
+  if (isWindowsDrive) {
+    return !/[A-Za-z0-9_]/.test(text[index - 1]!);
+  }
+  if (text.slice(0, index).endsWith("file://")) return true;
+  return !/[A-Za-z0-9_.\-/]/.test(text[index - 1]!);
+}
+
+export interface AntigravityToolProfilePathRewriter {
+  readonly rewriteText: (text: string) => string;
+  readonly rewriteChunk: (key: string, chunk: string) => string;
+  readonly flush: (key?: string) => ReadonlyArray<{ readonly key: string; readonly text: string }>;
+}
+
+/**
+ * Rewrites paths emitted through a session-scoped `.t3-tool-profiles/session-*`
+ * junction back to the persistent `GEMINI_HOME` profile directory so links stay
+ * valid after the session exits. Session-only config files are left untouched.
+ */
+export function createAntigravityToolProfilePathRewriter(input: {
+  readonly profile: string;
+  readonly toolProfile: string | undefined;
+}): AntigravityToolProfilePathRewriter | undefined {
+  if (input.toolProfile === undefined) return undefined;
+  const normalizedProfile = normalizeSlashes(input.profile);
+  const normalizedToolProfile = normalizeSlashes(input.toolProfile);
+  if (normalizedProfile.length === 0 || normalizedToolProfile.length === 0) return undefined;
+  const isWindowsDrive = WINDOWS_DRIVE_PREFIX.test(normalizedToolProfile);
+  const compare = (value: string) => (isWindowsDrive ? value.toLowerCase() : value);
+  const compToolProfile = compare(normalizedToolProfile);
+  if (compare(normalizedProfile) === compToolProfile) return undefined;
+
+  const backslashProfile = normalizedProfile.replaceAll("/", "\\");
+  const patternBody = normalizedToolProfile.split("/").map(escapeRegExp).join("[\\\\/]");
+  const pattern = new RegExp(`${patternBody}(?=[\\\\/])`, isWindowsDrive ? "gi" : "g");
+  const maxHold = normalizedToolProfile.length + 1 + MAX_SESSION_ONLY_CONFIG_LENGTH;
+  const pending = new Map<string, string>();
+
+  const isSessionOnlyConfigSuffix = (afterSeparator: string): boolean => {
+    const candidate = compare(afterSeparator.replaceAll("\\", "/"));
+    return SESSION_ONLY_CONFIG_PATHS.some((entry) => {
+      if (!candidate.startsWith(entry)) return false;
+      return candidate.length === entry.length || PATH_DELIMITER.test(candidate[entry.length]!);
+    });
+  };
+
+  const rewriteText = (text: string): string => {
+    if (text.length <= normalizedToolProfile.length) return text;
+    return text.replace(pattern, (match, offset: number) => {
+      if (!isValidLeadingBoundary(text, offset, isWindowsDrive)) return match;
+      const trailingSeparator = text[offset + match.length];
+      if (trailingSeparator !== "/" && trailingSeparator !== "\\") return match;
+      const afterSeparator = text.slice(
+        offset + match.length + 1,
+        offset + match.length + 2 + MAX_SESSION_ONLY_CONFIG_LENGTH,
+      );
+      if (isSessionOnlyConfigSuffix(afterSeparator)) return match;
+      return trailingSeparator === "\\" ? backslashProfile : normalizedProfile;
+    });
+  };
+
+  const findPartialMatchStart = (text: string): number => {
+    const from = Math.max(0, text.length - maxHold);
+    for (let index = from; index < text.length; index += 1) {
+      if (!isValidLeadingBoundary(text, index, isWindowsDrive)) continue;
+      const suffix = compare(text.slice(index).replaceAll("\\", "/"));
+      if (compToolProfile.startsWith(suffix)) return index;
+      if (suffix.startsWith(`${compToolProfile}/`)) {
+        const sub = suffix.slice(compToolProfile.length + 1);
+        if (SESSION_ONLY_CONFIG_PATHS.some((entry) => entry.startsWith(sub))) {
+          return index;
+        }
+      }
+    }
+    return -1;
+  };
+
+  const rewriteChunk = (key: string, chunk: string): string => {
+    const combined = (pending.get(key) ?? "") + chunk;
+    const holdAt = findPartialMatchStart(combined);
+    if (holdAt === -1) {
+      pending.delete(key);
+      return rewriteText(combined);
+    }
+    pending.set(key, combined.slice(holdAt));
+    return holdAt === 0 ? "" : rewriteText(combined.slice(0, holdAt));
+  };
+
+  const flush = (key?: string): ReadonlyArray<{ readonly key: string; readonly text: string }> => {
+    if (key !== undefined) {
+      const text = pending.get(key);
+      if (text === undefined) return [];
+      pending.delete(key);
+      return [{ key, text: rewriteText(text) }];
+    }
+    if (pending.size === 0) return [];
+    const entries = [...pending.entries()].map(([entryKey, text]) => ({
+      key: entryKey,
+      text: rewriteText(text),
+    }));
+    pending.clear();
+    return entries;
+  };
+
+  return { rewriteText, rewriteChunk, flush };
+}

@@ -3972,6 +3972,10 @@
   "db6b3b2fddbb9c08": "画像を利用できません",
   "0b3fd76abaaea6ae": "画像を読み込んでいます",
   "9f951869aa5d4867": "この接続ではホストのファイルを読み取れません。表示するには、新しいリンクでもう一度ペアリングしてください。",
+  "0651471b8df874bb": "File not found or moved",
+  "03735c5319023326": "Unsupported file type",
+  "477f73e7e06a8e5a": "Invalid path",
+  "1c5898c4d8164b87": "Failed to read file",
   "13d83e7c0e44494c": [
     {
       "t": "code",

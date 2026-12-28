@@ -1,5 +1,16 @@
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  type AssetAccessError,
+  type AssetCreateUrlResult,
+  AssetPreviewTypeValidationError,
+  AssetWorkspaceAssetInspectionError,
+  AssetWorkspaceAssetNotFoundError,
+  AssetWorkspacePathValidationError,
+  EnvironmentId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
 import { markdownTree } from "~/markdown/wordsHast";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -7,13 +18,17 @@ import { render } from "../../../test/render";
 import { ChatMarkdownAssetImage, markdownImageCopy } from "./ChatMarkdownMedia";
 
 // Every evaluation of the URL query is one mint: the first read, then one per refresh.
-const assetQuery = vi.hoisted(() => ({ mints: 0 }));
+const assetQuery = vi.hoisted(() => ({
+  mints: 0,
+  result: null as null | (() => AsyncResult.AsyncResult<AssetCreateUrlResult, AssetAccessError>),
+}));
 vi.mock(import("~/state/assets"), async (original) => {
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const createUrl = Atom.family((_key: string) =>
     Atom.make(() => {
       assetQuery.mints += 1;
-      return AsyncResult.success({
+      if (assetQuery.result !== null) return assetQuery.result();
+      return AsyncResult.success<AssetCreateUrlResult, AssetAccessError>({
         relativeUrl:
           "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
         expiresAt: Number.MAX_SAFE_INTEGER,
@@ -60,6 +75,7 @@ vi.mock(import("~/state/filesystem"), async (original) => ({
 describe("ChatMarkdownAssetImage", () => {
   it("does not re-mint an unchanged workspace image's URL on remount", async () => {
     assetQuery.mints = 0;
+    assetQuery.result = null;
     const image = (
       <ChatMarkdownAssetImage
         environmentId={EnvironmentId.make("environment-1")}
@@ -83,6 +99,102 @@ describe("ChatMarkdownAssetImage", () => {
     await using screen = await render(<ChatMarkdownAssetImage {...image.props} />);
     await expect.element(screen.getByRole("img", { name: "diagram" })).toBeInTheDocument();
     expect(assetQuery.mints).toBe(2);
+  });
+
+  it.each([
+    [
+      "not-found",
+      (resource: {
+        readonly _tag: "draft-workspace-file";
+        readonly cwd: string;
+        readonly path: string;
+      }) => new AssetWorkspaceAssetNotFoundError({ resource, checkedPath: "C:/secret/hidden.png" }),
+      "File not found or moved",
+      false,
+    ],
+    [
+      "unsupported-type",
+      (resource: {
+        readonly _tag: "draft-workspace-file";
+        readonly cwd: string;
+        readonly path: string;
+      }) => new AssetPreviewTypeValidationError({ resource }),
+      "Unsupported file type",
+      true,
+    ],
+    [
+      "invalid-path",
+      (resource: {
+        readonly _tag: "draft-workspace-file";
+        readonly cwd: string;
+        readonly path: string;
+      }) => new AssetWorkspacePathValidationError({ resource, cause: "C:/secret/reason" }),
+      "Invalid path",
+      false,
+    ],
+    [
+      "inspection-failed",
+      (resource: {
+        readonly _tag: "draft-workspace-file";
+        readonly cwd: string;
+        readonly path: string;
+      }) =>
+        new AssetWorkspaceAssetInspectionError({
+          resource,
+          cause: new Error("EACCES C:/secret/stack"),
+        }),
+      "Failed to read file",
+      true,
+    ],
+  ] as const)(
+    "shows a short %s reason without leaking internal paths",
+    async (tag, makeError, expectedDetail, standalone) => {
+      const resource = {
+        _tag: "draft-workspace-file" as const,
+        cwd: "C:/secret",
+        path: `C:/secret/${tag}.png`,
+      };
+      assetQuery.result = () => AsyncResult.failure(Cause.fail(makeError(resource)));
+      try {
+        await using screen = await render(
+          <ChatMarkdownAssetImage
+            environmentId={EnvironmentId.make("environment-1")}
+            resource={resource}
+            alt={`shot-${tag}`}
+            standalone={standalone}
+          />,
+        );
+        expect(screen.container.textContent).toContain("Image unavailable");
+        expect(screen.container.textContent).toContain(`shot-${tag}`);
+        expect(screen.container.textContent).toContain(expectedDetail);
+        expect(screen.container.textContent).not.toContain("C:/secret");
+      } finally {
+        assetQuery.result = null;
+      }
+    },
+  );
+
+  it("shows only the generic unavailable label for unknown asset errors", async () => {
+    const resource = {
+      _tag: "draft-workspace-file" as const,
+      cwd: "C:/secret",
+      path: "C:/secret/unknown.png",
+    };
+    assetQuery.result = () => AsyncResult.failure(Cause.die(new Error("C:/secret/oops")));
+    try {
+      await using screen = await render(
+        <ChatMarkdownAssetImage
+          environmentId={EnvironmentId.make("environment-1")}
+          resource={resource}
+          alt="shot-unknown"
+          standalone={false}
+        />,
+      );
+      expect(screen.container.textContent).toBe("Image unavailable · shot-unknown");
+      expect(screen.container.textContent).not.toContain("C:/secret");
+    } finally {
+      assetQuery.result = null;
+    }
   });
 });
 

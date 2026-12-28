@@ -69,11 +69,18 @@ export const EMPTY_ASSET_URL_ATOM = Atom.make(AsyncResult.initial<never, never>(
   Atom.withLabel("asset-url:empty"),
 );
 
+export type AssetUrlFailureReason =
+  | "missing-file-access"
+  | "not-found"
+  | "unsupported-type"
+  | "invalid-path"
+  | "inspection-failed";
+
 export type AssetUrlState =
   | { readonly _tag: "Loading" }
   | {
       readonly _tag: "Failure";
-      readonly reason?: "missing-file-access";
+      readonly reason?: AssetUrlFailureReason;
     }
   | {
       readonly _tag: "Success";
@@ -86,6 +93,33 @@ export type AssetUrlState =
 
 export const MISSING_FILE_ACCESS_MESSAGE =
   "This connection cannot read host files. Pair again with a new link to view it.";
+
+function assetUrlFailureReasonFromCause(
+  cause: Cause.Cause<unknown>,
+): Exclude<AssetUrlFailureReason, "missing-file-access"> | undefined {
+  if (!Cause.hasFails(cause)) return undefined;
+  const error = Cause.squash(cause);
+  if (typeof error !== "object" || error === null || !("_tag" in error)) return undefined;
+  switch (error._tag) {
+    case "AssetWorkspaceAssetNotFoundError":
+    case "AssetAttachmentNotFoundError":
+    case "AssetWorkspaceContextNotFoundError":
+      return "not-found";
+    case "AssetPreviewTypeValidationError":
+    case "AssetGitHubMediaUrlValidationError":
+      return "unsupported-type";
+    case "AssetWorkspacePathValidationError":
+    case "AssetWorkspaceRootNormalizationError":
+      return "invalid-path";
+    case "AssetWorkspaceAssetInspectionError":
+    case "AssetWorkspaceContextResolutionError":
+    case "AssetWorkspaceResolutionError":
+    case "AssetSigningKeyLoadError":
+      return "inspection-failed";
+    default:
+      return undefined;
+  }
+}
 
 export function blockedAssetUrlState(
   resource: AssetResource | null,
@@ -115,7 +149,10 @@ export function assetUrlStateFromResult(
   result: AsyncResult.AsyncResult<AssetCreateUrlResult, unknown>,
   httpBaseUrl: string | null,
 ): AssetUrlState {
-  if (result._tag === "Failure") return { _tag: "Failure" };
+  if (result._tag === "Failure") {
+    const reason = assetUrlFailureReasonFromCause(result.cause);
+    return reason === undefined ? { _tag: "Failure" } : { _tag: "Failure", reason };
+  }
   if (httpBaseUrl === null || result._tag !== "Success") return { _tag: "Loading" };
   const url = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
   if (url === null) return { _tag: "Failure" };

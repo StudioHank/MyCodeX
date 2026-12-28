@@ -1,4 +1,5 @@
 import { mediaFileReference, mediaUrlReference } from "@t3tools/client-runtime/media-reference";
+import type { AssetUrlFailureReason } from "@t3tools/client-runtime/state/assets";
 import type { AssetResource, EnvironmentId, SOURCE_CONTROL_MEDIA_ASSET } from "@t3tools/contracts";
 import { msg, useGT, useMessages } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
@@ -408,6 +409,26 @@ export function assetMediaActionsSource(input: {
   };
 }
 
+function assetUrlFailureDetail(
+  reason: AssetUrlFailureReason | undefined,
+  gt: ReturnType<typeof useGT>,
+): string | undefined {
+  switch (reason) {
+    case "missing-file-access":
+      return gt("This connection cannot read host files. Pair again with a new link to view it.");
+    case "not-found":
+      return gt("File not found or moved");
+    case "unsupported-type":
+      return gt("Unsupported file type");
+    case "invalid-path":
+      return gt("Invalid path");
+    case "inspection-failed":
+      return gt("Failed to read file");
+    default:
+      return undefined;
+  }
+}
+
 export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props: {
   readonly environmentId: EnvironmentId;
   readonly resource: ChatMarkdownAssetResource;
@@ -452,9 +473,10 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
     assetUrl._tag === "Failure" &&
     assetUrl.reason === "missing-file-access" &&
     fallbackSrc === undefined;
-  const unavailableDetail = missingFileAccess
-    ? gt("This connection cannot read host files. Pair again with a new link to view it.")
-    : undefined;
+  const unavailableDetail =
+    assetUrl._tag === "Failure" && fallbackSrc === undefined
+      ? assetUrlFailureDetail(assetUrl.reason, gt)
+      : undefined;
   const src =
     assetUrl._tag === "Success"
       ? assetUrl.url + (props.srcFragment ?? "")

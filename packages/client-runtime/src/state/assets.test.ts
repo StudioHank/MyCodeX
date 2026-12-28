@@ -2,7 +2,17 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   type AssetCreateUrlResult,
   type AssetResource,
+  AssetAttachmentNotFoundError,
+  AssetPreviewTypeValidationError,
+  AssetSigningKeyLoadError,
+  AssetSourceControlMediaUrlValidationError,
+  AssetWorkspaceAssetInspectionError,
   AssetWorkspaceAssetNotFoundError,
+  AssetWorkspaceContextNotFoundError,
+  AssetWorkspaceContextResolutionError,
+  AssetWorkspacePathValidationError,
+  AssetWorkspaceResolutionError,
+  AssetWorkspaceRootNormalizationError,
   EnvironmentId,
   ThreadId,
   WS_METHODS,
@@ -28,6 +38,7 @@ import { resolveMediaSource } from "../mediaSource.ts";
 import type * as RpcSession from "../rpc/session.ts";
 import {
   ASSET_URL_MAX_IN_FLIGHT,
+  assetUrlStateFromResult,
   createAssetEnvironmentAtoms,
   createProjectFaviconUrlAtomFamily,
   makeRevisionedAssetUrlFamily,
@@ -476,5 +487,64 @@ describe("makeRevisionedAssetUrlFamily", () => {
     settle("file-b");
     expect(url("mutation-4")).toBe("/a/5");
     edited();
+  });
+});
+
+describe("assetUrlStateFromResult failure reasons", () => {
+  const resource: AssetResource = {
+    _tag: "draft-workspace-file",
+    cwd: "C:/secret",
+    path: "C:/secret/internal/shot.png",
+  };
+
+  it.each([
+    [
+      new AssetWorkspaceAssetNotFoundError({ resource, checkedPath: "C:/secret/checked.png" }),
+      "not-found",
+    ],
+    [new AssetAttachmentNotFoundError({ resource }), "not-found"],
+    [new AssetWorkspaceContextNotFoundError({ resource }), "not-found"],
+    [new AssetPreviewTypeValidationError({ resource }), "unsupported-type"],
+    [new AssetSourceControlMediaUrlValidationError({}), "unsupported-type"],
+    [new AssetWorkspacePathValidationError({ resource, cause: "outside" }), "invalid-path"],
+    [new AssetWorkspaceRootNormalizationError({ resource, cause: "bad root" }), "invalid-path"],
+    [
+      new AssetWorkspaceAssetInspectionError({ resource, cause: new Error("EACCES C:/secret") }),
+      "inspection-failed",
+    ],
+    [
+      new AssetWorkspaceContextResolutionError({ resource, cause: new Error("boom") }),
+      "inspection-failed",
+    ],
+    [
+      new AssetWorkspaceResolutionError({ resource, cause: new Error("boom") }),
+      "inspection-failed",
+    ],
+    [new AssetSigningKeyLoadError({ resource, cause: new Error("boom") }), "inspection-failed"],
+  ] as const)("maps %s to %s without exposing internal details", (error, expectedReason) => {
+    const state = assetUrlStateFromResult(
+      AsyncResult.failure(Cause.fail(error)),
+      "http://localhost:1",
+    );
+    expect(state).toEqual({ _tag: "Failure", reason: expectedReason });
+    expect(JSON.stringify(state)).not.toContain("C:/secret");
+  });
+
+  it("keeps unknown errors, defects, and interrupts reasonless", () => {
+    expect(
+      assetUrlStateFromResult(
+        AsyncResult.failure(Cause.fail({ _tag: "OtherError", message: "C:/secret" })),
+        "http://localhost:1",
+      ),
+    ).toEqual({ _tag: "Failure" });
+    expect(
+      assetUrlStateFromResult(
+        AsyncResult.failure(Cause.die(new AssetWorkspaceAssetNotFoundError({ resource }))),
+        "http://localhost:1",
+      ),
+    ).toEqual({ _tag: "Failure" });
+    expect(
+      assetUrlStateFromResult(AsyncResult.failure(Cause.interrupt(1)), "http://localhost:1"),
+    ).toEqual({ _tag: "Failure" });
   });
 });

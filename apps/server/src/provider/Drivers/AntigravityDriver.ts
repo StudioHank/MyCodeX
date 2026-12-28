@@ -1,7 +1,9 @@
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   createAntigravityToolProfile,
+  createAntigravityToolProfilePathRewriter,
   removeAntigravityToolProfile,
+  type AntigravityToolProfilePathRewriter,
 } from "./AntigravityToolProfile.ts";
 import {
   AntigravitySettings,
@@ -32,6 +34,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as EffectAcpSchema from "effect-acp/compat";
 import * as AcpErrors from "effect-acp/errors";
 
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
@@ -116,6 +119,249 @@ function refreshFailureDetail(cause: unknown) {
     cause.data.details.includes(PYTHON_SOCKS_REQUIRED)
     ? `${REFRESH_FAILED} Antigravity reported: ${PYTHON_SOCKS_REQUIRED}`
     : REFRESH_FAILED;
+}
+
+const MAX_REWRITE_DEPTH = 16;
+
+function rewriteToolOutputValue(
+  value: unknown,
+  rewriteText: (text: string) => string,
+  seen: WeakSet<object>,
+  depth: number,
+): unknown {
+  if (typeof value === "string") return rewriteText(value);
+  if (value === null || typeof value !== "object" || depth >= MAX_REWRITE_DEPTH) return value;
+  if (seen.has(value)) return value;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = value.map((entry) => {
+      const updated = rewriteToolOutputValue(entry, rewriteText, seen, depth + 1);
+      if (updated !== entry) changed = true;
+      return updated;
+    });
+    return changed ? next : value;
+  }
+  const record = value as Record<string, unknown>;
+  let changed = false;
+  const next: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(record)) {
+    const updated = rewriteToolOutputValue(entry, rewriteText, seen, depth + 1);
+    if (updated !== entry) changed = true;
+    next[key] = updated;
+  }
+  return changed ? next : value;
+}
+
+function rewriteContentBlock<T>(block: T, rewriteText: (text: string) => string): T {
+  if (block === null || typeof block !== "object") return block;
+  const entry = block as Record<string, unknown>;
+  if (entry.type === "text" && typeof entry.text === "string") {
+    const text = rewriteText(entry.text);
+    return text === entry.text ? block : ({ ...entry, text } as T);
+  }
+  if (entry.type === "resource_link" && typeof entry.uri === "string") {
+    const uri = rewriteText(entry.uri);
+    return uri === entry.uri ? block : ({ ...entry, uri } as T);
+  }
+  if (entry.type === "resource" && entry.resource !== null && typeof entry.resource === "object") {
+    const resource = entry.resource as Record<string, unknown>;
+    const uri = typeof resource.uri === "string" ? rewriteText(resource.uri) : resource.uri;
+    const text = typeof resource.text === "string" ? rewriteText(resource.text) : resource.text;
+    if (uri === resource.uri && text === resource.text) return block;
+    return { ...entry, resource: { ...resource, uri, text } } as T;
+  }
+  return block;
+}
+
+function rewriteToolCallContentEntry<T>(entry: T, rewriteText: (text: string) => string): T {
+  if (entry === null || typeof entry !== "object") return entry;
+  const record = entry as Record<string, unknown>;
+  if (record.type === "content" && record.content !== undefined) {
+    const content = rewriteContentBlock(record.content, rewriteText);
+    return content === record.content ? entry : ({ ...record, content } as T);
+  }
+  return entry;
+}
+
+/**
+ * Rewrites reply text and tool outputs emitted via a temporary Antigravity tool profile
+ * back to the persistent profile directory without altering tool inputs or locations.
+ */
+export function wrapAntigravityRuntimeWithToolProfilePathRewrite(
+  runtime: AcpSessionRuntime.AcpSessionRuntime["Service"],
+  rewriter: AntigravityToolProfilePathRewriter,
+): AcpSessionRuntime.AcpSessionRuntime["Service"] {
+  let forwardUpdate: Parameters<typeof runtime.handleSessionUpdate>[0] | undefined;
+  let lastSessionId = "";
+  const messageIdsByKey = new Map<string, string | null | undefined>();
+  const messageKeys = new Set<string>();
+
+  const emitFlushed = Effect.fn("AntigravityDriver.emitFlushedPaths")(function* (
+    flushed: ReadonlyArray<{ readonly key: string; readonly text: string }>,
+  ) {
+    const handler = forwardUpdate;
+    for (const entry of flushed) {
+      const messageId = messageIdsByKey.get(entry.key);
+      messageIdsByKey.delete(entry.key);
+      if (entry.key.startsWith("msg:")) messageKeys.delete(entry.key);
+      if (handler === undefined || entry.text.length === 0) continue;
+      if (entry.key.startsWith("msg:")) {
+        yield* handler({
+          sessionId: lastSessionId,
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: entry.text },
+            ...(messageId === undefined ? {} : { messageId }),
+          },
+        });
+      } else if (entry.key.startsWith("tool:")) {
+        yield* handler({
+          sessionId: lastSessionId,
+          update: {
+            sessionUpdate: "tool_call_content_chunk",
+            toolCallId: entry.key.slice("tool:".length),
+            content: { type: "content", content: { type: "text", text: entry.text } },
+          },
+        });
+      }
+    }
+  });
+
+  const flushKey = (key: string) => Effect.suspend(() => emitFlushed(rewriter.flush(key)));
+
+  const flushAllMessages = () =>
+    Effect.suspend(() => Effect.forEach(messageKeys, flushKey, { discard: true }));
+
+  const flushAll = () => Effect.suspend(() => emitFlushed(rewriter.flush()));
+
+  return {
+    ...runtime,
+    prompt: (payload, promptOptions) =>
+      runtime.prompt(payload, promptOptions).pipe(Effect.ensuring(flushAll().pipe(Effect.ignore))),
+    handleSessionUpdate: (handler) => {
+      forwardUpdate = handler;
+      return runtime.handleSessionUpdate((notification: EffectAcpSchema.SessionNotification) =>
+        Effect.gen(function* () {
+          lastSessionId = notification.sessionId;
+          const update = notification.update;
+
+          if (update.sessionUpdate === "agent_message_chunk") {
+            const key = `msg:${update.messageId ?? ""}`;
+            for (const existing of messageKeys) {
+              if (existing !== key) yield* flushKey(existing);
+            }
+            if (update.content.type === "text") {
+              messageKeys.add(key);
+              messageIdsByKey.set(key, update.messageId);
+              const rewritten = rewriter.rewriteChunk(key, update.content.text);
+              if (rewritten.length === 0 && update.content.text.length > 0) return;
+              yield* handler(
+                rewritten === update.content.text
+                  ? notification
+                  : {
+                      ...notification,
+                      update: { ...update, content: { ...update.content, text: rewritten } },
+                    },
+              );
+              return;
+            }
+            yield* flushKey(key);
+            const content = rewriteContentBlock(update.content, rewriter.rewriteText);
+            yield* handler(
+              content === update.content
+                ? notification
+                : { ...notification, update: { ...update, content } },
+            );
+            return;
+          }
+
+          if (update.sessionUpdate === "tool_call_content_chunk") {
+            yield* flushAllMessages();
+            const entry = update.content;
+            if (entry.type === "content" && entry.content.type === "text") {
+              const key = `tool:${update.toolCallId}`;
+              const rewritten = rewriter.rewriteChunk(key, entry.content.text);
+              if (rewritten.length === 0 && entry.content.text.length > 0) return;
+              yield* handler(
+                rewritten === entry.content.text
+                  ? notification
+                  : {
+                      ...notification,
+                      update: {
+                        ...update,
+                        content: {
+                          ...entry,
+                          content: { ...entry.content, text: rewritten },
+                        },
+                      },
+                    },
+              );
+              return;
+            }
+            const content = rewriteToolCallContentEntry(entry, rewriter.rewriteText);
+            yield* handler(
+              content === entry
+                ? notification
+                : { ...notification, update: { ...update, content } },
+            );
+            return;
+          }
+
+          yield* flushAllMessages();
+
+          if (update.sessionUpdate === "agent_message") {
+            const blocks = update.content;
+            if (blocks === undefined || blocks === null) {
+              yield* handler(notification);
+              return;
+            }
+            let changed = false;
+            const nextBlocks = blocks.map((block) => {
+              const next = rewriteContentBlock(block, rewriter.rewriteText);
+              if (next !== block) changed = true;
+              return next;
+            });
+            yield* handler(
+              changed
+                ? { ...notification, update: { ...update, content: nextBlocks } }
+                : notification,
+            );
+            return;
+          }
+
+          if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
+            yield* flushKey(`tool:${update.toolCallId}`);
+            const rawOutput =
+              update.rawOutput === undefined
+                ? undefined
+                : rewriteToolOutputValue(update.rawOutput, rewriter.rewriteText, new WeakSet(), 0);
+            let contentChanged = false;
+            const nextContent = update.content?.map((entry) => {
+              const next = rewriteToolCallContentEntry(entry, rewriter.rewriteText);
+              if (next !== entry) contentChanged = true;
+              return next;
+            });
+            if (rawOutput === update.rawOutput && !contentChanged) {
+              yield* handler(notification);
+              return;
+            }
+            yield* handler({
+              ...notification,
+              update: {
+                ...update,
+                ...(update.rawOutput === undefined ? {} : { rawOutput }),
+                ...(contentChanged && nextContent !== undefined ? { content: nextContent } : {}),
+              },
+            });
+            return;
+          }
+
+          yield* handler(notification);
+        }),
+      );
+    },
+  };
 }
 
 export type AntigravityDriverEnv =
@@ -256,6 +502,7 @@ export const AntigravityDriver: ProviderDriver<
         readonly executable: AntigravityInstallation.AntigravityExecutable;
         readonly spawn: AcpSessionRuntime.AcpSpawnInput;
         readonly activeProfileDirectory: string;
+        readonly persistentProfileDirectory: string;
       },
       AcpErrors.AcpError | ProviderSetupError,
       Scope.Scope
@@ -323,6 +570,7 @@ export const AntigravityDriver: ProviderDriver<
       return {
         executable,
         activeProfileDirectory: toolProfile ?? profile.geminiHome,
+        persistentProfileDirectory: profile.geminiHome,
         spawn: buildAntigravityAcpSpawnInput({
           installation: executable,
           profile: toolProfile === undefined ? profile : { ...profile, geminiHome: toolProfile },
@@ -394,19 +642,31 @@ export const AntigravityDriver: ProviderDriver<
       // `buildAntigravityAcpSpawnInput` sets `extendEnv: false`, so thread variables only reach the
       // agent's shell through `baseEnv`.
       const { processEnvironment: threadEnvironment, toolSettings, ...runtimeInput } = input;
-      const { executable, spawn, activeProfileDirectory } = yield* prepareSpawn(
-        runtimeInput.cwd,
-        threadEnvironment === undefined
-          ? processEnvironment
-          : { ...processEnvironment, ...threadEnvironment },
-        toolSettings,
-      );
-      const runtime = yield* makeAntigravityAcpRuntime({
+      const { executable, spawn, activeProfileDirectory, persistentProfileDirectory } =
+        yield* prepareSpawn(
+          runtimeInput.cwd,
+          threadEnvironment === undefined
+            ? processEnvironment
+            : { ...processEnvironment, ...threadEnvironment },
+          toolSettings,
+        );
+      const rawRuntime = yield* makeAntigravityAcpRuntime({
         ...runtimeInput,
         authMethod: auth.authMethod,
         childProcessSpawner: spawner,
         spawn,
       }).pipe(Effect.provideService(SecureRandom.SecureRandom, random));
+      const pathRewriter = createAntigravityToolProfilePathRewriter({
+        profile: persistentProfileDirectory,
+        toolProfile:
+          activeProfileDirectory === persistentProfileDirectory
+            ? undefined
+            : activeProfileDirectory,
+      });
+      const runtime =
+        pathRewriter === undefined
+          ? rawRuntime
+          : wrapAntigravityRuntimeWithToolProfilePathRewrite(rawRuntime, pathRewriter);
       const startCompatible = Effect.fn("AntigravityDriver.startCompatible")(function* () {
         // A launcher can select a different runtime based on the thread's environment.
         const observeVersion = executable.version === null && threadEnvironment === undefined;
