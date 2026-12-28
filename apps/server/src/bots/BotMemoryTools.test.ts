@@ -101,6 +101,50 @@ it.effect(
           primaryModel: "mock",
         });
 
+        const dir = created.bot.workspaceDir + "/knowledge/";
+        yield* fs.writeFileString(dir + "主数据清单.md", "fixture");
+        yield* fs.writeFileString(dir + ".hidden.md", "hidden");
+        yield* fs.writeFileString(dir + "ignore.tmp.md", "draft");
+        yield* fs.writeFileString(dir + "ignore.exe", "binary");
+        const restarted = yield* Effect.gen(function* () {
+          return yield* (yield* BotService).list;
+        }).pipe(Effect.provide(Layer.fresh(layer)));
+        assert.deepStrictEqual(restarted.bots[0]?.knowledgeFiles, ["主数据清单.md"]);
+
+        const tools = makeBotMemoryTools(
+          makeDispatchInput({ bot: created.bot, userText: "请记进知识库" }),
+          service,
+          undefined,
+        )!;
+        const before = yield* fs.readFileString(created.bot.workspaceDir + "/bot.json");
+        const save = (fileName: string) =>
+          tools.call("bot_save_knowledge", {
+            fileName,
+            content: "example",
+            evidence: "记进知识库",
+          });
+        for (const name of [
+          "bot.json",
+          "../bot.json",
+          "../other.md",
+          "..\\other.md",
+          "C:escape.md",
+          "file.md:alias.md",
+          "draft.md",
+          ".hidden.md",
+          "bot.json/other.md",
+        ]) {
+          assert.isTrue(yield* Effect.isFailure(save(name)));
+        }
+        yield* save("guide.md");
+        assert.equal(yield* fs.readFileString(dir + "guide.md"), "example");
+        assert.deepStrictEqual((yield* service.list).bots[0]?.knowledgeFiles, [
+          "guide.md",
+          "主数据清单.md",
+        ]);
+        yield* service.deleteKnowledge({ botId: created.bot.id, fileName: "guide.md" });
+        assert.isFalse(yield* fs.exists(dir + "guide.md"));
+        assert.equal(yield* fs.readFileString(created.bot.workspaceDir + "/bot.json"), before);
         const preferenceText = "@Daisy 以后交付文档都默认用 HTML 展示。";
         const preferenceTools = makeBotMemoryTools(
           makeDispatchInput({ bot: created.bot, userText: preferenceText }),
@@ -110,7 +154,7 @@ it.effect(
         assert.isDefined(preferenceTools);
         assert.deepStrictEqual(
           preferenceTools!.definitions.map(({ name }) => name),
-          ["bot_remember", "bot_forget"],
+          ["bot_remember", "bot_forget", "bot_save_knowledge"],
         );
         const rememberSchema = preferenceTools!.definitions[0]!.inputSchema as {
           properties: { category: { enum: ReadonlyArray<string> } };
@@ -384,12 +428,14 @@ it.effect(
             undefined,
           ),
         );
-        assert.isUndefined(
-          makeBotMemoryTools(
-            makeDirectInput({ ...created.bot, autoEvolutionEnabled: false }, directText),
-            service,
-            undefined,
-          ),
+        const manual = makeBotMemoryTools(
+          makeDirectInput({ ...created.bot, autoEvolutionEnabled: false }, "记进知识库"),
+          service,
+          undefined,
+        );
+        assert.deepStrictEqual(
+          manual?.definitions.map(({ name }) => name),
+          ["bot_save_knowledge"],
         );
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(NodeServices.layer)),

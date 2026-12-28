@@ -155,6 +155,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.botsDeleteSession]: "bots",
   [WS_METHODS.botsDispatchAction]: "bots",
   [WS_METHODS.botsAddKnowledge]: "bots",
+  [WS_METHODS.botsDeleteKnowledge]: "bots",
   [WS_METHODS.secretsAnswerRequest]: "secrets",
   [WS_METHODS.agentFeedbackAnswerRequest]: "agentFeedback",
   [WS_METHODS.guestShareCreate]: "guest-share",

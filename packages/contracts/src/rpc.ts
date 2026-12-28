@@ -163,6 +163,7 @@ import {
   BotListResult,
   BotMutationResult,
   BotAddKnowledgeInput,
+  BotDeleteKnowledgeInput,
   BotPromoteQueuedMessageInput,
   BotRenameSessionInput,
   BotSetConversationArchivedInput,
@@ -722,6 +723,7 @@ export const WS_METHODS = {
   botsDeleteSession: "bots.deleteSession",
   botsDispatchAction: "bots.dispatchAction",
   botsAddKnowledge: "bots.addKnowledge",
+  botsDeleteKnowledge: "bots.deleteKnowledge",
 
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
   cloudInstallRelayClient: "cloud.installRelayClient",
@@ -2666,6 +2668,11 @@ const WsBotsAddKnowledgeRpc = Rpc.make(WS_METHODS.botsAddKnowledge, {
   success: BotMutationResult,
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
+const WsBotsDeleteKnowledgeRpc = Rpc.make(WS_METHODS.botsDeleteKnowledge, {
+  payload: BotDeleteKnowledgeInput,
+  success: BotMutationResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
 
 const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   payload: SecretRequestAnswerInput,
@@ -2997,4 +3004,5 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsSetConversationArchivedRpc,
   WsBotsDispatchActionRpc,
   WsBotsAddKnowledgeRpc,
+  WsBotsDeleteKnowledgeRpc,
 ).middleware(RpcScopeAuthorization);

@@ -83,8 +83,13 @@ import {
   renderBotSoul,
   type StoredBotRecord,
 } from "./BotEvolution.ts";
+import { listKnowledge, readKnowledge } from "./BotKnowledge.ts";
 import { buildReflectionPrompt, startBotEvolution } from "./BotEvolutionService.ts";
-import { BOT_MEMORY_INSTRUCTIONS, makeBotMemoryTools } from "./BotMemoryTools.ts";
+import {
+  BOT_KNOWLEDGE_INSTRUCTIONS,
+  BOT_MEMORY_INSTRUCTIONS,
+  makeBotMemoryTools,
+} from "./BotMemoryTools.ts";
 import { BOT_MCP_RELAY_ROUTE_PREFIX } from "./BotToolRelayHttp.ts";
 
 const MAX_KNOWLEDGE_FILES = 12;
@@ -227,34 +232,16 @@ const resolveBotMcpServers = Effect.fn("BotRunner.resolveBotMcpServers")(functio
 });
 
 const loadBotWorkspaceContext = Effect.fn("BotRunner.loadBotWorkspaceContext")(function* (
-  fs: FileSystem.FileSystem,
-  path: Path.Path,
   bot: StoredBotRecord,
 ) {
   const soul = renderBotSoul(bot);
   const memory = renderBotMemory(bot);
   const knowledgeSections: Array<{ readonly fileName: string; readonly content: string }> = [];
   let totalChars = 0;
-  const kDir = path.join(bot.workspaceDir, "knowledge");
-  const entries = yield* fs.readDirectory(kDir).pipe(Effect.orElseSucceed(() => [] as string[]));
-  const managed = bot.managedKnowledge ?? {};
-  const files = [
-    ...entries.filter((name) => !Object.hasOwn(managed, name) && !name.endsWith(".tmp")).sort(),
-    ...Object.keys(managed)
-      .filter((name) => managed[name] !== null)
-      .sort(),
-  ];
+  const files = yield* listKnowledge(bot.workspaceDir);
   for (const fileName of files) {
     if (knowledgeSections.length >= MAX_KNOWLEDGE_FILES) break;
-    const full = path.join(kDir, fileName);
-    const managedContent = managed[fileName];
-    if (managedContent === undefined) {
-      const stat = yield* fs.stat(full).pipe(Effect.orElseSucceed(() => null));
-      if (!stat || stat.type !== "File") continue;
-    }
-    const raw = (
-      managedContent ?? (yield* fs.readFileString(full).pipe(Effect.orElseSucceed(() => "")))
-    ).slice(0, MAX_KNOWLEDGE_FILE_CHARS);
+    const raw = yield* readKnowledge(bot.workspaceDir, fileName, MAX_KNOWLEDGE_FILE_CHARS);
     if (!raw.trim()) continue;
     if (totalChars + raw.length > MAX_KNOWLEDGE_TOTAL_CHARS) {
       const remaining = MAX_KNOWLEDGE_TOTAL_CHARS - totalChars;
@@ -1642,12 +1629,18 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
           )
             ? BOT_COLLABORATION_INSTRUCTIONS
             : "";
-          const systemInstructions = [memoryInstruction, collaborationInstruction]
+          const systemInstructions = [
+            memoryInstruction,
+            collaborationInstruction,
+            localTools?.definitions.some(({ name }) => name === "bot_save_knowledge")
+              ? BOT_KNOWLEDGE_INSTRUCTIONS
+              : "",
+          ]
             .filter(Boolean)
             .join("\n\n");
           const withMemoryInstruction = (prompt: string) =>
             systemInstructions ? [systemInstructions, prompt].join("\n\n") : prompt;
-          const wsCtx = yield* loadBotWorkspaceContext(fs, path, bot);
+          const wsCtx = yield* loadBotWorkspaceContext(bot);
           const primary = yield* resolveCandidate(bot.primaryModel);
           const fallback = yield* resolveCandidate(bot.fallbackModel);
 

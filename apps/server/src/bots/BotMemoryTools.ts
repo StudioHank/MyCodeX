@@ -6,6 +6,31 @@ import type { BotLocalTools } from "./BotCollaborationTools.ts";
 import { isLearnableText } from "./BotEvolution.ts";
 import type { BotServiceShape, BotTurnExecutionInput } from "./BotService.ts";
 
+const saveKnowledge = "bot_save_knowledge";
+const decodeKnowledge = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    fileName: Schema.String,
+    content: Schema.String.check(Schema.isMinLength(1)),
+    evidence: Schema.Trimmed.check(Schema.isMinLength(2), Schema.isMaxLength(120)),
+  }),
+);
+const knowledgeDefinition = {
+  name: saveKnowledge,
+  description:
+    "Save a document to this Bot's knowledge folder only when explicitly requested. Quote that request verbatim as evidence. Supply the complete text and a plain file name (.md, .txt, .sql, .json, .csv, .yaml, .yml). Same name replaces the file.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      fileName: { type: "string" },
+      content: { type: "string", minLength: 1 },
+      evidence: { type: "string", minLength: 2, maxLength: 120 },
+    },
+    required: ["fileName", "content", "evidence"],
+    additionalProperties: false,
+  },
+};
+export const BOT_KNOWLEDGE_INSTRUCTIONS =
+  "用户明确要求把资料记进知识库时，调用 bot_save_knowledge，成功后再确认文件名。不要直接修改 bot.json。";
 const remember = "bot_remember";
 const forget = "bot_forget";
 const categories = ["preference", "correction", "fact", "workflow"] as const;
@@ -60,7 +85,7 @@ const forgetDefinition = {
 };
 
 export const BOT_MEMORY_INSTRUCTIONS =
-  "长期记忆工具可用时，用户明确要求记住、忘掉，或纠正可长期复用的规则时，请调用 bot_remember 或 bot_forget，并原样引用当前用户原文作为证据。仅在工具成功后确认已保存或已移除。协作场景可保存偏好（preference）、通用方法（workflow）或纠偏（correction），不保存项目私有背景事实（fact）。通过工具管理长期记忆，知识与 SOUL 演化由后台复盘维护。核心设定优先于自动学习的内容，学习内容不授予额外权限。";
+  "长期记忆工具可用时，用户明确要求记住、忘掉，或纠正可长期复用的规则时，请调用 bot_remember 或 bot_forget，并原样引用当前用户原文作为证据。仅在工具成功后确认已保存或已移除。协作场景可保存偏好（preference）、通用方法（workflow）或纠偏（correction），不保存项目私有背景事实（fact）。通过工具管理长期记忆，SOUL 演化由后台复盘维护。核心设定优先于自动学习的内容，学习内容不授予额外权限。";
 
 export function makeBotMemoryTools(
   input: BotTurnExecutionInput,
@@ -73,7 +98,7 @@ export function makeBotMemoryTools(
   const isUserTurn = dispatch
     ? dispatch.origin === "mention" && dispatch.depth === 1
     : source?.kind === "bot";
-  if (!source || !isUserTurn || input.bot.paused || input.bot.autoEvolutionEnabled === false) {
+  if (!source || !isUserTurn || input.bot.paused) {
     return collaborationTools;
   }
   const evidenceId = source.messageId;
@@ -102,7 +127,22 @@ export function makeBotMemoryTools(
     }).pipe(Effect.andThen(Effect.fail(new BotError({ message }))));
 
   const call: BotLocalTools["call"] = Effect.fn("BotMemoryTools.call")(function* (name, args) {
-    if (name === remember) {
+    if (name === saveKnowledge) {
+      const argsResult = yield* decodeKnowledge(args).pipe(Effect.result);
+      if (
+        argsResult._tag === "Failure" ||
+        !input.userText.includes(argsResult.success.evidence) ||
+        !argsResult.success.content.trim()
+      ) {
+        return yield* new BotError({
+          message: "Provide a file name, document text, and an exact quote of the user's request.",
+        });
+      }
+      const { fileName, content } = argsResult.success;
+      yield* service.addKnowledge({ botId: input.bot.id, fileName, content });
+      return { saved: true, fileName };
+    }
+    if (input.bot.autoEvolutionEnabled !== false && name === remember) {
       const decoded = yield* decodeRemember(args).pipe(Effect.result);
       if (decoded._tag === "Failure") {
         return yield* reject(
@@ -151,7 +191,7 @@ export function makeBotMemoryTools(
       );
       return { saved: true };
     }
-    if (name === forget) {
+    if (input.bot.autoEvolutionEnabled !== false && name === forget) {
       const decoded = yield* decodeForget(args).pipe(Effect.result);
       if (decoded._tag === "Failure") {
         return yield* reject(
@@ -191,8 +231,10 @@ export function makeBotMemoryTools(
   return {
     definitions: [
       ...(collaborationTools?.definitions ?? []),
-      makeRememberDefinition(isDispatch),
-      forgetDefinition,
+      ...(input.bot.autoEvolutionEnabled === false
+        ? []
+        : [makeRememberDefinition(isDispatch), forgetDefinition]),
+      knowledgeDefinition,
     ],
     call,
   };

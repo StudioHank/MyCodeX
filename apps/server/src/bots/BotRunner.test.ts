@@ -120,6 +120,20 @@ it.effect(
               });
             }
             if (
+              input.prompt.includes("请把培训资料记进知识库") &&
+              !input.prompt.includes("Tool result (data):")
+            ) {
+              assert.include(input.prompt, "bot_save_knowledge");
+              return JSON.stringify({
+                mxBotTool: "bot_save_knowledge",
+                arguments: {
+                  fileName: "training.md",
+                  content: "course outline",
+                  evidence: "记进知识库",
+                },
+              });
+            }
+            if (
               input.prompt.includes("以后每次 SQL 用逗号前置") &&
               !input.prompt.includes("Tool result (data):")
             ) {
@@ -166,6 +180,14 @@ it.effect(
           content: "GMV 统计口径：仅计入已付款有效订单。",
         });
 
+        yield* fs.writeFileString(
+          path.join(created.bot.workspaceDir, "knowledge", "external.md"),
+          "unique external text",
+        );
+        yield* fs.writeFileString(
+          path.join(created.bot.workspaceDir, "knowledge", ".private.md"),
+          "hidden text",
+        );
         const res = yield* bots.sendMessage({
           botId: created.bot.id,
           text: "请问 GMV 口径怎么算？",
@@ -181,6 +203,9 @@ it.effect(
           "基于《指标口径.md》，GMV 口径包含已付款订单。",
         );
 
+        assert.include(promptsSeen[1]!.prompt, "unique external text");
+        assert.notInclude(promptsSeen[1]!.prompt, "hidden text");
+        yield* bots.deleteKnowledge({ botId: created.bot.id, fileName: "external.md" });
         const remembered = yield* bots.sendMessage({
           botId: created.bot.id,
           text: "请记住，以后每次 SQL 用逗号前置。",
@@ -190,6 +215,7 @@ it.effect(
           "SQL 使用逗号前置",
         );
         assert.strictEqual(remembered.bot.evolutionEvents?.[0]?.trigger, "realtime_tool");
+        assert.notInclude(promptsSeen.at(-1)!.prompt, "unique external text");
         const memoryFile = path.join(created.bot.workspaceDir, "MEMORY.md");
         assert.include(yield* fs.readFileString(memoryFile), "SQL 使用逗号前置");
 
@@ -204,6 +230,15 @@ it.effect(
           changed: false,
         });
 
+        const autoFile = path.join(created.bot.workspaceDir, "knowledge", "auto-sql-format.md");
+        const original = yield* fs.readFileString(autoFile);
+        yield* bots.deleteKnowledge({ botId: created.bot.id, fileName: "auto-sql-format.md" });
+        const restarted = yield* Effect.gen(function* () {
+          return yield* (yield* BotService).list;
+        }).pipe(Effect.provide(Layer.fresh(botServiceLayer)));
+        assert.notInclude(restarted.bots[0]!.knowledgeFiles, "auto-sql-format.md");
+        assert.isFalse(yield* fs.exists(autoFile));
+        yield* fs.writeFileString(autoFile, original);
         const event = reflected.evolutionEvents?.[0];
         assert.isDefined(event);
         const reverted = yield* bots.revertEvolution({ botId: created.bot.id, eventId: event!.id });
@@ -218,6 +253,12 @@ it.effect(
           "SQL 使用逗号前置",
         );
         assert.equal(reverted.bot.soul, created.bot.soul);
+        yield* bots.sendMessage({ botId: created.bot.id, text: "请把培训资料记进知识库" });
+        assert.include((yield* bots.list).bots[0]!.knowledgeFiles, "training.md");
+        assert.equal(
+          yield* fs.readFileString(path.join(created.bot.workspaceDir, "knowledge", "training.md")),
+          "course outline",
+        );
       }).pipe(Effect.provide(appLayer));
     }).pipe(Effect.provide(NodeServices.layer)),
 );

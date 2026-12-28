@@ -13,15 +13,18 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import { listKnowledge, changeKnowledge, watchKnowledge } from "./BotKnowledge.ts";
 
 import {
   botCollaborationKey,
   type BotAddKnowledgeInput,
+  type BotDeleteKnowledgeInput,
   type BotCancelQueuedMessageInput,
   type BotChatMessage,
   type BotChatMessageStatus,
@@ -383,6 +386,9 @@ export interface BotServiceShape {
   readonly dispatchAction: (
     input: BotDispatchActionInput,
   ) => Effect.Effect<{ readonly accepted: boolean }, BotError>;
+  readonly deleteKnowledge: (
+    input: BotDeleteKnowledgeInput,
+  ) => Effect.Effect<BotMutationResult, BotError>;
   readonly addKnowledge: (
     input: BotAddKnowledgeInput,
   ) => Effect.Effect<BotMutationResult, BotError>;
@@ -539,11 +545,6 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         const dir = bot.workspaceDir;
         yield* writeProjection(path.join(dir, "SOUL.md"), renderBotSoul(bot));
         yield* writeProjection(path.join(dir, "MEMORY.md"), renderBotMemory(bot));
-        for (const [name, content] of Object.entries(bot.managedKnowledge ?? {})) {
-          const file = path.join(dir, "knowledge", name);
-          if (content === null) yield* fs.remove(file, { force: true });
-          else yield* writeProjection(file, content);
-        }
         if (bot.evolutionHistory !== undefined) {
           yield* writeProjection(
             path.join(dir, "evolution.json"),
@@ -901,6 +902,52 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         return next;
       });
 
+      const watchers = new Map<BotId, ReturnType<typeof watchKnowledge>>();
+      const dirty = yield* Queue.unbounded<BotId>();
+      const pendingKnowledge = new Set<BotId>();
+      const watchBot = Effect.fn("BotService.watchBot")(function* (bot: StoredBotRecord) {
+        const watcher = watchKnowledge(bot.workspaceDir, () => {
+          if (pendingKnowledge.has(bot.id)) return;
+          pendingKnowledge.add(bot.id);
+          Queue.offerUnsafe(dirty, bot.id);
+        });
+        watchers.set(bot.id, watcher);
+        yield* Effect.promise(() => watcher.ready);
+      });
+      yield* Scope.addFinalizer(
+        scope,
+        Effect.sync(() => {
+          for (const watcher of watchers.values()) watcher.close();
+        }),
+      );
+      const refreshKnowledge = Effect.fn("BotService.refreshKnowledge")(function* (
+        bot: StoredBotRecord,
+      ) {
+        const knowledgeFiles = yield* listKnowledge(bot.workspaceDir);
+        if (NodeUtil.isDeepStrictEqual(bot.knowledgeFiles, knowledgeFiles)) return bot;
+        const updated = { ...bot, knowledgeFiles };
+        yield* updateAndBroadcast((prev) =>
+          prev.map((item) => (item.id === bot.id ? updated : item)),
+        );
+        return updated;
+      });
+      for (const bot of initialBots) {
+        yield* watchBot(bot);
+        yield* refreshKnowledge(bot);
+      }
+      yield* Effect.forever(
+        Effect.gen(function* () {
+          const id = yield* Queue.take(dirty);
+          yield* stateLock.withPermit(
+            Effect.gen(function* () {
+              pendingKnowledge.delete(id);
+              const bot = (yield* SubscriptionRef.get(stateRef)).find((item) => item.id === id);
+              if (bot) yield* refreshKnowledge(bot);
+            }),
+          );
+        }),
+      ).pipe(Effect.forkIn(scope));
+
       const nowIso = Effect.fn("BotService.nowIso")(function* () {
         const now = yield* DateTime.now;
         return DateTime.formatIso(now) as IsoDateTime;
@@ -1122,6 +1169,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         yield* persistBot(bot).pipe(
           Effect.mapError((cause) => new BotError({ message: String(cause) })),
         );
+        if (!existing) yield* watchBot(bot);
         yield* updateAndBroadcast((prev) =>
           existing ? prev.map((item) => (item.id === bot.id ? bot : item)) : [...prev, bot],
         );
@@ -1330,9 +1378,12 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
             for (const session of getBotSessions(target)) {
               yield* removeSessionAttachments(session);
             }
-            yield* fs
-              .remove(target.workspaceDir, { recursive: true })
-              .pipe(Effect.mapError((cause) => new BotError({ message: String(cause) })));
+            watchers.get(input.id)?.close();
+            watchers.delete(input.id);
+            yield* fs.remove(target.workspaceDir, { recursive: true }).pipe(
+              Effect.tapError(() => watchBot(target)),
+              Effect.mapError((cause) => new BotError({ message: String(cause) })),
+            );
             yield* updateAndBroadcast((prev) => prev.filter((item) => item.id !== input.id));
             return true;
           }),
@@ -1376,9 +1427,43 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         },
       );
 
-      const saveGrowth = Effect.fn("BotService.saveGrowth")(function* (bot: StoredBotRecord) {
-        yield* persistBot(bot).pipe(
-          Effect.mapError((cause) => new BotError({ message: String(cause) })),
+      const saveGrowth = Effect.fn("BotService.saveGrowth")(function* (next: StoredBotRecord) {
+        const current = yield* getStoredBot(next.id);
+        const changed = Object.entries(next.managedKnowledge ?? {}).filter(
+          ([name, content]) => content !== (current.managedKnowledge?.[name] ?? null),
+        );
+        const applied: typeof changed = [];
+        const bot = yield* Effect.gen(function* () {
+          for (const [name, content] of changed) {
+            yield* changeKnowledge(
+              next.workspaceDir,
+              name,
+              content,
+              current.managedKnowledge?.[name] ?? null,
+            );
+            applied.push([name, content]);
+          }
+          const result = changed.length
+            ? { ...next, knowledgeFiles: yield* listKnowledge(next.workspaceDir) }
+            : next;
+          yield* persistBot(result).pipe(
+            Effect.mapError((cause) => new BotError({ message: String(cause) })),
+          );
+          return result;
+        }).pipe(
+          Effect.tapError(() =>
+            Effect.forEach(
+              applied.reverse(),
+              ([name, content]) =>
+                changeKnowledge(
+                  next.workspaceDir,
+                  name,
+                  current.managedKnowledge?.[name] ?? null,
+                  content,
+                ).pipe(Effect.ignore({ log: true })),
+              { discard: true },
+            ),
+          ),
         );
         yield* updateAndBroadcast((prev) => prev.map((item) => (item.id === bot.id ? bot : item)));
         return { bot };
@@ -1599,12 +1684,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         const changes: BotEvolutionChange[] = [];
         const managed = bot.managedKnowledge ?? {};
         const existingNames = new Set(
-          [
-            ...bot.knowledgeFiles,
-            ...(yield* fs
-              .readDirectory(path.join(bot.workspaceDir, "knowledge"))
-              .pipe(Effect.orElseSucceed(() => []))),
-          ].map((name) => name.toLowerCase()),
+          (yield* listKnowledge(bot.workspaceDir)).map((name) => name.toLowerCase()),
         );
         let activeDocuments = Object.values(managed).filter((body) => body !== null).length;
         for (const change of proposed) {
@@ -4534,52 +4614,20 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
       });
 
       const addKnowledge: BotServiceShape["addKnowledge"] = Effect.fn("BotService.addKnowledge")(
-        function* (input) {
-          const current = yield* SubscriptionRef.get(stateRef);
-          const target = current.find((b) => b.id === input.botId);
-          if (!target) {
-            return yield* new BotError({ message: `Bot not found: ${input.botId}` });
-          }
-          const safeName = path.basename(input.fileName.trim());
-          if (!safeName) {
-            return yield* new BotError({ message: "Invalid knowledge file name." });
-          }
-          if (
-            Object.keys(target.managedKnowledge ?? {}).some(
-              (name) => name.toLowerCase() === safeName.toLowerCase(),
-            )
-          ) {
-            return yield* new BotError({
-              message:
-                "Use the growth history to manage this document, or choose a different file name.",
-            });
-          }
-          const filePath = path.join(target.workspaceDir, "knowledge", safeName);
-          yield* fs
-            .makeDirectory(path.join(target.workspaceDir, "knowledge"), { recursive: true })
-            .pipe(Effect.mapError((cause) => new BotError({ message: String(cause) })));
-          yield* fs
-            .writeFileString(filePath, input.content)
-            .pipe(Effect.mapError((cause) => new BotError({ message: String(cause) })));
-
-          const nextFiles = target.knowledgeFiles.includes(safeName)
-            ? target.knowledgeFiles
-            : [...target.knowledgeFiles, safeName];
-          const updated: StoredBotRecord = {
-            ...target,
-            knowledgeFiles: nextFiles,
-            updatedAt: yield* nowIso(),
-          };
-          yield* persistBot(updated).pipe(
-            Effect.mapError((cause) => new BotError({ message: String(cause) })),
-          );
-          yield* updateAndBroadcast((prev) =>
-            prev.map((item) => (item.id === updated.id ? updated : item)),
-          );
-          return { bot: updated };
+        function* ({ botId, fileName, content }) {
+          const bot = yield* getStoredBot(botId);
+          yield* changeKnowledge(bot.workspaceDir, fileName, content);
+          return { bot: yield* refreshKnowledge(bot) };
         },
         stateLock.withPermit,
       );
+      const deleteKnowledge: BotServiceShape["deleteKnowledge"] = Effect.fn(
+        "BotService.deleteKnowledge",
+      )(function* ({ botId, fileName }) {
+        const bot = yield* getStoredBot(botId);
+        yield* changeKnowledge(bot.workspaceDir, fileName, null);
+        return { bot: yield* refreshKnowledge(bot) };
+      }, stateLock.withPermit);
 
       const setConversationArchived: BotServiceShape["setConversationArchived"] = Effect.fn(
         "BotService.setConversationArchived",
@@ -4668,6 +4716,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         resolveMentions,
         dispatchAction: collaboration.action,
         addKnowledge,
+        deleteKnowledge,
         recordMessage,
         registerTurnExecutor,
       } satisfies BotServiceShape;

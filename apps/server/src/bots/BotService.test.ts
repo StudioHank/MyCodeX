@@ -68,6 +68,21 @@ it.effect("creates a non-git bot workspace with the supplied instructions and to
       ) as { avatar?: unknown };
       assert.strictEqual(savedBot.avatar, "mascot:E1");
 
+      const dir = path.join(created.bot.workspaceDir, "knowledge");
+      const expectFiles = (names: string[]) =>
+        bots.subscribeList().pipe(
+          Stream.filter(
+            (snapshot) =>
+              JSON.stringify(snapshot.bots[0]?.knowledgeFiles) === JSON.stringify(names),
+          ),
+          Stream.runHead,
+        );
+      yield* fs.writeFileString(path.join(dir, "outside.txt"), "external");
+      yield* expectFiles(["outside.txt"]);
+      yield* fs.rename(path.join(dir, "outside.txt"), path.join(dir, "renamed.md"));
+      yield* expectFiles(["renamed.md"]);
+      yield* fs.remove(path.join(dir, "renamed.md"));
+      yield* expectFiles([]);
       const paused = yield* bots.setPaused({ id: created.bot.id, paused: true });
       assert.strictEqual(paused.bot.paused, true);
       assert.strictEqual(paused.bot.avatar, "mascot:E1");

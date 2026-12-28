@@ -520,9 +520,14 @@ export const BotDeleteSessionInput = Schema.Struct({
 });
 export type BotDeleteSessionInput = typeof BotDeleteSessionInput.Type;
 
-export const BotAddKnowledgeInput = Schema.Struct({
+export const BotDeleteKnowledgeInput = Schema.Struct({
   botId: BotId,
   fileName: TrimmedNonEmptyString,
+});
+export type BotDeleteKnowledgeInput = typeof BotDeleteKnowledgeInput.Type;
+
+export const BotAddKnowledgeInput = Schema.Struct({
+  ...BotDeleteKnowledgeInput.fields,
   content: Schema.String,
 });
 export type BotAddKnowledgeInput = typeof BotAddKnowledgeInput.Type;

@@ -717,6 +717,7 @@ export function BotWorkspacePanel({
   const revertEvolution = useAtomCommand(serverEnvironment.revertBotEvolution);
   const reflect = useAtomCommand(serverEnvironment.triggerBotReflection);
   const addKnowledge = useAtomCommand(serverEnvironment.addBotKnowledge);
+  const deleteKnowledge = useAtomCommand(serverEnvironment.deleteBotKnowledge);
   const setPaused = useAtomCommand(serverEnvironment.setBotPaused);
   const pauseAction = usePauseBotAction({
     environmentId: primaryEnvironmentId,
@@ -3333,6 +3334,13 @@ export function BotWorkspacePanel({
         dispatches={dispatches ?? []}
         environmentId={primaryEnvironmentId}
         onAddKnowledge={handleAddKnowledge}
+        onDeleteKnowledge={async (fileName) => {
+          const result = await deleteKnowledge({
+            environmentId: primaryEnvironmentId,
+            input: { botId: bot.id, fileName },
+          });
+          return result._tag === "Success";
+        }}
         onUndoMemory={handleUndoMem}
         requestedGrowthId={requestedGrowthId}
         onSaveMemory={canUpdateGrowth ? handleSaveMemory : undefined}

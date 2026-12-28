@@ -160,6 +160,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.botsRenameSession]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsDeleteSession]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsAddKnowledge]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsDeleteKnowledge]: AuthOrchestrationOperateScope,
   [WS_METHODS.workflowsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsCounts]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsGet]: AuthOrchestrationReadScope,

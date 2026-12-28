@@ -457,6 +457,7 @@ export function BotDetailsDrawer({
   environmentId,
   docked = false,
   onAddKnowledge,
+  onDeleteKnowledge,
   onUndoMemory,
   onSaveMemory,
   onReflect,
@@ -476,6 +477,7 @@ export function BotDetailsDrawer({
   readonly dispatches: readonly BotDispatchRequest[];
   readonly environmentId?: EnvironmentId | undefined;
   readonly docked?: boolean;
+  readonly onDeleteKnowledge?: (fileName: string) => Promise<boolean>;
   readonly onAddKnowledge: (fileName: string, content: string) => Promise<boolean>;
   readonly onUndoMemory: (memoryId: BotMemoryId) => Promise<void>;
   readonly onSaveMemory?:
@@ -552,6 +554,7 @@ export function BotDetailsDrawer({
   const [createOpen, setCreateOpen] = useState(false);
   const [docName, setDocName] = useState("");
   const [docContent, setDocContent] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [savingKnowledge, setSavingKnowledge] = useState(false);
   const [knowledgeError, setKnowledgeError] = useState<string | null>(null);
   const [undoingMemoryId, setUndoingMemoryId] = useState<BotMemoryId | null>(null);
@@ -1288,7 +1291,47 @@ export function BotDetailsDrawer({
                 bot.knowledgeFiles.map((fileName) => (
                   <div key={fileName} className="flex items-center gap-2.5 px-3 py-2.5">
                     <FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                    <span className="truncate font-mono text-xs text-foreground">{fileName}</span>
+                    <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
+                      {fileName}
+                    </span>
+                    {onDeleteKnowledge &&
+                      (pendingDelete === fileName ? (
+                        <>
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            disabled={savingKnowledge}
+                            onClick={() => setPendingDelete(null)}
+                          >
+                            <T>取消</T>
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="destructive"
+                            disabled={savingKnowledge}
+                            onClick={async () => {
+                              setSavingKnowledge(true);
+                              setKnowledgeError(null);
+                              const ok = await onDeleteKnowledge(fileName).catch(() => false);
+                              setSavingKnowledge(false);
+                              setPendingDelete(null);
+                              if (!ok) setKnowledgeError(gt("Failed to delete file."));
+                            }}
+                          >
+                            <T>Delete</T>
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          disabled={savingKnowledge}
+                          aria-label={gt("Delete {name}", { name: fileName })}
+                          onClick={() => setPendingDelete(fileName)}
+                        >
+                          <Trash2Icon className="size-3.5" />
+                        </Button>
+                      ))}
                   </div>
                 ))
               )}

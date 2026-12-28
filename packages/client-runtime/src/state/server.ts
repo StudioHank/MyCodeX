@@ -2180,6 +2180,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:bot:add-knowledge",
       tag: WS_METHODS.botsAddKnowledge,
     }),
+    deleteBotKnowledge: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bot:delete-knowledge",
+      tag: WS_METHODS.botsDeleteKnowledge,
+    }),
     // Deliberately not on the config lane: run-now blocks until the run is
     // dispatched, and a slow run must not stall settings/keybinding/provider
     // mutations (or other scheduled-task edits) queued behind it.

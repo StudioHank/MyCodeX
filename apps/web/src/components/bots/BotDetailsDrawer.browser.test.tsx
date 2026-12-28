@@ -166,6 +166,7 @@ it("stays hidden when closed and renders drill-down inspector home when opened",
 
 it("drills into knowledge and memory sub-pages, creates docs on demand, and undoes memory", async () => {
   const bot = createTestBot();
+  const onDeleteKnowledge = vi.fn(async () => false);
   const onAddKnowledge = vi.fn(async () => true);
   const onUndoMemory = vi.fn(async () => {});
 
@@ -176,6 +177,7 @@ it("drills into knowledge and memory sub-pages, creates docs on demand, and undo
       bot={bot}
       dispatches={[]}
       onAddKnowledge={onAddKnowledge}
+      onDeleteKnowledge={onDeleteKnowledge}
       onUndoMemory={onUndoMemory}
       animationDurationMs={0}
     />,
@@ -185,6 +187,13 @@ it("drills into knowledge and memory sub-pages, creates docs on demand, and undo
   await expect.element(page.getByText("指标口径定义.md")).toBeVisible();
   await expect.element(page.getByPlaceholder("文件名（如 口径定义.md）")).not.toBeInTheDocument();
 
+  await page.getByRole("button", { name: /Delete 指标口径定义/ }).click();
+  await page.getByRole("button", { name: "取消" }).click();
+  expect(onDeleteKnowledge).not.toHaveBeenCalled();
+  await page.getByRole("button", { name: /Delete 指标口径定义/ }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect.element(page.getByText("Failed to delete file.")).toBeVisible();
+  expect(onDeleteKnowledge).toHaveBeenCalledWith("指标口径定义.md");
   await page.getByRole("button", { name: "新建" }).click();
   const nameInput = page.getByPlaceholder("文件名（如 口径定义.md）");
   const contentInput = page.getByPlaceholder("粘贴文本内容...");

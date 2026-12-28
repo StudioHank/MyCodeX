@@ -2449,6 +2449,7 @@ export const layerWsRpc = (
         [WS_METHODS.botsDeleteSession]: (input) => botService.deleteSession(input),
         [WS_METHODS.botsDispatchAction]: (input) => botService.dispatchAction(input),
         [WS_METHODS.botsAddKnowledge]: (input) => botService.addKnowledge(input),
+        [WS_METHODS.botsDeleteKnowledge]: (input) => botService.deleteKnowledge(input),
         [WS_METHODS.serverProbe]: (_input) =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),
         [WS_METHODS.serverGetConfig]: (_input) =>

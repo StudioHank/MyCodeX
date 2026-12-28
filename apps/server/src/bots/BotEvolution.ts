@@ -339,15 +339,10 @@ export function applyEvolutionChanges(
       memories.delete(entry.id);
     }
   }
-  const activeManagedFiles = Object.keys(knowledge).filter((id) => knowledge[id] !== null);
   return {
     ...bot,
     evolvedSoul,
     memories: [...memories.values()],
-    knowledgeFiles: [
-      ...bot.knowledgeFiles.filter((file) => !Object.hasOwn(knowledge, file)),
-      ...activeManagedFiles,
-    ],
     managedKnowledge: knowledge,
   };
 }
