@@ -159,6 +159,8 @@ import {
   BotError,
   BotInterruptSessionInput,
   BotInterruptSessionResult,
+  BotRespondToUserInputInput,
+  BotRespondToUserInputResult,
   BotListInput,
   BotListResult,
   BotMutationResult,
@@ -714,6 +716,7 @@ export const WS_METHODS = {
   botsClearEvolvedSoul: "bots.clearEvolvedSoul",
   botsSendMessage: "bots.sendMessage",
   botsInterruptSession: "bots.interruptSession",
+  botsRespondToUserInput: "bots.respondToUserInput",
   botsPromoteQueuedMessage: "bots.promoteQueuedMessage",
   botsUpdateQueuedMessage: "bots.updateQueuedMessage",
   botsCancelQueuedMessage: "bots.cancelQueuedMessage",
@@ -2615,6 +2618,12 @@ const WsBotsInterruptSessionRpc = Rpc.make(WS_METHODS.botsInterruptSession, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsBotsRespondToUserInputRpc = Rpc.make(WS_METHODS.botsRespondToUserInput, {
+  payload: BotRespondToUserInputInput,
+  success: BotRespondToUserInputResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsBotsPromoteQueuedMessageRpc = Rpc.make(WS_METHODS.botsPromoteQueuedMessage, {
   payload: BotPromoteQueuedMessageInput,
   success: BotMutationResult,
@@ -2995,6 +3004,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsClearEvolvedSoulRpc,
   WsBotsSendMessageRpc,
   WsBotsInterruptSessionRpc,
+  WsBotsRespondToUserInputRpc,
   WsBotsPromoteQueuedMessageRpc,
   WsBotsUpdateQueuedMessageRpc,
   WsBotsCancelQueuedMessageRpc,

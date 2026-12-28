@@ -9,14 +9,19 @@ import {
   MessageId,
   NonNegativeInt,
   ProviderThreadId,
+  RuntimeRequestId,
   ThreadId,
   ProjectId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ChatAttachment, PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "./chatAttachment.ts";
 import { ProviderOptionSelection } from "./model.ts";
-import { OrchestrationV2TurnItemJson } from "./orchestrationV2.ts";
+import {
+  OrchestrationV2TurnItemJson,
+  OrchestrationV2UserInputQuestion,
+} from "./orchestrationV2.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import { ProviderUserInputAnswers } from "./providerPolicy.ts";
 
 export const BotTriggerKind = Schema.Literals(["manual", "cron", "im_mention", "webhook"]);
 export type BotTriggerKind = typeof BotTriggerKind.Type;
@@ -141,6 +146,15 @@ export const BotDispatchAttemptRecord = Schema.Struct({
 });
 export type BotDispatchAttemptRecord = typeof BotDispatchAttemptRecord.Type;
 
+export const BotPendingUserInput = Schema.Struct({
+  requestId: RuntimeRequestId,
+  createdAt: IsoDateTime,
+  questions: Schema.Array(OrchestrationV2UserInputQuestion),
+  responseCapability: Schema.Literals(["live", "message", "not_resumable"]),
+  dismissible: Schema.Boolean,
+});
+export type BotPendingUserInput = typeof BotPendingUserInput.Type;
+
 export const BotDispatchRequest = Schema.Struct({
   id: TrimmedNonEmptyString,
   source: BotDispatchSource,
@@ -173,6 +187,7 @@ export const BotDispatchRequest = Schema.Struct({
   startupPhase: Schema.optional(Schema.String),
   startedAt: Schema.optional(IsoDateTime),
   turnItems: Schema.optional(Schema.Array(OrchestrationV2TurnItemJson)),
+  pendingUserInputs: Schema.optional(Schema.Array(BotPendingUserInput)),
   streamingText: Schema.optional(Schema.String),
   result: Schema.optional(Schema.String),
   failureReason: Schema.optional(BotExecutionFailureReason),
@@ -243,6 +258,7 @@ export const BotChatMessage = Schema.Struct({
   startedAt: Schema.optional(IsoDateTime),
   completedAt: Schema.optional(IsoDateTime),
   turnItems: Schema.optional(Schema.Array(OrchestrationV2TurnItemJson)),
+  pendingUserInputs: Schema.optional(Schema.Array(BotPendingUserInput)),
 });
 export type BotChatMessage = typeof BotChatMessage.Type;
 
@@ -455,6 +471,28 @@ export const BotInterruptSessionResult = Schema.Struct({
   interrupted: Schema.Boolean,
 });
 export type BotInterruptSessionResult = typeof BotInterruptSessionResult.Type;
+
+export const BotRespondToUserInputInput = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("session"),
+    botId: BotId,
+    sessionId: BotSessionId,
+    requestId: RuntimeRequestId,
+    answers: Schema.optional(ProviderUserInputAnswers),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("dispatch"),
+    dispatchId: TrimmedNonEmptyString,
+    requestId: RuntimeRequestId,
+    answers: Schema.optional(ProviderUserInputAnswers),
+  }),
+]);
+export type BotRespondToUserInputInput = typeof BotRespondToUserInputInput.Type;
+
+export const BotRespondToUserInputResult = Schema.Struct({
+  accepted: Schema.Boolean,
+});
+export type BotRespondToUserInputResult = typeof BotRespondToUserInputResult.Type;
 
 export const BotPromoteQueuedMessageInput = Schema.Struct({
   botId: BotId,

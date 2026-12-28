@@ -8,6 +8,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   TurnItemId,
   type BotChatMessage,
@@ -49,6 +50,10 @@ vi.mock("../../lib/attachmentUploadQueue", async (importOriginal) => ({
 const mockInterruptSession = vi.fn(async () => ({
   _tag: "Success" as const,
   value: { interrupted: true },
+}));
+const mockRespondToUserInput = vi.fn(async () => ({
+  _tag: "Success" as const,
+  value: { accepted: true },
 }));
 const mockPromoteQueued = vi.fn(async () => ({ _tag: "Success" as const, value: {} }));
 const mockUpdateQueued = vi.fn(async () => ({ _tag: "Success" as const, value: {} }));
@@ -105,6 +110,10 @@ vi.mock("../../state/server", async (importOriginal) => {
         ...actual.serverEnvironment.interruptBotSession,
         permissionAtom: () => allow,
       },
+      respondToBotUserInput: {
+        ...actual.serverEnvironment.respondToBotUserInput,
+        permissionAtom: () => allow,
+      },
       promoteBotQueuedMessage: {
         ...actual.serverEnvironment.promoteBotQueuedMessage,
         permissionAtom: () => allow,
@@ -132,6 +141,9 @@ vi.mock("../../state/use-atom-command", () => ({
     }
     if (cmd?.label === "environment-data:server:bot:interrupt-session") {
       return mockInterruptSession;
+    }
+    if (cmd?.label === "environment-data:server:bot:respond-to-user-input") {
+      return mockRespondToUserInput;
     }
     if (cmd?.label === "environment-data:server:bot:promote-queued-message") {
       return mockPromoteQueued;
@@ -2235,4 +2247,98 @@ it("displays task summary instead of 1+1 in collaboration tab and detail view wh
   // Detail banner shows source Bot name.
   expect(screen.container.textContent).toContain("Alam");
   expect(screen.container.querySelector('button[aria-label="全部对话、协作与归档"]')).toBeNull();
+});
+
+it("renders interactive question card above composer for running bot replies and submits or dismisses answers", async () => {
+  mockRespondToUserInput.mockClear();
+  const ts = IsoDateTime.make("2026-12-28T07:00:00.000Z");
+  const requestId = RuntimeRequestId.make("req_bot_ask_ui");
+  const runningMessage: BotChatMessage = {
+    id: "msg_running_ask",
+    role: "bot",
+    sender: "Alam",
+    text: "",
+    status: "running",
+    providerDriver: ProviderDriverKind.make("antigravity"),
+    startedAt: ts,
+    createdAt: ts,
+    pendingUserInputs: [
+      {
+        requestId,
+        createdAt: ts,
+        responseCapability: "live",
+        dismissible: true,
+        questions: [
+          {
+            id: "q1",
+            header: "Question 1",
+            question: "下一步先做什么？",
+            options: [
+              { label: "方案 A", description: "先修交互式提问卡片", value: "a" },
+              { label: "方案 B", description: "先补测试", value: "b" },
+              { label: "方案 C", description: "先发版", value: "c" },
+            ],
+            multiSelect: false,
+            allowCustomAnswer: true,
+          },
+        ],
+      },
+    ],
+  };
+  const session = makeTestSession("sess_ask_ui", "主对话", 0, [
+    {
+      id: "msg_user_ask",
+      role: "user",
+      sender: "我 (主人)",
+      text: "来模拟一个交互式提问卡片",
+      createdAt: ts,
+    },
+    runningMessage,
+  ]);
+  mockDirectory.mockReturnValue({
+    bots: [{ ...makeBot(session.messages), name: "Alam", sessions: [session] }],
+    dispatches: [],
+  });
+
+  using _scope = createProfileScope({ canArchive: true });
+  await page.viewport(1280, 720);
+
+  await using screen = await render(
+    <SidebarProvider>
+      <BotWorkspacePanel botId={BOT_ID} environmentId={ENV_ID} sessionId={session.id} />
+    </SidebarProvider>,
+  );
+
+  await expect.element(screen.getByText("下一步先做什么？")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /方案 A/ })).toBeVisible();
+  await screen.getByRole("button", { name: /方案 A/ }).click();
+
+  await expect
+    .poll(() => mockRespondToUserInput)
+    .toHaveBeenCalledWith({
+      environmentId: ENV_ID,
+      input: {
+        kind: "session",
+        botId: BOT_ID,
+        sessionId: session.id,
+        requestId,
+        answers: { q1: "a" },
+      },
+    });
+
+  mockRespondToUserInput.mockClear();
+  const dismissButton = screen.container.querySelector("[data-pending-user-input-dismiss]");
+  expect(dismissButton).not.toBeNull();
+  (dismissButton as HTMLElement).click();
+  await expect
+    .poll(() => mockRespondToUserInput)
+    .toHaveBeenCalledWith({
+      environmentId: ENV_ID,
+      input: {
+        kind: "session",
+        botId: BOT_ID,
+        sessionId: session.id,
+        requestId,
+      },
+    });
 });

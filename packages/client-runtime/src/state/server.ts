@@ -2144,6 +2144,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:bot:interrupt-session",
       tag: WS_METHODS.botsInterruptSession,
     }),
+    respondToBotUserInput: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bot:respond-to-user-input",
+      tag: WS_METHODS.botsRespondToUserInput,
+    }),
     promoteBotQueuedMessage: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:bot:promote-queued-message",
       tag: WS_METHODS.botsPromoteQueuedMessage,

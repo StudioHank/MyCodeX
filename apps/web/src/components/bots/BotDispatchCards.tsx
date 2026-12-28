@@ -28,6 +28,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useBotDirectory } from "./botMentions";
 import { BotAvatar } from "./BotAvatar";
 import { BotDispatchWorkLog } from "./BotDispatchWorkLog";
+import { BotPendingUserInputPanel } from "./BotPendingUserInputPanel";
 import { resolveBotAccentColor } from "./botTheme";
 
 export function BotDispatchCards(props: {
@@ -200,6 +201,7 @@ export function BotDispatchCard({
     failed: formatDispatchFailureLabel(gt, card.failureReason),
     cancelled: gt("已取消"),
   }[card.status];
+  const pendingUserInputs = card.status === "running" ? (card.pendingUserInputs ?? []) : [];
   const awaitingAction = card.status === "paused" || card.status === "needs_confirmation";
   const isClosedCompact =
     !isDirectMention &&
@@ -517,6 +519,17 @@ export function BotDispatchCard({
               cwd={target?.workspaceDir}
             />
           </div>
+
+          {pendingUserInputs.length > 0 ? (
+            <BotPendingUserInputPanel
+              environmentId={environmentId}
+              target={{ kind: "dispatch", dispatchId: card.id }}
+              pendingUserInputs={pendingUserInputs}
+              cwd={target?.workspaceDir}
+              disabled={Boolean(target?.paused)}
+              variant="inline"
+            />
+          ) : null}
 
           {displayResult && (
             <details

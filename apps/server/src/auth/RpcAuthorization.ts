@@ -153,6 +153,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.botsClearEvolvedSoul]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsSendMessage]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsInterruptSession]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsRespondToUserInput]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsPromoteQueuedMessage]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsUpdateQueuedMessage]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsCancelQueuedMessage]: AuthOrchestrationOperateScope,

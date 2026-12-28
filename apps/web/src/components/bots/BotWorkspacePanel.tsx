@@ -156,6 +156,7 @@ import { BotDetailsDrawer } from "./BotDetailsDrawer";
 import { BotDispatchCard, BotDispatchCards } from "./BotDispatchCards";
 import { BotMessageWorkLog, BotWorkLog } from "./BotDispatchWorkLog";
 import { BotGrowthNotice } from "./BotGrowthPanel";
+import { BotPendingUserInputPanel } from "./BotPendingUserInputPanel";
 import { BotPromptEditor } from "./BotPromptEditor";
 import { BotQueuedRunsControl, type BotQueuedRunsControlHandle } from "./BotQueuedRunsControl";
 import {
@@ -921,6 +922,7 @@ export function BotWorkspacePanel({
     activeSession?.messages.filter((msg) => msg.dispatchId === undefined) ?? [];
   const runningReplyMessage = visibleMessages.find((msg) => msg.status === "running");
   const hasRunningReply = runningReplyMessage !== undefined;
+  const activePendingUserInputs = runningReplyMessage?.pendingUserInputs ?? [];
   const isSubmittingCurrentSession =
     currentSessionKey !== null && submittingSessionKey === currentSessionKey;
   const isDispatchingCurrentSession =
@@ -3046,6 +3048,16 @@ export function BotWorkspacePanel({
                     void handleAddFiles(files);
                   }}
                 />
+                {activeSession && activePendingUserInputs.length > 0 ? (
+                  <BotPendingUserInputPanel
+                    environmentId={primaryEnvironmentId}
+                    target={{ kind: "session", botId: bot.id, sessionId: activeSession.id }}
+                    pendingUserInputs={activePendingUserInputs}
+                    cwd={bot.workspaceDir}
+                    disabled={bot.paused}
+                    variant="dock"
+                  />
+                ) : null}
                 <ComposerSurface.Shell>
                   <ComposerSurface.Host>
                     <ComposerSurface.Main>

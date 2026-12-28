@@ -6,6 +6,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   TurnItemId,
   botCollaborationKey,
@@ -28,6 +29,10 @@ const mockActOnBotDispatch = vi.fn(async () => ({
   _tag: "Success" as const,
   value: { accepted: true },
 }));
+const mockRespondToUserInput = vi.fn(async () => ({
+  _tag: "Success" as const,
+  value: { accepted: true },
+}));
 
 vi.mock("./botMentions", () => ({
   useBotDirectory: () => mockDirectory(),
@@ -45,12 +50,19 @@ vi.mock("../../state/server", async (importOriginal) => {
         ...actual.serverEnvironment.actOnBotDispatch,
         permissionAtom: () => allow,
       },
+      respondToBotUserInput: {
+        ...actual.serverEnvironment.respondToBotUserInput,
+        permissionAtom: () => allow,
+      },
     },
   };
 });
 
 vi.mock("../../state/use-atom-command", () => ({
-  useAtomCommand: () => mockActOnBotDispatch,
+  useAtomCommand: (cmd: { label?: string }) =>
+    cmd?.label === "environment-data:server:bot:respond-to-user-input"
+      ? mockRespondToUserInput
+      : mockActOnBotDispatch,
 }));
 
 import { BotDispatchCards } from "./BotDispatchCards";
@@ -721,4 +733,79 @@ it("shows fork button only on completed direct @Bot project cards when permitted
     />,
   );
   expect(screen.container.querySelectorAll('button[aria-label="从这条回复分支"]')).toHaveLength(0);
+});
+
+it("renders interactive question card inside running dispatch card and submits answer", async () => {
+  mockRespondToUserInput.mockClear();
+  const envId = EnvironmentId.make("env-dispatch-ask");
+  const projectId = ProjectId.make("proj-dispatch-ask");
+  const threadId = ThreadId.make("thread-dispatch-ask");
+  const messageId = MessageId.make("msg-dispatch-ask");
+  const botId = BotId.make("bot-alam-ask");
+  const requestId = RuntimeRequestId.make("req-dispatch-ask");
+  const now = IsoDateTime.make("2026-12-28T07:00:00.000Z");
+
+  mockDirectory.mockReturnValue({
+    bots: [makeBot(botId, "Alam")],
+    dispatches: [
+      {
+        id: "disp_running_ask",
+        source: { kind: "project", projectId, threadId, messageId },
+        botId,
+        botName: "Alam",
+        mode: "ask",
+        origin: "mention",
+        summary: "请确认方案",
+        status: "running",
+        depth: 0,
+        callChain: [botId],
+        createdAt: now,
+        pendingUserInputs: [
+          {
+            requestId,
+            createdAt: now,
+            responseCapability: "live",
+            dismissible: true,
+            questions: [
+              {
+                id: "q1",
+                header: "Question 1",
+                question: "请选择方案",
+                options: [
+                  { label: "方案 1", description: "直接修复", value: "opt1" },
+                  { label: "方案 2", description: "暂缓", value: "opt2" },
+                ],
+                multiSelect: false,
+                allowCustomAnswer: false,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+  await using screen = await render(
+    <BotDispatchCards
+      environmentId={envId}
+      sourceKind="project"
+      messageId={messageId}
+      sourceId={threadId}
+    />,
+  );
+
+  await expect.element(screen.getByText("请选择方案")).toBeVisible();
+  await screen.getByRole("button", { name: /方案 1/ }).click();
+
+  await expect
+    .poll(() => mockRespondToUserInput)
+    .toHaveBeenCalledWith({
+      environmentId: envId,
+      input: {
+        kind: "dispatch",
+        dispatchId: "disp_running_ask",
+        requestId,
+        answers: { q1: "opt1" },
+      },
+    });
 });

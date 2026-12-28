@@ -40,6 +40,8 @@ import {
   BotId,
   type BotInterruptSessionInput,
   type BotInterruptSessionResult,
+  type BotRespondToUserInputInput,
+  type BotRespondToUserInputResult,
   type BotListResult,
   type BotMentionReference,
   type BotMemoryEntry,
@@ -73,6 +75,8 @@ import {
   type IsoDateTime,
   type OrchestrationV2TurnItem,
   type ProviderDriverKind,
+  type ProviderUserInputAnswers,
+  type RuntimeRequestId,
 } from "@t3tools/contracts";
 
 import {
@@ -92,8 +96,10 @@ import {
   compactDispatchTurnItem,
   makeBotContextPack,
   makeBotDispatch,
+  removePendingUserInput,
   settleDispatchTurnItems,
   upsertDispatchTurnItem,
+  upsertPendingUserInput,
   type BotDispatchActivityUpdate,
   type BotDispatchExecution,
   type DispatchBotsInput,
@@ -132,6 +138,10 @@ export interface BotTurnSteerInput {
 export interface BotTurnRuntimeController {
   readonly trySteer: (input: BotTurnSteerInput) => Effect.Effect<boolean>;
   readonly interrupt: () => Effect.Effect<void>;
+  readonly respondToUserInput?: (input: {
+    readonly requestId: RuntimeRequestId;
+    readonly answers?: ProviderUserInputAnswers | undefined;
+  }) => Effect.Effect<boolean, BotError>;
 }
 
 export interface BotTurnExecutionOutcome {
@@ -349,6 +359,9 @@ export interface BotServiceShape {
   readonly interruptSession: (
     input: BotInterruptSessionInput,
   ) => Effect.Effect<BotInterruptSessionResult, BotError>;
+  readonly respondToUserInput: (
+    input: BotRespondToUserInputInput,
+  ) => Effect.Effect<BotRespondToUserInputResult, BotError>;
   readonly promoteQueuedMessage: (
     input: BotPromoteQueuedMessageInput,
   ) => Effect.Effect<BotMutationResult, BotError>;
@@ -2536,6 +2549,25 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
               ...withoutPhase,
               turnItems: upsertDispatchTurnItem(existingMsg.turnItems, activity.turnItem),
             };
+          } else if (activity.kind === "pending_user_input") {
+            const { startupPhase: _prevPhase, ...withoutPhase } = existingMsg;
+            nextMsg = {
+              ...withoutPhase,
+              pendingUserInputs: upsertPendingUserInput(
+                existingMsg.pendingUserInputs,
+                activity.request,
+              ),
+            };
+          } else if (activity.kind === "pending_user_input_cleared") {
+            const nextPending = removePendingUserInput(
+              existingMsg.pendingUserInputs,
+              activity.requestId,
+            );
+            if (nextPending === existingMsg.pendingUserInputs) return;
+            const { pendingUserInputs: _prevPending, ...withoutPending } = existingMsg;
+            nextMsg = nextPending
+              ? { ...withoutPending, pendingUserInputs: nextPending }
+              : withoutPending;
           } else {
             const nextItems = appendCommandOutputDelta(
               existingMsg.turnItems,
@@ -4125,6 +4157,28 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         return { interrupted: true };
       });
 
+      const respondToUserInput: BotServiceShape["respondToUserInput"] = Effect.fn(
+        "BotService.respondToUserInput",
+      )(function* (input) {
+        if (input.kind === "dispatch") {
+          return yield* collaboration.respondToUserInput({
+            dispatchId: input.dispatchId,
+            requestId: input.requestId,
+            ...(input.answers !== undefined ? { answers: input.answers } : {}),
+          });
+        }
+        const key = `${input.botId}:${input.sessionId}`;
+        const active = activeSessionRuns.get(key);
+        if (!active?.controller?.respondToUserInput) {
+          return { accepted: false };
+        }
+        const accepted = yield* active.controller.respondToUserInput({
+          requestId: input.requestId,
+          ...(input.answers !== undefined ? { answers: input.answers } : {}),
+        });
+        return { accepted };
+      });
+
       const promoteQueuedMessage: BotServiceShape["promoteQueuedMessage"] = Effect.fn(
         "BotService.promoteQueuedMessage",
       )(function* (input) {
@@ -4709,6 +4763,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         commitReflection,
         sendMessage,
         interruptSession,
+        respondToUserInput,
         promoteQueuedMessage,
         updateQueuedMessage,
         cancelQueuedMessage,

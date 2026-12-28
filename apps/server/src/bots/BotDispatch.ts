@@ -9,11 +9,14 @@ import {
   type BotDispatchMode,
   type BotDispatchOrigin,
   type BotId,
+  type BotPendingUserInput,
   type BotRecord,
   type ChatAttachment,
   type IsoDateTime,
   type OrchestrationV2TurnItem,
   type ProviderDriverKind,
+  type ProviderUserInputAnswers,
+  type RuntimeRequestId,
   type TurnItemId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -42,7 +45,34 @@ export type BotDispatchActivityUpdate =
       readonly kind: "command_output_delta";
       readonly itemId: TurnItemId;
       readonly chunk: string;
+    }
+  | {
+      readonly kind: "pending_user_input";
+      readonly request: BotPendingUserInput;
+    }
+  | {
+      readonly kind: "pending_user_input_cleared";
+      readonly requestId: RuntimeRequestId;
     };
+
+export function upsertPendingUserInput(
+  items: ReadonlyArray<BotPendingUserInput> | undefined,
+  request: BotPendingUserInput,
+): ReadonlyArray<BotPendingUserInput> {
+  const list = items ?? [];
+  const idx = list.findIndex((item) => item.requestId === request.requestId);
+  if (idx === -1) return [...list, request];
+  return list.map((item, index) => (index === idx ? request : item));
+}
+
+export function removePendingUserInput(
+  items: ReadonlyArray<BotPendingUserInput> | undefined,
+  requestId: RuntimeRequestId,
+): ReadonlyArray<BotPendingUserInput> | undefined {
+  if (!items?.length) return undefined;
+  const next = items.filter((item) => item.requestId !== requestId);
+  return next.length > 0 ? next : undefined;
+}
 
 export const MAX_BOT_MENTIONS = 8;
 const MAX_DEPTH_WITHOUT_CONFIRMATION = 3;
@@ -145,6 +175,7 @@ function stripTransientDispatchFields(card: BotDispatchRequest): BotDispatchRequ
   const {
     streamingText: _streamingText,
     startupPhase: _startupPhase,
+    pendingUserInputs: _pendingUserInputs,
     queueAheadCount: _queueAheadCount,
     ...persisted
   } = card;
@@ -326,6 +357,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
         const {
           streamingText: _streamingText,
           startupPhase: _startupPhase,
+          pendingUserInputs: _pendingUserInputs,
           held: _held,
           heldReason: _heldReason,
           queueAheadCount: _queueAheadCount,
@@ -348,7 +380,12 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
         return [card.id, recoveredCard] as const;
       }
       if (card.status === "queued") {
-        const { streamingText: _streamingText, startupPhase: _startupPhase, ...rest } = card;
+        const {
+          streamingText: _streamingText,
+          startupPhase: _startupPhase,
+          pendingUserInputs: _pendingUserInputs,
+          ...rest
+        } = card;
         const heldCard: BotDispatchRequest =
           card.held === true
             ? rest
@@ -468,6 +505,17 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
         ...withoutPhase,
         turnItems: upsertDispatchTurnItem(existing.turnItems, activity.turnItem),
       };
+    } else if (activity.kind === "pending_user_input") {
+      const { startupPhase: _prevPhase, ...withoutPhase } = existing;
+      next = {
+        ...withoutPhase,
+        pendingUserInputs: upsertPendingUserInput(existing.pendingUserInputs, activity.request),
+      };
+    } else if (activity.kind === "pending_user_input_cleared") {
+      const nextPending = removePendingUserInput(existing.pendingUserInputs, activity.requestId);
+      if (nextPending === existing.pendingUserInputs) return;
+      const { pendingUserInputs: _prevPending, ...withoutPending } = existing;
+      next = nextPending ? { ...withoutPending, pendingUserInputs: nextPending } : withoutPending;
     } else {
       const nextItems = appendCommandOutputDelta(
         existing.turnItems,
@@ -616,6 +664,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
         const {
           streamingText: _streamingText,
           startupPhase: _startupPhase,
+          pendingUserInputs: _pendingUserInputs,
           held: _h,
           heldReason: _hr,
           queueAheadCount: _qa,
@@ -633,6 +682,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
       const {
         streamingText: _streamingText,
         startupPhase: _startupPhase,
+        pendingUserInputs: _pendingUserInputs,
         held: _h,
         heldReason: _hr,
         queueAheadCount: _qa,
@@ -660,6 +710,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
           const {
             streamingText: _streamingText,
             startupPhase: _startupPhase,
+            pendingUserInputs: _pendingUserInputs,
             held: _h,
             heldReason: _hr,
             queueAheadCount: _qa,
@@ -790,6 +841,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
         result: _result,
         failureReason: _failureReason,
         turnItems: _turnItems,
+        pendingUserInputs: _pendingUserInputs,
         streamingText: _streamingText,
         startupPhase: _startupPhase,
         startedAt: _startedAt,
@@ -1166,9 +1218,27 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
     );
   });
 
+  const respondToUserInput = Effect.fn("BotService.dispatchRespondToUserInput")(function* (input: {
+    readonly dispatchId: string;
+    readonly requestId: RuntimeRequestId;
+    readonly answers?: ProviderUserInputAnswers | undefined;
+  }) {
+    const pending = live.get(input.dispatchId);
+    const card = cards.get(input.dispatchId);
+    if (!pending || !card || card.status !== "running" || !pending.controller?.respondToUserInput) {
+      return { accepted: false };
+    }
+    const accepted = yield* pending.controller.respondToUserInput({
+      requestId: input.requestId,
+      ...(input.answers !== undefined ? { answers: input.answers } : {}),
+    });
+    return { accepted };
+  });
+
   return {
     dispatch,
     action,
+    respondToUserInput,
     setArchived,
     list: () => [...cards.values()],
     recoveredRestartCards,

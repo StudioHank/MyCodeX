@@ -146,6 +146,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.botsClearEvolvedSoul]: "bots",
   [WS_METHODS.botsSendMessage]: "bots",
   [WS_METHODS.botsInterruptSession]: "bots",
+  [WS_METHODS.botsRespondToUserInput]: "bots",
   [WS_METHODS.botsPromoteQueuedMessage]: "bots",
   [WS_METHODS.botsUpdateQueuedMessage]: "bots",
   [WS_METHODS.botsCancelQueuedMessage]: "bots",

@@ -47,7 +47,7 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGenerators from "../textGeneration/TextGenerators.ts";
 import { BotRunner } from "./BotRunner.ts";
-import { BOT_OWNER_SENDER, BotService } from "./BotService.ts";
+import { BOT_OWNER_SENDER, BotService, type BotTurnRuntimeController } from "./BotService.ts";
 import { makeBotContextPack } from "./BotDispatch.ts";
 import { BotToolRelay } from "./BotToolRelay.ts";
 
@@ -3188,6 +3188,668 @@ it.effect(
 
         yield* bots.remove({ id: noFallbackBot.id });
         yield* bots.remove({ id: withFallbackBot.id });
+      }).pipe(Effect.provide(appLayer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "pauses idle and max-duration timeouts while waiting for user_input and forwards the question card",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-bot-runner-ask-" });
+      const instanceId = ProviderInstanceId.make("antigravity-ask");
+      const driver = ProviderDriverKind.make("antigravity");
+      const requestId = RuntimeRequestId.make("req-ask-1");
+      const questionEmitted = yield* Deferred.make<void>();
+      const questionReleased = yield* Deferred.make<void>();
+      const capturedActivities: Array<{ readonly kind: string; readonly [key: string]: unknown }> =
+        [];
+
+      const serverConfigLayer = ServerConfig.layerTest(baseDir, baseDir).pipe(
+        Layer.provide(NodeServices.layer),
+      );
+      const botServiceLayer = BotService.layer.pipe(
+        Layer.provideMerge(serverConfigLayer),
+        Layer.provideMerge(NodeCrypto.layer),
+        Layer.provideMerge(NodeServices.layer),
+      );
+      const settingsLayer = ServerSettings.ServerSettingsService.layerTest();
+      const projectionLayer = Layer.succeed(ProjectionStoreV2, {
+        getThreadProjection: () => Effect.die("unused"),
+      } as unknown as ProjectionStoreV2["Service"]);
+
+      const mockAdapter = {
+        openSession: () =>
+          Effect.gen(function* () {
+            const pubsub = yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+            let savedThreadId = ThreadId.make("bot-ask-thread");
+            const savedProviderThreadId = ProviderThreadId.make("pt-ask-1");
+            const savedProviderTurnId = ProviderTurnId.make("turn-ask-1");
+            return {
+              providerSession: {
+                id: ProviderSessionId.make("ps-ask-1"),
+                driver,
+                capabilities: { turns: { supportsActiveSteering: false } },
+              },
+              events: Stream.fromPubSub(pubsub),
+              subscribeEvents: Effect.gen(function* () {
+                const sub = yield* PubSub.subscribe(pubsub);
+                return { events: Stream.fromSubscription(sub), close: Effect.void };
+              }),
+              ensureThread: (threadInput: { readonly threadId: ThreadId }) =>
+                Effect.map(DateTime.now, (now) => {
+                  savedThreadId = threadInput.threadId;
+                  return {
+                    id: savedProviderThreadId,
+                    driver,
+                    providerInstanceId: instanceId,
+                    providerSessionId: ProviderSessionId.make("ps-ask-1"),
+                    appThreadId: savedThreadId,
+                    ownerNodeId: null,
+                    nativeThreadRef: null,
+                    nativeConversationHeadRef: null,
+                    status: "active" as const,
+                    firstRunOrdinal: 1,
+                    lastRunOrdinal: 0,
+                    handoffIds: [],
+                    forkedFrom: null,
+                    createdAt: now,
+                    updatedAt: now,
+                  };
+                }),
+              resumeThread: () => Effect.die("unused"),
+              startTurn: (turnInput: {
+                readonly threadId: ThreadId;
+                readonly runId: RunId;
+                readonly rootNodeId: NodeId;
+                readonly message: { readonly messageId: MessageId };
+              }) =>
+                Effect.gen(function* () {
+                  const now = yield* DateTime.now;
+                  yield* PubSub.publish(pubsub, {
+                    type: "provider_turn.updated",
+                    driver,
+                    providerTurn: {
+                      id: savedProviderTurnId,
+                      providerThreadId: savedProviderThreadId,
+                      runAttemptId: turnInput.runId as never,
+                      status: "running",
+                      nativeTurnRef: null,
+                      createdAt: now,
+                      updatedAt: now,
+                    } as never,
+                  });
+                  yield* PubSub.publish(pubsub, {
+                    type: "turn_item.updated",
+                    driver,
+                    turnItem: {
+                      id: TurnItemId.make("item-ask-1"),
+                      threadId: turnInput.threadId,
+                      runId: turnInput.runId,
+                      nodeId: turnInput.rootNodeId,
+                      providerThreadId: savedProviderThreadId,
+                      providerTurnId: savedProviderTurnId,
+                      nativeItemRef: null,
+                      parentItemId: null,
+                      ordinal: 1,
+                      status: "waiting",
+                      title: null,
+                      startedAt: now,
+                      completedAt: null,
+                      updatedAt: now,
+                      type: "user_input_request",
+                      requestId,
+                      questions: [
+                        {
+                          id: "q1",
+                          header: "Question 1",
+                          question: "选一个方案",
+                          options: [
+                            { label: "方案 A", description: "快速上线", value: "a" },
+                            { label: "方案 B", description: "稳妥重构", value: "b" },
+                            { label: "方案 C", description: "先调研", value: "c" },
+                          ],
+                          multiSelect: false,
+                          allowCustomAnswer: true,
+                        },
+                      ],
+                    },
+                  });
+                  yield* PubSub.publish(pubsub, {
+                    type: "runtime_request.updated",
+                    driver,
+                    threadId: turnInput.threadId,
+                    runtimeRequest: {
+                      id: requestId,
+                      nodeId: turnInput.rootNodeId,
+                      providerTurnId: savedProviderTurnId,
+                      nativeRequestRef: null,
+                      kind: "user_input",
+                      status: "pending",
+                      responseCapability: {
+                        type: "live",
+                        providerSessionId: ProviderSessionId.make("ps-ask-1"),
+                      },
+                      createdAt: now,
+                      resolvedAt: null,
+                    },
+                  });
+                  yield* Deferred.succeed(questionEmitted, undefined);
+                  yield* Effect.forkIn(
+                    Deferred.await(questionReleased).pipe(
+                      Effect.andThen(
+                        PubSub.publish(pubsub, {
+                          type: "runtime_request.updated",
+                          driver,
+                          threadId: turnInput.threadId,
+                          runtimeRequest: {
+                            id: requestId,
+                            nodeId: turnInput.rootNodeId,
+                            providerTurnId: savedProviderTurnId,
+                            nativeRequestRef: null,
+                            kind: "user_input",
+                            status: "resolved",
+                            responseCapability: {
+                              type: "live",
+                              providerSessionId: ProviderSessionId.make("ps-ask-1"),
+                            },
+                            createdAt: now,
+                            resolvedAt: now,
+                          },
+                        }),
+                      ),
+                      Effect.andThen(
+                        PubSub.publish(pubsub, {
+                          type: "message.updated",
+                          driver,
+                          message: {
+                            id: MessageId.make(`assistant:${turnInput.message.messageId}`),
+                            threadId: turnInput.threadId,
+                            runId: turnInput.runId,
+                            nodeId: turnInput.rootNodeId,
+                            role: "assistant",
+                            createdBy: "agent",
+                            creationSource: "provider",
+                            text: "收到你的选择了。",
+                            attachments: [],
+                            streaming: false,
+                            createdAt: now,
+                            updatedAt: now,
+                          },
+                        }),
+                      ),
+                      Effect.andThen(
+                        PubSub.publish(pubsub, {
+                          type: "turn.terminal",
+                          driver,
+                          providerThreadId: savedProviderThreadId,
+                          providerTurnId: savedProviderTurnId,
+                          runOrdinal: 1 as never,
+                          status: "completed",
+                          failure: null,
+                          threadDisposition: "reusable",
+                        }),
+                      ),
+                    ),
+                    yield* Scope.Scope,
+                  );
+                }),
+              interruptTurn: () => Effect.void,
+              respondToRuntimeRequest: () =>
+                Deferred.succeed(questionReleased, undefined).pipe(Effect.asVoid),
+              readThreadSnapshot: () => Effect.die("unused"),
+              rollbackThread: () => Effect.die("unused"),
+              forkThread: () => Effect.die("unused"),
+            };
+          }),
+      } as unknown as ProviderAdapter.ProviderAdapterV2["Service"];
+
+      const mockInstance = {
+        instanceId,
+        driverKind: "antigravity",
+        enabled: true,
+        orchestrationAdapter: mockAdapter,
+      } as unknown as ProviderInstance;
+      const providerLayer = Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+        listInstances: Effect.succeed([mockInstance]),
+        getInstance: (id) => Effect.succeed(id === instanceId ? mockInstance : undefined),
+      });
+
+      const appLayer = BotRunner.layer.pipe(
+        Layer.provideMerge(BotToolRelay.layer.pipe(Layer.provide(botServiceLayer))),
+        Layer.provideMerge(botServiceLayer),
+        Layer.provideMerge(providerLayer),
+        Layer.provideMerge(Layer.mock(TextGenerators.TextGenerators)({})),
+        Layer.provideMerge(settingsLayer),
+        Layer.provideMerge(McpProviderSessions.layer),
+        Layer.provideMerge(projectionLayer),
+        Layer.provideMerge(NodeCrypto.layer),
+        Layer.provideMerge(NodeServices.layer),
+      );
+
+      yield* Effect.gen(function* () {
+        const runner = yield* BotRunner;
+        const bots = yield* BotService;
+        const bot = (yield* bots.upsert({
+          name: "Alam",
+          soul: "产品",
+          primaryModel: `${instanceId}::gemini`,
+        })).bot;
+        const session = bot.sessions![0]!;
+
+        const turnFiber = yield* runner
+          .executeTurn({
+            bot,
+            sessionId: session.id,
+            session,
+            userText: "来模拟一个交互式提问卡片",
+            sender: BOT_OWNER_SENDER,
+            replyMessageId: "reply-ask-1",
+            onActivity: (activity) =>
+              Effect.sync(() => {
+                capturedActivities.push(activity as unknown as { kind: string });
+              }),
+          })
+          .pipe(Effect.forkChild);
+
+        const emittedOrDone = yield* Effect.raceFirst(
+          Deferred.await(questionEmitted).pipe(Effect.as("emitted" as const)),
+          Fiber.await(turnFiber).pipe(Effect.map((exit) => ({ kind: "exited" as const, exit }))),
+        );
+        if (emittedOrDone !== "emitted") {
+          assert.fail(`turn exited before emitting user_input: ${String(emittedOrDone.exit)}`);
+        }
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust(Duration.minutes(10));
+        const prematureOutcome = turnFiber.pollUnsafe();
+        assert.strictEqual(
+          prematureOutcome,
+          undefined,
+          "turn must not time out while waiting for user_input",
+        );
+        assert.isTrue(
+          capturedActivities.some((entry) => entry.kind === "pending_user_input"),
+          "expected pending_user_input activity to be emitted",
+        );
+
+        yield* Deferred.succeed(questionReleased, undefined);
+        const result = yield* Fiber.join(turnFiber);
+        assert.strictEqual(typeof result, "object");
+        assert.strictEqual((result as { status: string }).status, "completed");
+        assert.isTrue(
+          capturedActivities.some((entry) => entry.kind === "pending_user_input_cleared"),
+          "expected pending_user_input_cleared activity to be emitted",
+        );
+        yield* bots.remove({ id: bot.id });
+      }).pipe(Effect.provide(appLayer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "resumes idle timeout after user answers, supports dismiss on ACP, rejects dismiss on Codex, and clears on interrupt",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-bot-runner-ask-edge-" });
+      const serverConfigLayer = ServerConfig.layerTest(baseDir, baseDir).pipe(
+        Layer.provide(NodeServices.layer),
+      );
+      const botServiceLayer = BotService.layer.pipe(
+        Layer.provideMerge(serverConfigLayer),
+        Layer.provideMerge(NodeCrypto.layer),
+        Layer.provideMerge(NodeServices.layer),
+      );
+      const settingsLayer = ServerSettings.ServerSettingsService.layerTest();
+      const projectionLayer = Layer.succeed(ProjectionStoreV2, {
+        getThreadProjection: () => Effect.die("unused"),
+      } as unknown as ProjectionStoreV2["Service"]);
+
+      const makeInstance = (driverName: string) => {
+        const instanceId = ProviderInstanceId.make(`${driverName}-ask-edge`);
+        const driver = ProviderDriverKind.make(driverName);
+        const responses: Array<{
+          readonly requestId: RuntimeRequestId;
+          readonly answers?: unknown;
+        }> = [];
+        let mode: "answer_then_idle" | "dismiss" | "interrupt" = "answer_then_idle";
+        let readyGate = Deferred.makeUnsafe<void>();
+
+        const adapter = {
+          openSession: () =>
+            Effect.gen(function* () {
+              const pubsub = yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+              let savedThreadId = ThreadId.make(`thread:${driverName}`);
+              const savedProviderThreadId = ProviderThreadId.make(`pt:${driverName}`);
+              const savedProviderTurnId = ProviderTurnId.make(`turn:${driverName}`);
+              return {
+                providerSession: {
+                  id: ProviderSessionId.make(`ps:${driverName}`),
+                  driver,
+                  capabilities: { turns: { supportsActiveSteering: false } },
+                },
+                events: Stream.fromPubSub(pubsub),
+                subscribeEvents: Effect.gen(function* () {
+                  const sub = yield* PubSub.subscribe(pubsub);
+                  return { events: Stream.fromSubscription(sub), close: Effect.void };
+                }),
+                ensureThread: (threadInput: { readonly threadId: ThreadId }) =>
+                  Effect.map(DateTime.now, (now) => {
+                    savedThreadId = threadInput.threadId;
+                    return {
+                      id: savedProviderThreadId,
+                      driver,
+                      providerInstanceId: instanceId,
+                      providerSessionId: ProviderSessionId.make(`ps:${driverName}`),
+                      appThreadId: savedThreadId,
+                      ownerNodeId: null,
+                      nativeThreadRef: null,
+                      nativeConversationHeadRef: null,
+                      status: "active" as const,
+                      firstRunOrdinal: 1,
+                      lastRunOrdinal: 0,
+                      handoffIds: [],
+                      forkedFrom: null,
+                      createdAt: now,
+                      updatedAt: now,
+                    };
+                  }),
+                resumeThread: () => Effect.die("unused"),
+                startTurn: (turnInput: {
+                  readonly threadId: ThreadId;
+                  readonly runId: RunId;
+                  readonly rootNodeId: NodeId;
+                }) =>
+                  Effect.gen(function* () {
+                    const now = yield* DateTime.now;
+                    const requestId = RuntimeRequestId.make(`req:${driverName}:${mode}`);
+                    yield* PubSub.publish(pubsub, {
+                      type: "provider_turn.updated",
+                      driver,
+                      providerTurn: {
+                        id: savedProviderTurnId,
+                        providerThreadId: savedProviderThreadId,
+                        runAttemptId: turnInput.runId as never,
+                        status: "running",
+                        nativeTurnRef: null,
+                        createdAt: now,
+                        updatedAt: now,
+                      } as never,
+                    });
+                    // Intentionally emit runtime_request BEFORE turn_item to verify out-of-order handling.
+                    yield* PubSub.publish(pubsub, {
+                      type: "runtime_request.updated",
+                      driver,
+                      threadId: turnInput.threadId,
+                      runtimeRequest: {
+                        id: requestId,
+                        nodeId: turnInput.rootNodeId,
+                        providerTurnId: savedProviderTurnId,
+                        nativeRequestRef: null,
+                        kind: "user_input",
+                        status: "pending",
+                        responseCapability: {
+                          type: "live",
+                          providerSessionId: ProviderSessionId.make(`ps:${driverName}`),
+                        },
+                        createdAt: now,
+                        resolvedAt: null,
+                      },
+                    });
+                    yield* PubSub.publish(pubsub, {
+                      type: "turn_item.updated",
+                      driver,
+                      turnItem: {
+                        id: TurnItemId.make(`item:${driverName}:${mode}`),
+                        threadId: turnInput.threadId,
+                        runId: turnInput.runId,
+                        nodeId: turnInput.rootNodeId,
+                        providerThreadId: savedProviderThreadId,
+                        providerTurnId: savedProviderTurnId,
+                        nativeItemRef: null,
+                        parentItemId: null,
+                        ordinal: 1,
+                        status: "waiting",
+                        title: null,
+                        startedAt: now,
+                        completedAt: null,
+                        updatedAt: now,
+                        type: "user_input_request",
+                        requestId,
+                        questions: [
+                          {
+                            id: "q1",
+                            header: "Question 1",
+                            question: "选一个",
+                            options: [
+                              { label: "A", description: "A", value: "a" },
+                              { label: "B", description: "B", value: "b" },
+                            ],
+                            multiSelect: false,
+                          },
+                        ],
+                      },
+                    });
+                    yield* Deferred.succeed(readyGate, undefined);
+                  }),
+                interruptTurn: () => Effect.void,
+                respondToRuntimeRequest: (req: {
+                  readonly requestId: RuntimeRequestId;
+                  readonly answers?: unknown;
+                }) =>
+                  Effect.sync(() => {
+                    responses.push({ requestId: req.requestId, answers: req.answers });
+                  }),
+                readThreadSnapshot: () => Effect.die("unused"),
+                rollbackThread: () => Effect.die("unused"),
+                forkThread: () => Effect.die("unused"),
+              };
+            }),
+        } as unknown as ProviderAdapter.ProviderAdapterV2["Service"];
+
+        return {
+          instance: {
+            instanceId,
+            driverKind: driverName,
+            enabled: true,
+            orchestrationAdapter: adapter,
+          } as unknown as ProviderInstance,
+          responses,
+          setMode: (next: "answer_then_idle" | "dismiss" | "interrupt") => {
+            mode = next;
+            readyGate = Deferred.makeUnsafe<void>();
+          },
+          awaitReady: () => Deferred.await(readyGate),
+        };
+      };
+
+      const acp = makeInstance("antigravity");
+      const codex = makeInstance("codex");
+      const providerLayer = Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+        listInstances: Effect.succeed([acp.instance, codex.instance]),
+        getInstance: (id) =>
+          Effect.succeed(
+            id === acp.instance.instanceId
+              ? acp.instance
+              : id === codex.instance.instanceId
+                ? codex.instance
+                : undefined,
+          ),
+      });
+
+      const appLayer = BotRunner.layer.pipe(
+        Layer.provideMerge(BotToolRelay.layer.pipe(Layer.provide(botServiceLayer))),
+        Layer.provideMerge(botServiceLayer),
+        Layer.provideMerge(providerLayer),
+        Layer.provideMerge(Layer.mock(TextGenerators.TextGenerators)({})),
+        Layer.provideMerge(settingsLayer),
+        Layer.provideMerge(McpProviderSessions.layer),
+        Layer.provideMerge(projectionLayer),
+        Layer.provideMerge(NodeCrypto.layer),
+        Layer.provideMerge(NodeServices.layer),
+      );
+
+      yield* Effect.gen(function* () {
+        const runner = yield* BotRunner;
+        const bots = yield* BotService;
+
+        // 1. Out-of-order emit, pause > 10m, submit answer, then 5m silence resumes idle_timeout.
+        const acpBot = (yield* bots.upsert({
+          name: "AlamACP",
+          soul: "产品",
+          primaryModel: `${acp.instance.instanceId}::gemini`,
+        })).bot;
+        const acpSession = acpBot.sessions![0]!;
+        let acpController: BotTurnRuntimeController | undefined;
+        const acpActivities: Array<{ readonly kind: string }> = [];
+
+        acp.setMode("answer_then_idle");
+        const answerFiber = yield* runner
+          .executeTurn({
+            bot: acpBot,
+            sessionId: acpSession.id,
+            session: acpSession,
+            userText: "提问",
+            sender: BOT_OWNER_SENDER,
+            replyMessageId: "r-answer",
+            onControllerReady: (ctrl) =>
+              Effect.sync(() => {
+                acpController = ctrl;
+              }),
+            onActivity: (activity) =>
+              Effect.sync(() => {
+                acpActivities.push(activity);
+              }),
+          })
+          .pipe(Effect.forkChild);
+
+        yield* acp.awaitReady();
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        assert.isTrue(acpActivities.some((entry) => entry.kind === "pending_user_input"));
+
+        yield* TestClock.adjust(Duration.minutes(10));
+        assert.strictEqual(answerFiber.pollUnsafe(), undefined);
+
+        const accepted = yield* acpController!.respondToUserInput!({
+          requestId: RuntimeRequestId.make("req:antigravity:answer_then_idle"),
+          answers: { q1: "a" },
+        });
+        assert.strictEqual(accepted, true);
+        assert.deepStrictEqual(acp.responses.at(-1)?.answers, { q1: "a" });
+        assert.isTrue(acpActivities.some((entry) => entry.kind === "pending_user_input_cleared"));
+
+        // After answering, silence of 5 minutes must resume idle_timeout.
+        yield* TestClock.adjust(Duration.minutes(6));
+        const timedOut = yield* Fiber.join(answerFiber);
+        assert.strictEqual((timedOut as { failureReason?: string }).failureReason, "idle_timeout");
+
+        // 2. Dismiss (no answers) works on ACP and clears pending_user_input.
+        acp.setMode("dismiss");
+        const dismissFiber = yield* runner
+          .executeTurn({
+            bot: acpBot,
+            sessionId: acpSession.id,
+            session: acpSession,
+            userText: "跳过",
+            sender: BOT_OWNER_SENDER,
+            replyMessageId: "r-dismiss",
+            onControllerReady: (ctrl) =>
+              Effect.sync(() => {
+                acpController = ctrl;
+              }),
+          })
+          .pipe(Effect.forkChild);
+        yield* acp.awaitReady();
+        yield* Effect.yieldNow;
+        const dismissed = yield* acpController!.respondToUserInput!({
+          requestId: RuntimeRequestId.make("req:antigravity:dismiss"),
+        });
+        assert.strictEqual(dismissed, true);
+        assert.strictEqual(acp.responses.at(-1)?.answers, undefined);
+        yield* acpController!.interrupt();
+        yield* TestClock.adjust(Duration.seconds(6));
+        yield* Fiber.join(dismissFiber);
+
+        // 3. Interrupt while waiting clears pending_user_input cleanly.
+        acp.setMode("interrupt");
+        const interruptActivities: Array<{ readonly kind: string }> = [];
+        const intFiber = yield* runner
+          .executeTurn({
+            bot: acpBot,
+            sessionId: acpSession.id,
+            session: acpSession,
+            userText: "中断",
+            sender: BOT_OWNER_SENDER,
+            replyMessageId: "r-int",
+            onControllerReady: (ctrl) =>
+              Effect.sync(() => {
+                acpController = ctrl;
+              }),
+            onActivity: (activity) =>
+              Effect.sync(() => {
+                interruptActivities.push(activity);
+              }),
+          })
+          .pipe(Effect.forkChild);
+        yield* acp.awaitReady();
+        yield* Effect.yieldNow;
+        yield* acpController!.interrupt();
+        assert.isTrue(
+          interruptActivities.some((entry) => entry.kind === "pending_user_input_cleared"),
+        );
+        yield* TestClock.adjust(Duration.seconds(6));
+        const intResult = yield* Fiber.join(intFiber);
+        assert.strictEqual((intResult as { status: string }).status, "interrupted");
+
+        // 4. Codex marks dismissible=false and rejects dismiss cleanly without dropping request.
+        const codexBot = (yield* bots.upsert({
+          name: "AlamCodex",
+          soul: "产品",
+          primaryModel: `${codex.instance.instanceId}::gpt`,
+        })).bot;
+        const codexSession = codexBot.sessions![0]!;
+        let codexController: BotTurnRuntimeController | undefined;
+        const codexActivities: Array<{
+          readonly kind: string;
+          readonly request?: { dismissible: boolean };
+        }> = [];
+        codex.setMode("dismiss");
+        const codexFiber = yield* runner
+          .executeTurn({
+            bot: codexBot,
+            sessionId: codexSession.id,
+            session: codexSession,
+            userText: "codex 提问",
+            sender: BOT_OWNER_SENDER,
+            replyMessageId: "r-codex",
+            onControllerReady: (ctrl) =>
+              Effect.sync(() => {
+                codexController = ctrl;
+              }),
+            onActivity: (activity) =>
+              Effect.sync(() => {
+                codexActivities.push(
+                  activity as { kind: string; request?: { dismissible: boolean } },
+                );
+              }),
+          })
+          .pipe(Effect.forkChild);
+        yield* codex.awaitReady();
+        yield* Effect.yieldNow;
+        const codexPending = codexActivities.find((entry) => entry.kind === "pending_user_input");
+        assert.strictEqual(codexPending?.request?.dismissible, false);
+        const rejectRes = yield* codexController!.respondToUserInput!({
+          requestId: RuntimeRequestId.make("req:codex:dismiss"),
+        }).pipe(Effect.result);
+        assert.strictEqual(rejectRes._tag, "Failure");
+        yield* codexController!.interrupt();
+        yield* TestClock.adjust(Duration.seconds(6));
+        yield* Fiber.join(codexFiber);
+
+        yield* bots.remove({ id: acpBot.id });
+        yield* bots.remove({ id: codexBot.id });
       }).pipe(Effect.provide(appLayer));
     }).pipe(Effect.provide(NodeServices.layer)),
 );

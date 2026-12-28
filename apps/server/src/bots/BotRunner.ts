@@ -1,6 +1,7 @@
 import {
   BotError,
   type BotExecutionFailureReason,
+  type BotPendingUserInput,
   type BotRecord,
   type BotSession,
   type BotSessionProviderState,
@@ -12,13 +13,18 @@ import {
   NodeId,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
+  type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2UserInputQuestion,
   ProjectId,
+  type ProviderDriverKind,
   ProviderInstanceId,
   type ProviderOptionSelection,
   ProviderSessionId,
+  type ProviderUserInputAnswers,
   type ResolvedMcpServer,
   RunAttemptId,
   RunId,
+  type RuntimeRequestId,
   type ServerSettings,
   ThreadId,
   TurnItemId,
@@ -139,6 +145,10 @@ export interface BotRunnerShape {
 }
 
 const INTERRUPT_WAIT_TIMEOUT_MS = 5_000;
+
+function canDismissLiveUserInput(driver: ProviderDriverKind): boolean {
+  return driver !== "codex" && driver !== "opencode" && driver !== "muse";
+}
 
 function isTerminalProviderTurnStatus(status: OrchestrationV2ProviderTurn["status"]): boolean {
   return (
@@ -837,6 +847,76 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
         } | null = null;
         const turnStartedAtMs = yield* Clock.currentTimeMillis;
         let lastActivityAtMs = turnStartedAtMs;
+        const pendingUserInputRequests = new Map<string, OrchestrationV2RuntimeRequest>();
+        const userInputQuestionsByRequestId = new Map<
+          string,
+          ReadonlyArray<OrchestrationV2UserInputQuestion>
+        >();
+        const respondingUserInputIds = new Set<string>();
+        let awaitingUserInputSinceMs: number | null = null;
+        let pausedDurationMs = 0;
+        let watchdogWakeup: Deferred.Deferred<void> | null = null;
+
+        const wakeWatchdog = Effect.suspend(() => {
+          const wakeup = watchdogWakeup;
+          if (wakeup === null) return Effect.void;
+          watchdogWakeup = null;
+          return Deferred.succeed(wakeup, undefined).pipe(Effect.ignore);
+        });
+
+        const emitPendingUserInput = (
+          request: OrchestrationV2RuntimeRequest,
+          questions: ReadonlyArray<OrchestrationV2UserInputQuestion>,
+          driver: ProviderDriverKind,
+        ) => {
+          if (input.reflectionCwd !== undefined || !emitActivity) return Effect.void;
+          const payload: BotPendingUserInput = {
+            requestId: request.id,
+            createdAt: DateTime.formatIso(request.createdAt),
+            questions,
+            responseCapability: request.responseCapability.type,
+            dismissible:
+              request.responseCapability.type === "message" || canDismissLiveUserInput(driver),
+          };
+          return emitActivity({ kind: "pending_user_input", request: payload }).pipe(Effect.ignore);
+        };
+
+        const finishAwaitingUserInput = Effect.fn("BotRunner.finishAwaitingUserInput")(function* (
+          requestId: RuntimeRequestId,
+        ) {
+          const key = String(requestId);
+          const removed = pendingUserInputRequests.delete(key);
+          respondingUserInputIds.delete(key);
+          if (!removed) return;
+          if (pendingUserInputRequests.size === 0 && awaitingUserInputSinceMs !== null) {
+            const nowMs = yield* Clock.currentTimeMillis;
+            pausedDurationMs += Math.max(0, nowMs - awaitingUserInputSinceMs);
+            awaitingUserInputSinceMs = null;
+            if (nowMs > lastActivityAtMs) lastActivityAtMs = nowMs;
+            yield* wakeWatchdog;
+          }
+          if (input.reflectionCwd === undefined && emitActivity) {
+            yield* emitActivity({ kind: "pending_user_input_cleared", requestId }).pipe(
+              Effect.ignore,
+            );
+          }
+        });
+
+        const clearAllPendingUserInputs = Effect.gen(function* () {
+          const openRequests = [...pendingUserInputRequests.values()];
+          pendingUserInputRequests.clear();
+          respondingUserInputIds.clear();
+          awaitingUserInputSinceMs = null;
+          yield* wakeWatchdog;
+          if (input.reflectionCwd === undefined && emitActivity) {
+            for (const req of openRequests) {
+              yield* emitActivity({
+                kind: "pending_user_input_cleared",
+                requestId: req.id,
+              }).pipe(Effect.ignore);
+            }
+          }
+        });
 
         const touchActivity = (promoteToLongTurn = false) =>
           Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
@@ -922,6 +1002,7 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
             function* () {
               if (interruptedByUser) return;
               interruptedByUser = true;
+              yield* clearAllPendingUserInputs;
               if (turnTerminalSettled) return;
               if (!turnStarted) {
                 yield* resolveOutcome("interrupted");
@@ -949,6 +1030,59 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
                   Duration.millis(INTERRUPT_WAIT_TIMEOUT_MS),
                 ).pipe(Effect.andThen(resolveOutcome("interrupted")), Effect.forkScoped);
               }
+            },
+            Effect.provideService(Scope.Scope, sessionScope),
+          ),
+          respondToUserInput: Effect.fn("BotRunner.respondToUserInput")(
+            function* (responseInput: {
+              readonly requestId: RuntimeRequestId;
+              readonly answers?: ProviderUserInputAnswers | undefined;
+            }) {
+              if (interruptedByUser || turnTerminalSettled || liveSession === undefined) {
+                return false;
+              }
+              const key = String(responseInput.requestId);
+              if (!pendingUserInputRequests.has(key)) {
+                return yield* new BotError({
+                  message: "该提问已失效或已处理，请刷新后重试。",
+                });
+              }
+              if (respondingUserInputIds.has(key)) {
+                return false;
+              }
+              if (
+                responseInput.answers === undefined &&
+                !canDismissLiveUserInput(instance.driverKind)
+              ) {
+                return yield* new BotError({
+                  message: "当前模型通道不支持跳过提问，请选择答案或停止本轮执行。",
+                });
+              }
+              respondingUserInputIds.add(key);
+              const sendRes = yield* liveSession
+                .respondToRuntimeRequest({
+                  requestId: responseInput.requestId,
+                  ...(responseInput.answers !== undefined
+                    ? { answers: responseInput.answers }
+                    : {}),
+                })
+                .pipe(
+                  Effect.ensuring(
+                    Effect.sync(() => {
+                      respondingUserInputIds.delete(key);
+                    }),
+                  ),
+                  Effect.result,
+                );
+              if (sendRes._tag === "Failure") {
+                const detail = sendRes.failure.message || "提交回答失败，请重试。";
+                if (/no pending|already resolved|has expired/i.test(detail)) {
+                  yield* finishAwaitingUserInput(responseInput.requestId);
+                }
+                return yield* new BotError({ message: detail });
+              }
+              yield* finishAwaitingUserInput(responseInput.requestId);
+              return true;
             },
             Effect.provideService(Scope.Scope, sessionScope),
           ),
@@ -1154,6 +1288,14 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
                     Effect.ignore,
                   );
                 }
+                if (event.turnItem.type === "user_input_request") {
+                  const key = String(event.turnItem.requestId);
+                  userInputQuestionsByRequestId.set(key, event.turnItem.questions);
+                  const pending = pendingUserInputRequests.get(key);
+                  if (pending && event.turnItem.status === "waiting") {
+                    yield* emitPendingUserInput(pending, event.turnItem.questions, event.driver);
+                  }
+                }
               } else if (
                 event.type === "turn_item.updated" &&
                 event.turnItem.type === "assistant_message"
@@ -1191,26 +1333,45 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
                       .pipe(Effect.ignore);
                   }
                 }
-              } else if (
-                event.type === "runtime_request.updated" &&
-                event.runtimeRequest.status === "pending"
-              ) {
-                yield* touchActivity(true);
-                turnHasSideEffects = true;
-                if (input.progress) input.progress.started = true;
-                const { id, kind } = event.runtimeRequest;
-                if (kind === "command" || kind === "file-change" || kind === "permission") {
-                  if (runtimeRequests.has(id)) return;
-                  runtimeRequests.add(id);
-                  yield* session
-                    .respondToRuntimeRequest({
-                      requestId: id,
-                      decision: input.reflectionCwd ? "decline" : "accept",
-                    })
-                    .pipe(Effect.ignore);
+              } else if (event.type === "runtime_request.updated") {
+                const { id, kind, status } = event.runtimeRequest;
+                if (kind === "user_input") {
+                  if (status === "pending") {
+                    turnHasSideEffects = true;
+                    if (input.progress) input.progress.started = true;
+                    yield* touchActivity(true);
+                    const key = String(id);
+                    const wasEmpty = pendingUserInputRequests.size === 0;
+                    pendingUserInputRequests.set(key, event.runtimeRequest);
+                    if (wasEmpty && awaitingUserInputSinceMs === null) {
+                      awaitingUserInputSinceMs = yield* Clock.currentTimeMillis;
+                    }
+                    yield* wakeWatchdog;
+                    const questions = userInputQuestionsByRequestId.get(key);
+                    if (questions) {
+                      yield* emitPendingUserInput(event.runtimeRequest, questions, event.driver);
+                    }
+                  } else {
+                    yield* finishAwaitingUserInput(id);
+                  }
+                } else if (status === "pending") {
+                  yield* touchActivity(true);
+                  turnHasSideEffects = true;
+                  if (input.progress) input.progress.started = true;
+                  if (kind === "command" || kind === "file-change" || kind === "permission") {
+                    if (runtimeRequests.has(id)) return;
+                    runtimeRequests.add(id);
+                    yield* session
+                      .respondToRuntimeRequest({
+                        requestId: id,
+                        decision: input.reflectionCwd ? "decline" : "accept",
+                      })
+                      .pipe(Effect.ignore);
+                  }
                 }
               } else if (event.type === "turn.terminal") {
                 turnTerminalSettled = true;
+                yield* clearAllPendingUserInputs;
                 yield* cancelWatchdogFiber;
                 yield* cancelFallbackInterruptFiber;
                 if (timedOutFailure !== null) {
@@ -1254,7 +1415,8 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
             }),
           ),
           Effect.catchCause(() =>
-            cancelWatchdogFiber.pipe(
+            clearAllPendingUserInputs.pipe(
+              Effect.andThen(cancelWatchdogFiber),
               Effect.andThen(cancelFallbackInterruptFiber),
               Effect.andThen(
                 interruptedByUser
@@ -1291,16 +1453,32 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
 
         watchdogFiber = yield* Effect.gen(function* () {
           while (!turnTerminalSettled && !interruptedByUser) {
+            if (pendingUserInputRequests.size > 0) {
+              const wakeup = yield* Deferred.make<void>();
+              watchdogWakeup = wakeup;
+              if (pendingUserInputRequests.size === 0 || turnTerminalSettled || interruptedByUser) {
+                if (watchdogWakeup === wakeup) watchdogWakeup = null;
+                continue;
+              }
+              yield* Deferred.await(wakeup);
+              continue;
+            }
             const nowMs = yield* Clock.currentTimeMillis;
             const idleDeadline = lastActivityAtMs + IDLE_PROGRESS_TIMEOUT_MS;
             const maxDurationMs = enteredLongTurn
               ? LONG_TURN_MAX_DURATION_MS
               : SIMPLE_TURN_MAX_DURATION_MS;
-            const totalDeadline = turnStartedAtMs + maxDurationMs;
+            const totalDeadline = turnStartedAtMs + maxDurationMs + pausedDurationMs;
             const nextDeadline = Math.min(idleDeadline, totalDeadline);
             const remaining = nextDeadline - nowMs;
             if (remaining > 0) {
-              yield* Effect.sleep(Duration.millis(remaining));
+              const wakeup = yield* Deferred.make<void>();
+              watchdogWakeup = wakeup;
+              yield* Effect.raceFirst(
+                Effect.sleep(Duration.millis(remaining)),
+                Deferred.await(wakeup),
+              );
+              if (watchdogWakeup === wakeup) watchdogWakeup = null;
               continue;
             }
             const timedOutByTotal = nowMs >= totalDeadline;
@@ -1362,6 +1540,7 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
                 ),
               );
 
+        yield* clearAllPendingUserInputs;
         yield* cancelWatchdogFiber;
         yield* cancelFallbackInterruptFiber;
         if (!turnTerminalSettled) {
