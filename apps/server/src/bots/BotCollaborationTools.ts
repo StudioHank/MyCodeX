@@ -190,10 +190,10 @@ export function makeBotCollaborationTools(input: {
       if (name === listBots) return { bots: botDirectoryEntries(bots) };
       if (name === dispatchBots) {
         const request = yield* decodeDispatch(args);
-        const asyncBotDispatch = context.source.kind === "bot";
+        const asyncBotDispatch = execution.dispatch !== undefined || context.source.kind === "bot";
         const wakeOnSettle = asyncBotDispatch && request.wakeOnSettle === true;
         const dispatchContext =
-          asyncBotDispatch && context.source.kind === "bot"
+          execution.dispatch === undefined && context.source.kind === "bot"
             ? {
                 ...context,
                 source: {
@@ -211,6 +211,9 @@ export function makeBotCollaborationTools(input: {
           key,
           ...(asyncBotDispatch ? { waitForCompletion: false, wakeOnSettle } : {}),
         });
+        if (wakeOnSettle && execution.dispatch) {
+          for (const card of cards) execution.dispatch.requestReview?.(card.id);
+        }
         if (asyncBotDispatch) {
           return {
             accepted: true,

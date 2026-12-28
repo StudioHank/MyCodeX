@@ -2234,7 +2234,10 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         notifyLive: publishLiveThrottled,
         onCompleted: (card) => reflectionRunner?.notify({ botId: card.botId }) ?? Effect.void,
         onSettled: (card) =>
-          card.origin === "tool" && card.source.kind === "bot" && card.wakeOnSettle === true
+          card.parentId === undefined &&
+          card.origin === "tool" &&
+          card.source.kind === "bot" &&
+          card.wakeOnSettle === true
             ? enqueueDispatchCallbackWakeup(card)
             : Effect.void,
         onActiveCountChanged: () => Effect.sync(reportDevBotActivity),
@@ -3322,6 +3325,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
                   .filter(
                     (entry) =>
                       entry.origin === "tool" &&
+                      entry.parentId === undefined &&
                       entry.wakeOnSettle === true &&
                       entry.source.kind === "bot" &&
                       botCollaborationKey(entry.source) === sourceKey &&
@@ -3548,6 +3552,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
       // Only notify source Bot sessions for wakeOnSettle tool dispatches that were actively running when the server restarted.
       for (const recovered of collaboration.recoveredRestartCards) {
         if (
+          recovered.parentId !== undefined ||
           recovered.origin !== "tool" ||
           recovered.source.kind !== "bot" ||
           recovered.wakeOnSettle !== true

@@ -51,20 +51,28 @@ const MAX_DISPATCH_TURN_ITEMS = 120;
 const MAX_DISPATCH_ITEM_TEXT_CHARS = 8_000;
 const MAX_PREVIOUS_ATTEMPTS = 10;
 
+function dispatchDisplayText(text: string) {
+  return text.replace(
+    /^Async bot dispatch timed out at the three-minute mark\.?$/gim,
+    "转派回执超时，请查看协作卡片确认任务状态。",
+  );
+}
+
 export function compactDispatchTurnItem(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
   switch (item.type) {
-    case "reasoning":
-      return item.text.length > MAX_DISPATCH_ITEM_TEXT_CHARS
-        ? { ...item, text: item.text.slice(0, MAX_DISPATCH_ITEM_TEXT_CHARS) }
-        : item;
+    case "reasoning": {
+      const text = dispatchDisplayText(item.text.slice(0, MAX_DISPATCH_ITEM_TEXT_CHARS));
+      return text === item.text ? item : { ...item, text };
+    }
     case "command_execution":
       return item.output !== undefined && item.output.length > MAX_DISPATCH_ITEM_TEXT_CHARS
         ? { ...item, output: item.output.slice(-MAX_DISPATCH_ITEM_TEXT_CHARS) }
         : item;
-    case "dynamic_tool":
-      return typeof item.output === "string" && item.output.length > MAX_DISPATCH_ITEM_TEXT_CHARS
-        ? { ...item, output: item.output.slice(0, MAX_DISPATCH_ITEM_TEXT_CHARS) }
-        : item;
+    case "dynamic_tool": {
+      if (typeof item.output !== "string") return item;
+      const output = dispatchDisplayText(item.output.slice(0, MAX_DISPATCH_ITEM_TEXT_CHARS));
+      return output === item.output ? item : { ...item, output };
+    }
     default:
       return item;
   }
@@ -156,6 +164,7 @@ const readDispatches = Schema.decodeUnknownEffect(
     Schema.Union([Schema.Array(StoredDispatchEntry), Schema.Array(BotDispatchRequest)]),
   ),
 );
+const encodeReview = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const encodeKey = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const writeDispatches = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Array(StoredDispatchEntry)),
@@ -180,6 +189,7 @@ export interface BotDispatchExecution {
   readonly context: BotContextPack;
   readonly confirmedDepth: number;
   readonly budget: { remaining: number };
+  readonly requestReview?: (id: string) => void;
 }
 
 export function makeBotContextPack(input: {
@@ -543,23 +553,62 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
       if (services.onActiveCountChanged) {
         yield* services.onActiveCountChanged().pipe(Effect.ignore);
       }
-      const result = yield* services.run({
-        bot,
-        userText: current.request ?? current.summary,
-        sender,
-        replyMessageId,
-        ...(current.attachments?.length ? { attachments: current.attachments } : {}),
-        dispatch: { card: current, context, confirmedDepth, budget },
-        onDispatchProgress: (text) => publishStreamingText(current.id, text),
-        onDispatchActivity: (activity) => publishActivity(current.id, activity),
-        onControllerReady: (controller) =>
-          Effect.suspend(() => {
-            liveEntry.controller = controller;
-            return liveEntry.cancelRequested
-              ? controller.interrupt().pipe(Effect.ignore)
-              : Effect.void;
+      const reviews = new Set<string>();
+      const request = current.request ?? current.summary;
+      const execute = (userText: string) =>
+        services.run({
+          bot,
+          userText,
+          sender,
+          replyMessageId,
+          ...(current.attachments?.length ? { attachments: current.attachments } : {}),
+          dispatch: {
+            card: current,
+            context,
+            confirmedDepth,
+            budget,
+            requestReview: (childId) => reviews.add(childId),
+          },
+          onDispatchProgress: (text) => publishStreamingText(current.id, dispatchDisplayText(text)),
+          onDispatchActivity: (activity) => publishActivity(current.id, activity),
+          onControllerReady: (controller) =>
+            Effect.suspend(() => {
+              liveEntry.controller = controller;
+              return liveEntry.cancelRequested
+                ? controller.interrupt().pipe(Effect.ignore)
+                : Effect.void;
+            }),
+        });
+      let result = yield* execute(request);
+      // A mentioned Bot has no chat session to wake. Resume its own card after the provider turn closes.
+      const reviewed = new Set<string>();
+      while (!liveEntry.cancelRequested && reviews.size > 0) {
+        liveEntry.controller = undefined;
+        const batch = [...reviews].filter((childId) => !reviewed.has(childId));
+        reviews.clear();
+        if (!batch.length) break;
+        const outputs = yield* Effect.forEach(batch, (childId) =>
+          Effect.gen(function* () {
+            reviewed.add(childId);
+            const pending = live.get(childId);
+            const child = pending ? yield* Deferred.await(pending.done) : cards.get(childId);
+            return {
+              bot: child?.botName,
+              status: child?.status,
+              failureReason: child?.failureReason,
+              result: child?.result?.slice(0, Math.floor(12000 / batch.length)),
+            };
           }),
-      });
+        );
+        if (liveEntry.cancelRequested) break;
+        result = yield* execute(
+          [
+            request,
+            "协作任务已结束。请根据以下回传资料完成验收或汇总，无需重复派单。",
+            encodeReview(outputs),
+          ].join("\n"),
+        );
+      }
       const latest = cards.get(current.id) ?? current;
       const settledAt = yield* DateTime.now;
       if (liveEntry.cancelRequested) {
@@ -572,7 +621,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
           queueAheadCount: _qa,
           ...settled
         } = latest;
-        const partial = result.trim() || latest.streamingText?.trim() || "";
+        const partial = dispatchDisplayText(result.trim()) || latest.streamingText?.trim() || "";
         return {
           ...settled,
           ...(settledTurnItems ? { turnItems: settledTurnItems } : {}),
@@ -593,11 +642,12 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
         ...settled,
         ...(settledTurnItems ? { turnItems: settledTurnItems } : {}),
         status: "completed" as const,
-        result: result.slice(0, 24_000),
+        result: dispatchDisplayText(result.slice(0, 24_000)),
       };
     });
 
-    const runFiber = yield* run.pipe(
+    // A stop before controller registration or during review must still publish cancellation and resolve done.
+    const runFiber = yield* Effect.interruptible(run).pipe(
       Effect.catchCause((cause) =>
         Effect.map(DateTime.now, (settledAt) => {
           const latest = cards.get(id) ?? initialCard;
@@ -628,7 +678,9 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
           const failureReason: BotExecutionFailureReason = isBotError(squashed)
             ? (squashed.failureReason ?? "provider_error")
             : "provider_error";
-          const errorMsg = isBotError(squashed) ? squashed.message : String(squashed);
+          const errorMsg = dispatchDisplayText(
+            isBotError(squashed) ? squashed.message : String(squashed),
+          );
           return {
             ...settled,
             ...(settledTurnItems ? { turnItems: settledTurnItems } : {}),
@@ -676,7 +728,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
           }
         }),
       ),
-      Effect.forkIn(services.scope, { startImmediately: false, uninterruptible: false }),
+      Effect.forkIn(services.scope, { startImmediately: false, uninterruptible: true }),
     );
     liveEntry.runFiber = runFiber;
   });
