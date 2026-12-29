@@ -3,12 +3,14 @@ import { type RelayClientEnvironmentRecord } from "@t3tools/contracts/relay";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
-import { AtomRegistry } from "effect/reactivity";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { afterEach, vi } from "vite-plus/test";
 
 import * as ManagedRelay from "./managedRelay.ts";
 import {
+  createManagedRelayQueryManager,
   createManagedRelaySession,
   deregisterManagedRelayEnvironment,
   ManagedRelaySessionError,
@@ -149,7 +151,7 @@ describe("createManagedRelayQueryManager", () => {
       yield* TestClock.adjust("12 seconds");
 
       expect((yield* Fiber.join(readFiber)).message).toBe(
-        "Timed out obtaining the T3 Connect session token.",
+        "Timed out obtaining the MX Connect session token.",
       );
       expect(readClerkToken).toHaveBeenCalledTimes(3);
     }),
@@ -201,6 +203,69 @@ describe("createManagedRelayQueryManager", () => {
       expect(yield* session!.readClerkToken()).toBe("refreshed-token");
       resolveFirst("older-token");
       expect(yield* Fiber.join(firstRead)).toBe("older-token");
+    }),
+  );
+
+  it.effect("keeps listed environments fresh across remounts within 10 minutes", () =>
+    Effect.gen(function* () {
+      let now = 1_700_000_000_000;
+      const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+      const tasks: Array<() => void> = [];
+      const localRegistry = AtomRegistry.make({
+        scheduleTask: (task) => {
+          tasks.push(task);
+          return () => {};
+        },
+      });
+      const flushTasks = () => {
+        while (tasks.length > 0) tasks.shift()!();
+      };
+      try {
+        const listEnvironments = vi.fn(() => Effect.succeed([environment]));
+        const runtime = Atom.runtime(
+          Layer.succeed(ManagedRelay.ManagedRelayClient, createClient({ listEnvironments })),
+        );
+        const manager = createManagedRelayQueryManager(runtime);
+        const atom = manager.environmentsAtom("account-1");
+
+        localRegistry.set(managedRelaySessionAtom, {
+          accountId: "account-1",
+          readClerkToken: () => Effect.succeed(clerkToken(4_102_444_800)),
+        });
+
+        const unmountFirst = localRegistry.mount(atom);
+        flushTasks();
+        yield* Effect.yieldNow;
+        expect(listEnvironments).toHaveBeenCalledTimes(1);
+        unmountFirst();
+        flushTasks();
+
+        // Advance past the old 15s staleTime (2 min) but stay inside the new 10m stale window.
+        now += 2 * 60_000;
+        const unmountSecond = localRegistry.mount(atom);
+        flushTasks();
+        yield* Effect.yieldNow;
+        expect(listEnvironments).toHaveBeenCalledTimes(1);
+        unmountSecond();
+        flushTasks();
+
+        // Once past the 10m stale window, remounting revalidates in the background.
+        now += 9 * 60_000;
+        const unmountThird = localRegistry.mount(atom);
+        flushTasks();
+        yield* Effect.yieldNow;
+        expect(listEnvironments).toHaveBeenCalledTimes(2);
+
+        // Explicit refresh always fetches immediately while mounted.
+        manager.refreshEnvironments(localRegistry, "account-1");
+        flushTasks();
+        yield* Effect.yieldNow;
+        expect(listEnvironments).toHaveBeenCalledTimes(3);
+        unmountThird();
+      } finally {
+        localRegistry.dispose();
+        nowSpy.mockRestore();
+      }
     }),
   );
 });

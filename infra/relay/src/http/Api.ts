@@ -1,5 +1,4 @@
 import { createClerkClient, verifyToken } from "@clerk/backend";
-import { sql as drizzleSql } from "drizzle-orm";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -344,8 +343,8 @@ export const layerEnvironmentAuth = Layer.effect(
         const token = readHttpAuthorizationCredential(credential);
         const principal = yield* credentials.authenticate(token).pipe(
           Effect.catchTags({
-            EnvironmentCredentialAuthenticatePersistenceError: () =>
-              relayInternalErrorResponse("persistence_failed"),
+            EnvironmentCredentialAuthenticatePersistenceError: (error) =>
+              relayInternalErrorResponse("persistence_failed", error),
           }),
         );
         if (principal._tag === "None") {
@@ -438,22 +437,11 @@ export const layerMetadataApi = HttpApiBuilder.group(
   }),
 );
 
-export const layerHealthApi = HttpApiBuilder.group(
-  RelayApi,
-  "health",
-  Effect.fnUntraced(function* (handlers) {
-    const db = yield* RelayDb.RelayDb;
-    return handlers.handle(
-      "health",
-      Effect.fn("relay.api.health")(
-        function* () {
-          yield* db.execute(drizzleSql`SELECT 1`);
-          return { ok: true, service: "relay" as const };
-        },
-        Effect.catch(() => relayInternalErrorResponse("database_unavailable")),
-      ),
-    );
-  }),
+export const layerHealthApi = HttpApiBuilder.group(RelayApi, "health", (handlers) =>
+  // Keep liveness independent from Postgres so health probes never wake a suspended database.
+  Effect.succeed(
+    handlers.handle("health", () => Effect.succeed({ ok: true, service: "relay" as const })),
+  ),
 );
 
 const revokeEnvironmentLinkRecord = Effect.fn("relay.api.client.revokeEnvironmentLinkRecord")(
@@ -1289,8 +1277,45 @@ export function relayDpopFailureReason(
   }
 }
 
-function relayInternalErrorResponse(reason: RelayInternalError["reason"]) {
+const PG_ERROR_CODE_PATTERN = /^[0-9A-Z]{5}$/;
+
+function describePersistenceCause(cause: unknown): Readonly<Record<string, string>> {
+  const details: Record<string, string> = {};
+  let current: unknown = cause;
+  for (let depth = 0; depth < 4 && typeof current === "object" && current !== null; depth += 1) {
+    const record = current as Readonly<Record<string, unknown>>;
+    if (details.errorTag === undefined && typeof record._tag === "string") {
+      details.errorTag = record._tag;
+    }
+    if (details.stage === undefined && typeof record.stage === "string") {
+      details.stage = record.stage;
+    }
+    if (
+      details.pgCode === undefined &&
+      typeof record.code === "string" &&
+      PG_ERROR_CODE_PATTERN.test(record.code)
+    ) {
+      details.pgCode = record.code;
+    }
+    if (details.errorName === undefined && typeof record.name === "string") {
+      details.errorName = record.name;
+    }
+    current = record.cause;
+  }
+  return details;
+}
+
+function relayInternalErrorResponse(reason: RelayInternalError["reason"], cause?: unknown) {
   return currentTraceId.pipe(
+    Effect.tap((traceId) =>
+      cause === undefined
+        ? Effect.void
+        : Effect.logError("Relay persistence error", {
+            reason,
+            traceId,
+            ...describePersistenceCause(cause),
+          }),
+    ),
     Effect.flatMap((traceId) =>
       Effect.fail(new RelayInternalError({ code: "internal_error", reason, traceId })),
     ),
@@ -1331,6 +1356,11 @@ function mapRelayCommonApiErrors(authReason: RelayAuthInvalidReason) {
       );
     }
     if (isRelayCommonPersistenceError(error)) {
+      yield* Effect.logError("Relay persistence error", {
+        reason: "persistence_failed",
+        traceId,
+        ...describePersistenceCause(error),
+      });
       return yield* Effect.fail(
         new RelayInternalError({
           code: "internal_error",

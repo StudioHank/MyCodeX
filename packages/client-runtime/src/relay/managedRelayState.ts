@@ -14,8 +14,8 @@ import { findErrorTraceId } from "../errors/errorTrace.ts";
 import * as ManagedRelay from "./managedRelay.ts";
 import { relayProtectedErrorText } from "./errorPresentation.ts";
 
-const DEFAULT_STALE_TIME_MS = 15_000;
-const DEFAULT_IDLE_TTL_MS = 5 * 60_000;
+const DEFAULT_STALE_TIME_MS = 10 * 60_000;
+const DEFAULT_IDLE_TTL_MS = 15 * 60_000;
 const CLERK_TOKEN_EXPIRY_SKEW_MS = 5_000;
 // Clerk retries a failed token request itself, but waits 3 s before the first
 // retry and longer before each next one. A fresh request usually answers at
@@ -358,8 +358,8 @@ export function createManagedRelayQueryManager(
         }).pipe(logListingFailure("environment")),
       )
       .pipe(
-        Atom.swr({ staleTime, revalidateOnMount: true }),
         Atom.setIdleTTL(idleTtl),
+        Atom.swr({ staleTime, revalidateOnMount: true }),
         Atom.withLabel(`managed-relay:environments:${accountId}`),
       ),
   );
@@ -381,8 +381,8 @@ export function createManagedRelayQueryManager(
         }),
       )
       .pipe(
-        Atom.swr({ staleTime, revalidateOnMount: true }),
         Atom.setIdleTTL(idleTtl),
+        Atom.swr({ staleTime, revalidateOnMount: true }),
         Atom.withLabel(`managed-relay:t3chat-link:${accountId}`),
       ),
   );

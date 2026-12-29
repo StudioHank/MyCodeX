@@ -13,6 +13,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
@@ -341,9 +342,20 @@ describe("relay DPoP failure mapping", () => {
 
 describe("relay environment authentication", () => {
   it.effect("preserves credential lookup persistence failures as internal errors", () => {
+    const logged: Array<{
+      readonly level: string;
+      readonly message: unknown;
+    }> = [];
+    const testLogger = Logger.make(({ logLevel, message }) => {
+      logged.push({ level: logLevel, message });
+    });
+    const secretPassword = "super-secret-db-password";
     const failure = new EnvironmentCredentials.EnvironmentCredentialAuthenticatePersistenceError({
       stage: "lookup-credential",
-      cause: "database unavailable",
+      cause: Object.assign(
+        new Error(`postgres://neondb_owner:${secretPassword}@ep-example/neondb failed`),
+        { code: "53000" },
+      ),
     });
     const credentials: EnvironmentCredentials.EnvironmentCredentials["Service"] = {
       create: () => Effect.die("unused create"),
@@ -365,6 +377,13 @@ describe("relay environment authentication", () => {
       if (Predicate.isTagged(error, "RelayInternalError")) {
         expect(error.reason).toBe("persistence_failed");
       }
+      expect(logged).toHaveLength(1);
+      const serialized = JSON.stringify(logged[0]);
+      expect(serialized).toContain("persistence_failed");
+      expect(serialized).toContain("53000");
+      expect(serialized).toContain("lookup-credential");
+      expect(serialized).not.toContain(secretPassword);
+      expect(serialized).not.toContain("neondb_owner");
     }).pipe(
       Effect.provideService(
         HttpServerRequest.HttpServerRequest,
@@ -376,13 +395,43 @@ describe("relay environment authentication", () => {
         route: {} as never,
       }),
       Effect.provide(
-        RelayHttpApi.layerEnvironmentAuth.pipe(
-          Layer.provide(Layer.succeed(EnvironmentCredentials.EnvironmentCredentials, credentials)),
+        Layer.mergeAll(
+          RelayHttpApi.layerEnvironmentAuth.pipe(
+            Layer.provide(
+              Layer.succeed(EnvironmentCredentials.EnvironmentCredentials, credentials),
+            ),
+          ),
+          Logger.layer([testLogger], { mergeWithExisting: false }),
         ),
       ),
       Effect.scoped,
     );
   });
+
+  it.effect("responds from /health without querying the database", () =>
+    Effect.gen(function* () {
+      const app = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          HttpRouter.toWebHandler(
+            HttpApiBuilder.layer(HttpApi.make("RelayApi").add(RelayApi.groups.health)).pipe(
+              Layer.provide(RelayHttpApi.layerHealthApi),
+              Layer.provide(HttpServer.layerServices),
+            ),
+            { disableLogger: true },
+          ),
+        ),
+        (app) => Effect.promise(() => app.dispose()),
+      );
+      const response = yield* Effect.promise(() =>
+        app.handler(new Request("https://relay.test/health")),
+      );
+      expect(response.status).toBe(200);
+      expect(yield* Effect.promise(() => response.json())).toEqual({
+        ok: true,
+        service: "relay",
+      });
+    }),
+  );
 });
 
 function layerRelayUnlinkTest(input?: {
