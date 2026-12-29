@@ -6,7 +6,7 @@ import {
   BotId,
   BotQueueHeldReason,
   BotSessionId,
-  type BotChatMessage,
+  BotChatMessage,
   type BotSession,
   type IsoDateTime,
 } from "@t3tools/contracts";
@@ -61,6 +61,13 @@ const decodeLegacyDispatches = Schema.decodeUnknownEffect(
 const decodeLegacyQueue = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Array(PersistedBotQueueEntry)),
 );
+// Turn items contain DateTime.Utc values. Restore them before RPC encodes the snapshot.
+const messageJsonSchema = Schema.fromJsonString(BotChatMessage);
+const cardJsonSchema = Schema.fromJsonString(BotDispatchRequest);
+const encodeMessage = Schema.encodeEffect(messageJsonSchema);
+const decodeMessage = Schema.decodeUnknownEffect(messageJsonSchema);
+const encodeCard = Schema.encodeEffect(cardJsonSchema);
+const decodeCard = Schema.decodeUnknownEffect(cardJsonSchema);
 const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeJsonString = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -283,7 +290,7 @@ export function makeBotStore(input: {
     seq: number,
     message: BotChatMessage,
   ) {
-    const messageJson = yield* encodeJsonString(message);
+    const messageJson = yield* encodeMessage(message);
     yield* sql`
       INSERT INTO bot_session_messages (id, bot_id, session_id, seq, role, status, created_at, message_json)
       VALUES (
@@ -311,7 +318,7 @@ export function makeBotStore(input: {
     seq: number,
   ) {
     const card = entry.card;
-    const cardJson = yield* encodeJsonString(splitDispatchCard(card));
+    const cardJson = yield* encodeCard(splitDispatchCard(card));
     const hasContextPack = entry.contextPack !== undefined;
     const contextPackJson = hasContextPack ? yield* encodeJsonString(entry.contextPack) : null;
     const collabKey = botCollaborationKey(card.source);
@@ -548,7 +555,7 @@ export function makeBotStore(input: {
     `;
     const messagesBySession = new Map<string, BotChatMessage[]>();
     for (const row of messageRows) {
-      const msg = (yield* decodeJsonString(row.message_json)) as BotChatMessage;
+      const msg = yield* decodeMessage(row.message_json);
       const list = messagesBySession.get(row.session_id);
       if (list) list.push(msg);
       else messagesBySession.set(row.session_id, [msg]);
@@ -599,10 +606,7 @@ export function makeBotStore(input: {
     for (const row of dispatchRows) {
       dispatchSeqById.set(row.id, row.seq);
       if (row.seq > maxSeq) maxSeq = row.seq;
-      const baseCard = (yield* decodeJsonString(row.card_json)) as Omit<
-        BotDispatchRequest,
-        "archivedAt"
-      >;
+      const baseCard = yield* decodeCard(row.card_json);
       const card: BotDispatchRequest = {
         ...baseCard,
         ...(row.archived_at ? { archivedAt: row.archived_at as IsoDateTime } : {}),

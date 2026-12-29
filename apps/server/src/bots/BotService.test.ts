@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   BotId,
+  BotListResult,
   BotSessionId,
   ChatAttachmentId,
   IsoDateTime,
@@ -20,6 +21,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -1430,6 +1432,27 @@ it.effect(
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-bot-restart-recovery-" });
       const botsRoot = path.join(baseDir, "bots");
       const now = IsoDateTime.make("2026-12-25T03:00:00.000Z");
+      const turnItems = [
+        {
+          id: "item_history",
+          threadId: "bot:test:1",
+          runId: "run_1",
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "completed",
+          title: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          type: "reasoning",
+          text: "done",
+          streaming: false,
+        },
+      ];
       const alamId = BotId.make("bot_alam_rec");
       const ethanId = BotId.make("bot_ethan_rec");
       const mainSessionId = BotSessionId.make("sess_alam_main");
@@ -1476,6 +1499,7 @@ it.effect(
               messages: [
                 {
                   id: "msg_idle_done",
+                  turnItems,
                   role: "bot",
                   sender: "Alam",
                   text: "已完成旧问题",
@@ -1538,6 +1562,7 @@ it.effect(
           },
           {
             id: "disp_paused_tool",
+            turnItems,
             source: { kind: "bot", botId: alamId, sessionId: idleSessionId, messageId: "msg_u2" },
             botId: ethanId,
             botName: "Ethan",
@@ -1590,7 +1615,11 @@ it.effect(
       // Rebooting a second time when everything is already settled must NOT emit duplicate restart alerts.
       yield* Effect.gen(function* () {
         const service = yield* BotService;
-        const { bots } = yield* service.list;
+        const snapshot = yield* service.list;
+        const { bots } = snapshot;
+        const encodeList = Schema.encodeEffect(BotListResult);
+        yield* encodeList({ bots });
+        yield* encodeList({ bots: [], dispatches: snapshot.dispatches ?? [] });
         const mainSess = bots
           .find((b) => b.id === alamId)!
           .sessions!.find((s) => s.id === mainSessionId)!;
