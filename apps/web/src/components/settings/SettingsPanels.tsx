@@ -526,7 +526,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt("Time format")]
       : []),
     ...(settings.notificationMode !== DEFAULT_UNIFIED_SETTINGS.notificationMode
-      ? [gt("Thread notifications")]
+      ? [gt("Thread and bot notifications")]
       : []),
     ...(settings.inAppNotificationsEnabled !== DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled
       ? [gt("In-app notifications")]
@@ -854,8 +854,8 @@ export function GeneralSettingsPanel() {
           {...setting("in-app-notifications")}
           description={
             <T>
-              Show a toast when another thread finishes, fails, or needs input or approval while
-              this app has focus.
+              Show a toast when another thread or bot finishes, fails, or needs input or approval
+              while this app has focus.
             </T>
           }
           control={

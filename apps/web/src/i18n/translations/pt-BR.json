@@ -9308,11 +9308,9 @@
       "c": "Mais informações"
     }
   ],
-  "0b5df12d074f1d4f": "Alertas do sistema quando uma thread termina, falha ou precisa de uma resposta ou aprovação. Vale para este dispositivo enquanto o MX Code está aberto.",
   "24a0ac9e7e55975c": "As notificações exigem um navegador compatível via HTTPS ou o app desktop. A opção só som continua disponível.",
   "6b0b1dd4d399d3c6": "As notificações não estão disponíveis neste navegador. A opção só som continua disponível.",
   "42983a4d32f489cc": "Permita notificações nas configurações do navegador ou do sistema e escolha esta opção novamente. A opção só som continua disponível.",
-  "5403662e10d321d9": "Notificações de threads",
   "a6b7c9465fe9a7f8": "A requisição do manifesto de licenças falhou com o status {status}.",
   "037d111c1f1ec1f2": "Não foi possível carregar o manifesto de licenças.",
   "a317709af3d4e2bb": "O manifesto de licenças demorou demais para carregar.",
@@ -10562,7 +10560,6 @@
   "7c0512387c3a42ea": "Estável",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Mais recente",
-  "cbf6a6bbc17e75e1": "Mostra um aviso quando outra thread termina, falha ou precisa de uma resposta ou aprovação enquanto o app está em foco.",
   "83ca942c7163904f": "Combina repositórios correspondentes entre ambientes.",
   "e815f49e5abedcfd": "Pergunta antes de desafixar uma thread da seção de fixadas.",
   "41210f99adeeba78": "Exige um segundo clique para confirmar antes de arquivar uma thread.",
@@ -10850,8 +10847,6 @@
   "cb147525a3215d7c": "pull request merge mesclado fechado automaticamente barra lateral",
   "6fee244945243134": "pull request inatividade conclusão automática merge fechar barra lateral",
   "f1122dcb3209f91b": "thread tempo limite atividade barra lateral",
-  "c62e6427de46783e": "notificação som alerta conclusão resposta aprovação desktop",
-  "39267ba6064b8fac": "notificação aviso pop-up conclusão resposta aprovação falha",
   "c32fde5fa4e76709": "idioma localidade tradução inglês english deutsch alemão español espanhol français francês português portuguese brasil brasileiro chinês 中文 japonês 日本語 coreano 한국어 russo русский sueco swedish svenska sprache idioma langue 语言 言語 언어 язык",
   "6ebe7130c2aedf31": "horário relógio localidade sistema navegador so 12 horas 24 horas",
   "23f7dd84f1f777f0": "saída token parágrafo em buffer aguardar turno legado",
@@ -12799,5 +12794,15 @@
   "27d76249d09eb69f": "Guia de revisão pronto",
   "faa3bb26abb39c93": "O guia de revisão falhou",
   "b7df38b7d8792d78": "Abrir guia",
-  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão"
+  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão",
+  "2878d01cf8238bfe": "{name} completed",
+  "39f1ed62056e42f7": "{name} failed",
+  "578683dbac05a599": "{name} needs confirmation",
+  "f1bc4a614f9ab657": "{name} needs input",
+  "e930f65d1606dd38": "Open conversation",
+  "ef1557b84652d9cb": "System alerts when a thread or bot finishes, fails, or needs input or approval. Applies to this device while MX Code is open.",
+  "55ab5d9fff4444aa": "Thread and bot notifications",
+  "05a5981a45662d01": "Show a toast when another thread or bot finishes, fails, or needs input or approval while this app has focus.",
+  "55a2705cca03ca3c": "notification sound alert completion input approval desktop bot",
+  "826f765a74c995bd": "notification toast popup completion input approval failure bot"
 }

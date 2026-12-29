@@ -9311,11 +9311,9 @@
       "c": "Mehr Infos"
     }
   ],
-  "0b5df12d074f1d4f": "Systembenachrichtigungen, wenn ein Thread fertig ist, fehlschlägt oder auf Eingabe oder Genehmigung wartet. Gilt für dieses Gerät, solange MX Code geöffnet ist.",
   "24a0ac9e7e55975c": "Benachrichtigungen erfordern einen unterstützten Browser über HTTPS oder die Desktop-App. Nur Ton ist weiterhin verfügbar.",
   "6b0b1dd4d399d3c6": "Benachrichtigungen sind in diesem Browser nicht verfügbar. Nur Ton ist weiterhin verfügbar.",
   "42983a4d32f489cc": "Erlaube Benachrichtigungen in deinen Browser- oder Systemeinstellungen und wähle diese Option dann erneut. Nur Ton ist weiterhin verfügbar.",
-  "5403662e10d321d9": "Thread-Benachrichtigungen",
   "a6b7c9465fe9a7f8": "Die Anfrage für das Lizenzmanifest ist mit Status {status} fehlgeschlagen.",
   "037d111c1f1ec1f2": "Das Lizenzmanifest konnte nicht geladen werden.",
   "a317709af3d4e2bb": "Das Laden des Lizenzmanifests hat zu lange gedauert.",
@@ -10565,7 +10563,6 @@
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Neueste",
-  "cbf6a6bbc17e75e1": "Einen Hinweis anzeigen, wenn ein anderer Thread fertig ist, fehlschlägt oder auf Eingabe oder Genehmigung wartet, während die App aktiv ist.",
   "83ca942c7163904f": "Gleiche Repositorys aus verschiedenen Umgebungen zusammenfassen.",
   "e815f49e5abedcfd": "Vor dem Loslösen eines Threads aus dem Bereich „Angeheftet“ nachfragen.",
   "41210f99adeeba78": "Einen zweiten Klick auf die Archivieren-Aktion verlangen, bevor ein Thread archiviert wird.",
@@ -10853,8 +10850,6 @@
   "cb147525a3215d7c": "pull request merge geschlossen automatisch seitenleiste",
   "6fee244945243134": "pull request inaktivität automatisch erledigen merge schließen seitenleiste",
   "f1122dcb3209f91b": "thread zeitlimit aktivität seitenleiste",
-  "c62e6427de46783e": "benachrichtigung ton hinweis abschluss eingabe genehmigung desktop",
-  "39267ba6064b8fac": "benachrichtigung toast popup abschluss eingabe genehmigung fehler",
   "c32fde5fa4e76709": "locale translation english deutsch german español spanish français french português portuguese brasil brazilian chinese 中文 japanese 日本語 korean 한국어 russian русский schwedisch swedish svenska sprache idioma langue 语言 言語 언어 язык",
   "6ebe7130c2aedf31": "zeitstempel uhr gebietsschema system browser betriebssystem 12 stunden 24 stunden",
   "23f7dd84f1f777f0": "ausgabe token absatz gepuffert warten turn runde legacy",
@@ -12800,5 +12795,15 @@
   "27d76249d09eb69f": "Review-Leitfaden bereit",
   "faa3bb26abb39c93": "Review-Leitfaden fehlgeschlagen",
   "b7df38b7d8792d78": "Leitfaden öffnen",
-  "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden"
+  "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden",
+  "2878d01cf8238bfe": "{name} completed",
+  "39f1ed62056e42f7": "{name} failed",
+  "578683dbac05a599": "{name} needs confirmation",
+  "f1bc4a614f9ab657": "{name} needs input",
+  "e930f65d1606dd38": "Open conversation",
+  "ef1557b84652d9cb": "System alerts when a thread or bot finishes, fails, or needs input or approval. Applies to this device while MX Code is open.",
+  "55ab5d9fff4444aa": "Thread and bot notifications",
+  "05a5981a45662d01": "Show a toast when another thread or bot finishes, fails, or needs input or approval while this app has focus.",
+  "55a2705cca03ca3c": "notification sound alert completion input approval desktop bot",
+  "826f765a74c995bd": "notification toast popup completion input approval failure bot"
 }

@@ -9309,11 +9309,9 @@
       "c": "En savoir plus"
     }
   ],
-  "0b5df12d074f1d4f": "Alertes système quand un fil se termine, échoue ou attend une réponse ou une approbation. S’applique à cet appareil tant que MX Code est ouvert.",
   "24a0ac9e7e55975c": "Les notifications nécessitent un navigateur compatible via HTTPS, ou l’app de bureau. Le son seul reste disponible.",
   "6b0b1dd4d399d3c6": "Les notifications ne sont pas disponibles dans ce navigateur. Le son seul reste disponible.",
   "42983a4d32f489cc": "Autorisez les notifications dans les paramètres de votre navigateur ou de votre système, puis choisissez à nouveau cette option. Le son seul reste disponible.",
-  "5403662e10d321d9": "Notifications des fils",
   "a6b7c9465fe9a7f8": "La requête du manifeste des licences a échoué avec le statut {status}.",
   "037d111c1f1ec1f2": "Impossible de charger le manifeste des licences.",
   "a317709af3d4e2bb": "Le chargement du manifeste des licences a pris trop de temps.",
@@ -10562,7 +10560,6 @@
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Dernière",
-  "cbf6a6bbc17e75e1": "Affiche une notification quand un autre fil se termine, échoue ou attend une réponse ou une approbation pendant que l’app est active.",
   "83ca942c7163904f": "Regroupe les dépôts identiques de tous les environnements.",
   "e815f49e5abedcfd": "Demande confirmation avant de désépingler un fil.",
   "41210f99adeeba78": "Exige un second clic sur le bouton d’archivage du fil avant de l’archiver.",
@@ -10850,8 +10847,6 @@
   "cb147525a3215d7c": "pull request fusion fermée automatiquement barre latérale",
   "6fee244945243134": "pull request inactivité clôture automatique fusion fermeture barre latérale",
   "f1122dcb3209f91b": "fil délai activité barre latérale",
-  "c62e6427de46783e": "notification son alerte fin saisie approbation bureau",
-  "39267ba6064b8fac": "notification toast popup fin saisie approbation échec",
   "c32fde5fa4e76709": "langue traduction locale english anglais deutsch allemand español espagnol français french português portugais brasil brésilien chinois 中文 japonais 日本語 coréen 한국어 russe русский suédois swedish svenska sprache idioma langue 语言 言語 언어 язык",
   "6ebe7130c2aedf31": "horodatage horloge locale système navigateur os 12 heures 24 heures",
   "23f7dd84f1f777f0": "sortie jeton paragraphe mis en tampon attendre tour ancien",
@@ -12799,5 +12794,15 @@
   "27d76249d09eb69f": "Guide de revue prêt",
   "faa3bb26abb39c93": "Échec du guide de revue",
   "b7df38b7d8792d78": "Ouvrir le guide",
-  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue"
+  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
+  "2878d01cf8238bfe": "{name} completed",
+  "39f1ed62056e42f7": "{name} failed",
+  "578683dbac05a599": "{name} needs confirmation",
+  "f1bc4a614f9ab657": "{name} needs input",
+  "e930f65d1606dd38": "Open conversation",
+  "ef1557b84652d9cb": "System alerts when a thread or bot finishes, fails, or needs input or approval. Applies to this device while MX Code is open.",
+  "55ab5d9fff4444aa": "Thread and bot notifications",
+  "05a5981a45662d01": "Show a toast when another thread or bot finishes, fails, or needs input or approval while this app has focus.",
+  "55a2705cca03ca3c": "notification sound alert completion input approval desktop bot",
+  "826f765a74c995bd": "notification toast popup completion input approval failure bot"
 }

@@ -7,12 +7,17 @@ import {
 } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
-import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import type {
+  BotListResult,
+  EnvironmentId,
+  OrchestrationV2ThreadShell,
+  ThreadId,
+} from "@t3tools/contracts";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
-import type { AtomRegistry } from "effect/reactivity";
+import { AsyncResult, type AtomRegistry } from "effect/reactivity";
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -23,17 +28,31 @@ import {
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { isWindowsPlatform } from "../lib/utils";
 import { environmentSummaries } from "../state/presentation";
+import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { serverEnvironment } from "../state/server";
 import { environmentShell } from "../state/shell";
 import { environmentThreadShells } from "../state/threads";
 import {
   hasDesktopNotifications,
   hasNotificationSound,
+  notificationTag,
   playNotificationSound,
   setNotificationBadge,
   threadNotificationTag,
   unlockNotificationAudio,
 } from "../threadNotifications";
 import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
+import {
+  createBotNotificationGate,
+  isBotCollaborationArchived,
+  isBotDirectConversationArchived,
+  isBotDirectViewActive,
+  isBotDispatchViewActive,
+  readActiveNotificationView,
+  resolveBotDispatchClickTarget,
+  type ActiveNotificationView,
+  type BotNotificationEvent,
+} from "./BotNotificationCoordinator.logic";
 import { resolveSidebarThreadStatus, type SidebarThreadStatus } from "./Sidebar.logic";
 import {
   createThreadNotificationGate,
@@ -52,60 +71,88 @@ interface NotificationState extends ThreadNotificationObservation {
 
 type ToastId = ReturnType<typeof toastManager.add>;
 
+interface OpenToastEntry {
+  readonly environmentId: EnvironmentId;
+  readonly toastId: ToastId;
+  readonly threadKey?: string;
+  readonly matchesActive: (view: ActiveNotificationView) => boolean;
+  readonly isArchived?: () => boolean;
+}
+
+interface PendingDesktopNotification {
+  readonly environmentId: EnvironmentId;
+  readonly threadKey?: string;
+  readonly isArchived?: () => boolean;
+  readonly notification: Notification;
+}
+
 interface WatchedEnvironment {
   unsubscribe: () => void;
   previous: Map<ThreadId, NotificationState>;
   reconnecting: boolean;
+  latestBots: BotListResult;
   readonly gate: ReturnType<typeof createThreadNotificationGate<ThreadId>>;
+  readonly botGate: ReturnType<typeof createBotNotificationGate>;
 }
 
 /**
- * Turns thread status transitions in every connected environment into sounds, in-app toasts,
- * and desktop notifications, and keeps the dock badge in step with the unread ones.
+ * Turns thread and bot status transitions in every connected environment into sounds, in-app
+ * toasts, and desktop notifications, and keeps the dock badge in step with the unread ones.
  */
 export function startThreadNotifications(
   registry: AtomRegistry.AtomRegistry,
   router: AnyRouter,
 ): () => void {
-  const pending = new Map<
-    string,
-    { environmentId: EnvironmentId; threadId: ThreadId; notification: Notification }
-  >();
+  const pending = new Map<string, PendingDesktopNotification>();
   const watched = new Map<EnvironmentId, WatchedEnvironment>();
 
-  const trackNotification = (
-    environmentId: EnvironmentId,
-    threadId: ThreadId,
-    notification: Notification,
-  ) => {
-    pending.get(notification.tag)?.notification.close();
-    pending.set(notification.tag, { environmentId, threadId, notification });
+  const trackNotification = (entry: PendingDesktopNotification) => {
+    pending.get(entry.notification.tag)?.notification.close();
+    pending.set(entry.notification.tag, entry);
     setNotificationBadge(pending.size);
   };
-  // Toast ids by thread key, so hiding or opening a thread, or removing its environment, closes them.
-  const openToasts = new Map<string, Array<ToastId>>();
+  // Open toasts by logical key, so opening the conversation, archiving it, or removing its environment closes them.
+  const openToasts = new Map<string, Array<OpenToastEntry>>();
   const forgetToast = (key: string, toastId: ToastId) => {
-    const remaining = (openToasts.get(key) ?? []).filter((id) => id !== toastId);
+    const remaining = (openToasts.get(key) ?? []).filter((item) => item.toastId !== toastId);
     if (remaining.length === 0) openToasts.delete(key);
     else openToasts.set(key, remaining);
   };
-  const closeToasts = (shouldClose: (key: string) => boolean) => {
-    for (const [key, toastIds] of openToasts) {
-      if (!shouldClose(key)) continue;
-      for (const toastId of toastIds) toastManager.close(toastId);
-      openToasts.delete(key);
+  const closeToasts = (shouldClose: (key: string, item: OpenToastEntry) => boolean) => {
+    for (const [key, entries] of openToasts) {
+      const kept: OpenToastEntry[] = [];
+      for (const item of entries) {
+        if (shouldClose(key, item)) toastManager.close(item.toastId);
+        else kept.push(item);
+      }
+      if (kept.length === 0) openToasts.delete(key);
+      else openToasts.set(key, kept);
     }
   };
-  const activeThread = () =>
-    (router.state.matches.at(-1)?.params ?? {}) as {
-      environmentId?: EnvironmentId;
-      threadId?: ThreadId;
-    };
-  const closeOpenedThreadToasts = () => {
-    const { environmentId, threadId } = activeThread();
-    if (environmentId === undefined || threadId === undefined) return;
-    const opened = threadKey({ environmentId, threadId });
-    closeToasts((key) => key === opened);
+  const recordToast = (key: string, entry: OpenToastEntry) => {
+    openToasts.set(key, [...(openToasts.get(key) ?? []), entry]);
+  };
+  const activeView = () => readActiveNotificationView(router);
+  const botViewContext = (environmentId: EnvironmentId) => ({
+    primaryEnvironmentId: registry.get(primaryEnvironmentIdAtom),
+    bots: watched.get(environmentId)?.latestBots.bots ?? [],
+  });
+  const closeOpenedToasts = () => {
+    const view = activeView();
+    if (view.kind === "other") return;
+    closeToasts((_key, item) => item.matchesActive(view));
+  };
+  const closeArchivedBotPending = (environmentId: EnvironmentId) => {
+    closeToasts(
+      (_key, item) => item.environmentId === environmentId && item.isArchived?.() === true,
+    );
+    const count = pending.size;
+    for (const [tag, entry] of pending) {
+      if (entry.environmentId !== environmentId || entry.isArchived?.() !== true) continue;
+      entry.notification.close();
+      pending.delete(tag);
+    }
+    if (count !== pending.size) setNotificationBadge(pending.size);
   };
   // A notification shown before the tag filter turned on must not stay on screen. While hiding,
   // one whose thread left the live list (archived) cannot be judged, so it closes too.
@@ -114,11 +161,12 @@ export function startThreadNotifications(
     const live = registry.get(environmentThreadShells.anyEnvironmentHidingAtom)
       ? new Set(registry.get(environmentThreadShells.threadRefsAtom).map(threadKey))
       : null;
-    const shouldClose = (key: string) => hidden.has(key) || (live !== null && !live.has(key));
-    closeToasts(shouldClose);
+    const shouldClose = (key: string | undefined) =>
+      key !== undefined && (hidden.has(key) || (live !== null && !live.has(key)));
+    closeToasts((_key, item) => shouldClose(item.threadKey));
     const count = pending.size;
     for (const [tag, entry] of pending) {
-      if (!shouldClose(threadKey(entry))) continue;
+      if (!shouldClose(entry.threadKey)) continue;
       entry.notification.close();
       pending.delete(tag);
     }
@@ -130,20 +178,18 @@ export function startThreadNotifications(
     setNotificationBadge(0);
   };
 
+  const isWindowFocused = () => document.visibilityState === "visible" && document.hasFocus();
+
   const present = (
     environmentId: EnvironmentId,
     state: NotificationState,
     kind: ThreadNotificationKind,
   ) => {
     const { thread, status } = state;
-    if (
-      registry
-        .get(environmentThreadShells.hiddenThreadKeysAtom)
-        .has(threadKey({ environmentId, threadId: thread.id }))
-    )
-      return;
+    const currentThreadKey = threadKey({ environmentId, threadId: thread.id });
+    if (registry.get(environmentThreadShells.hiddenThreadKeysAtom).has(currentThreadKey)) return;
     const { notificationMode: mode, inAppNotificationsEnabled } = getClientSettings();
-    const active = activeThread();
+    const view = activeView();
     const title =
       kind === "completion"
         ? m(msg("Thread completed"))
@@ -163,13 +209,15 @@ export function startThreadNotifications(
     }
     if (
       inAppNotificationsEnabled &&
-      document.visibilityState === "visible" &&
-      document.hasFocus() &&
-      (active.environmentId !== environmentId || active.threadId !== thread.id)
+      isWindowFocused() &&
+      !(
+        view.kind === "thread" &&
+        view.environmentId === environmentId &&
+        view.threadId === thread.id
+      )
     ) {
-      const toastKey = threadKey({ environmentId, threadId: thread.id });
       const toastId: ToastId = toastManager.add({
-        onRemove: (): void => forgetToast(toastKey, toastId),
+        onRemove: (): void => forgetToast(currentThreadKey, toastId),
         type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
         title,
         description: thread.title,
@@ -199,12 +247,20 @@ export function startThreadNotifications(
           },
         },
       });
-      openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), toastId]);
+      recordToast(currentThreadKey, {
+        environmentId,
+        toastId,
+        threadKey: currentThreadKey,
+        matchesActive: (nextView) =>
+          nextView.kind === "thread" &&
+          nextView.environmentId === environmentId &&
+          nextView.threadId === thread.id,
+      });
       return;
     }
     if (
       !hasDesktopNotifications(mode) ||
-      (document.visibilityState === "visible" && document.hasFocus()) ||
+      isWindowFocused() ||
       typeof Notification === "undefined" ||
       Notification.permission !== "granted"
     )
@@ -217,7 +273,7 @@ export function startThreadNotifications(
         // Windows drops clicks after a toast moves into Notification Center.
         requireInteraction: kind === "completion" && isWindowsPlatform(navigator.platform),
       });
-      trackNotification(environmentId, thread.id, notification);
+      trackNotification({ environmentId, threadKey: currentThreadKey, notification });
       notification.addEventListener("click", () => {
         notification.close();
         window.focus();
@@ -226,6 +282,160 @@ export function startThreadNotifications(
           to: "/$environmentId/$threadId",
           params: { environmentId, threadId: thread.id },
         });
+      });
+    } catch {
+      // Some browsers expose Notification but reject desktop presentation.
+    }
+  };
+
+  const navigateForBotEvent = (event: BotNotificationEvent) => {
+    if (event.kind === "direct") {
+      void router.navigate({
+        to: "/bots/$botId",
+        params: { botId: event.botId },
+        search: { environmentId: event.environmentId, sessionId: event.sessionId },
+      });
+      return;
+    }
+    const envEntry = watched.get(event.environmentId);
+    const threads = new Map<ThreadId, OrchestrationV2ThreadShell>();
+    if (envEntry) {
+      for (const [threadId, state] of envEntry.previous) {
+        threads.set(threadId, state.raw);
+      }
+    }
+    const target = resolveBotDispatchClickTarget(event.environmentId, event.dispatch, {
+      bots: envEntry?.latestBots.bots ?? [],
+      threads,
+      defaultSessionTitle: m(msg("主对话")),
+    });
+    if (target.to === "/$environmentId/$threadId") {
+      void router.navigate({ to: target.to, params: target.params });
+      return;
+    }
+    void router.navigate({
+      to: target.to,
+      params: target.params,
+      search: target.search,
+    });
+  };
+
+  const presentBot = (event: BotNotificationEvent) => {
+    const view = activeView();
+    const focused = isWindowFocused();
+    const matchesActive = (nextView: ActiveNotificationView) => {
+      const ctx = botViewContext(event.environmentId);
+      return event.kind === "direct"
+        ? isBotDirectViewActive(
+            nextView,
+            {
+              environmentId: event.environmentId,
+              botId: event.botId,
+              sessionId: event.sessionId,
+            },
+            ctx,
+          )
+        : isBotDispatchViewActive(nextView, event.environmentId, event.dispatch, ctx);
+    };
+    if (focused && matchesActive(view)) return;
+
+    const { notificationMode: mode, inAppNotificationsEnabled } = getClientSettings();
+    const name = event.kind === "direct" ? event.botName : event.dispatch.botName;
+    const title =
+      event.status === "completed"
+        ? m(msg("{name} completed", { name }))
+        : event.status === "failed"
+          ? m(msg("{name} failed", { name }))
+          : event.status === "needs_confirmation"
+            ? m(msg("{name} needs confirmation", { name }))
+            : m(msg("{name} needs input", { name }));
+    const body = event.kind === "direct" ? event.sessionTitle : event.summary;
+    const isArchived = () => {
+      const envEntry = watched.get(event.environmentId);
+      if (!envEntry) return true;
+      return event.kind === "direct"
+        ? isBotDirectConversationArchived(
+            envEntry.latestBots.bots,
+            event.botId,
+            event.sessionId,
+            m(msg("主对话")),
+          )
+        : isBotCollaborationArchived(
+            envEntry.latestBots.dispatches ?? [],
+            event.dispatch.botId,
+            event.collaborationId,
+          );
+    };
+
+    if (hasNotificationSound(mode)) {
+      void playNotificationSound(event.soundKind, () =>
+        hasNotificationSound(getClientSettings().notificationMode),
+      );
+    }
+
+    if (inAppNotificationsEnabled && focused) {
+      const toastId: ToastId = toastManager.add({
+        onRemove: (): void => forgetToast(event.toastKey, toastId),
+        type:
+          event.status === "completed"
+            ? "success"
+            : event.status === "failed"
+              ? "error"
+              : "warning",
+        title,
+        description: body || undefined,
+        data: {
+          hideCopyButton: true,
+          leadingIcon:
+            event.status === "completed" ? (
+              <CircleCheckIcon aria-hidden className="size-4 text-success-foreground" />
+            ) : event.status === "failed" ? (
+              <CircleAlertIcon aria-hidden className="size-4 text-destructive-foreground" />
+            ) : event.status === "needs_confirmation" ? (
+              <ShieldQuestionIcon aria-hidden className="size-4 text-warning-foreground" />
+            ) : (
+              <MessageCircleQuestionIcon aria-hidden className="size-4 text-info-foreground" />
+            ),
+        },
+        actionProps: {
+          children: m(msg("Open conversation")),
+          onClick: () => {
+            toastManager.close(toastId);
+            navigateForBotEvent(event);
+          },
+        },
+      });
+      recordToast(event.toastKey, {
+        environmentId: event.environmentId,
+        toastId,
+        matchesActive,
+        isArchived,
+      });
+      return;
+    }
+
+    if (
+      !hasDesktopNotifications(mode) ||
+      focused ||
+      typeof Notification === "undefined" ||
+      Notification.permission !== "granted"
+    )
+      return;
+    try {
+      const notification = new Notification(title, {
+        body,
+        tag: notificationTag(event.tagKey),
+        silent: true,
+        // Windows drops clicks after a toast moves into Notification Center.
+        requireInteraction:
+          event.soundKind === "completion" && isWindowsPlatform(navigator.platform),
+      });
+      trackNotification({ environmentId: event.environmentId, isArchived, notification });
+      notification.addEventListener("click", () => {
+        notification.close();
+        window.focus();
+        void window.desktopBridge?.revealWindow().catch(() => undefined);
+        navigateForBotEvent(event);
       });
     } catch {
       // Some browsers expose Notification but reject desktop presentation.
@@ -317,10 +527,15 @@ export function startThreadNotifications(
     const entry: WatchedEnvironment = {
       previous: new Map(),
       reconnecting: false,
+      latestBots: { bots: [], dispatches: [] },
       unsubscribe: () => {},
       gate: createThreadNotificationGate<ThreadId>((threadId, kind) => {
         const state = entry.previous.get(threadId);
         if (state) present(environmentId, state, kind);
+      }),
+      botGate: createBotNotificationGate(environmentId, {
+        defaultSessionTitle: () => m(msg("主对话")),
+        notify: presentBot,
       }),
     };
     let threads: ReadonlyArray<OrchestrationV2ThreadShell> | null = null;
@@ -336,7 +551,21 @@ export function startThreadNotifications(
           return;
         }
         entry.reconnecting = true;
+        entry.botGate.setReconnecting();
         entry.gate.pause();
+      },
+      { immediate: true },
+    );
+    const unsubscribeBots = registry.subscribe(
+      serverEnvironment.botsLive({ environmentId, input: {} }),
+      (result) => {
+        if (!AsyncResult.isSuccess(result)) {
+          entry.botGate.setReconnecting();
+          return;
+        }
+        entry.latestBots = result.value;
+        entry.botGate.observe(result.value);
+        closeArchivedBotPending(environmentId);
       },
       { immediate: true },
     );
@@ -353,9 +582,11 @@ export function startThreadNotifications(
     );
     entry.unsubscribe = () => {
       unsubscribeShell();
+      unsubscribeBots();
       unsubscribeRequests();
       unsubscribeDelegated();
       entry.gate.clear();
+      entry.botGate.clear();
     };
     return entry;
   };
@@ -378,7 +609,7 @@ export function startThreadNotifications(
 
   const pruneRemovedEnvironments = () => {
     const activeIds = new Set(registry.get(environmentSummaries.environmentIdsAtom));
-    closeToasts((key) => !activeIds.has(parseThreadKey(key).environmentId));
+    closeToasts((_key, item) => !activeIds.has(item.environmentId));
     const count = pending.size;
     for (const [tag, entry] of pending) {
       if (activeIds.has(entry.environmentId)) continue;
@@ -439,7 +670,7 @@ export function startThreadNotifications(
     registry.subscribe(environmentThreadShells.anyEnvironmentHidingAtom, closeHiddenPending),
     registry.subscribe(environmentThreadShells.threadRefsAtom, closeHiddenPending),
   ];
-  const unsubscribeRoute = router.subscribe("onResolved", closeOpenedThreadToasts);
+  const unsubscribeRoute = router.subscribe("onResolved", closeOpenedToasts);
   onSettings();
 
   return () => {

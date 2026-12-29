@@ -9272,11 +9272,9 @@
       "c": "자세히 알아보기"
     }
   ],
-  "0b5df12d074f1d4f": "스레드가 완료되거나 실패하거나, 입력 또는 승인이 필요할 때 시스템 알림을 표시합니다. MX Code가 열려 있는 동안 이 기기에 적용됩니다.",
   "24a0ac9e7e55975c": "알림을 사용하려면 HTTPS로 접속한 지원 브라우저나 데스크톱 앱이 필요합니다. 소리만 사용하는 옵션은 계속 사용할 수 있습니다.",
   "6b0b1dd4d399d3c6": "이 브라우저에서는 알림을 사용할 수 없습니다. 소리만 사용하는 옵션은 계속 사용할 수 있습니다.",
   "42983a4d32f489cc": "브라우저 또는 시스템 설정에서 알림을 허용한 뒤 이 옵션을 다시 선택하세요. 소리만 사용하는 옵션은 계속 사용할 수 있습니다.",
-  "5403662e10d321d9": "스레드 알림",
   "a6b7c9465fe9a7f8": "라이선스 매니페스트 요청이 {status} 상태로 실패했습니다.",
   "037d111c1f1ec1f2": "라이선스 매니페스트를 불러올 수 없습니다.",
   "a317709af3d4e2bb": "라이선스 매니페스트를 불러오는 데 너무 오래 걸렸습니다.",
@@ -10521,7 +10519,6 @@
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "최신",
-  "cbf6a6bbc17e75e1": "이 앱이 활성 상태일 때 다른 스레드가 완료되거나 실패하거나, 입력 또는 승인이 필요하면 토스트 알림을 표시합니다.",
   "83ca942c7163904f": "여러 환경에 있는 같은 저장소를 하나로 묶어 표시합니다.",
   "e815f49e5abedcfd": "고정 섹션에서 스레드 고정을 해제하기 전에 확인을 요청합니다.",
   "41210f99adeeba78": "인라인 보관 버튼을 한 번 더 클릭해야 스레드가 보관됩니다.",
@@ -10809,8 +10806,6 @@
   "cb147525a3215d7c": "풀 리퀘스트 병합 닫힘 자동 사이드바",
   "6fee244945243134": "풀 리퀘스트 비활성 자동 정리 병합 닫기 사이드바",
   "f1122dcb3209f91b": "스레드 시간 제한 활동 사이드바",
-  "c62e6427de46783e": "알림 소리 경고 완료 입력 승인 데스크톱",
-  "39267ba6064b8fac": "알림 토스트 팝업 완료 입력 승인 실패",
   "c32fde5fa4e76709": "로캘 번역 언어 english 영어 deutsch 독일어 español 스페인어 français 프랑스어 português 포르투갈어 brasil 브라질 중국어 中文 일본어 日本語 한국어 korean русский 스웨덴어 swedish svenska 러시아어 sprache idioma langue 语言 言語 язык",
   "6ebe7130c2aedf31": "타임스탬프 시계 로캘 시스템 브라우저 OS 12시간 24시간",
   "23f7dd84f1f777f0": "출력 토큰 문단 버퍼링 대기 턴 레거시",
@@ -12737,5 +12732,15 @@
   "27d76249d09eb69f": "검토 가이드 준비됨",
   "faa3bb26abb39c93": "검토 가이드 실패",
   "b7df38b7d8792d78": "가이드 열기",
-  "9e91e9a77b664e4e": "검토 가이드를 시작할 수 없습니다"
+  "9e91e9a77b664e4e": "검토 가이드를 시작할 수 없습니다",
+  "2878d01cf8238bfe": "{name} completed",
+  "39f1ed62056e42f7": "{name} failed",
+  "578683dbac05a599": "{name} needs confirmation",
+  "f1bc4a614f9ab657": "{name} needs input",
+  "e930f65d1606dd38": "Open conversation",
+  "ef1557b84652d9cb": "System alerts when a thread or bot finishes, fails, or needs input or approval. Applies to this device while MX Code is open.",
+  "55ab5d9fff4444aa": "Thread and bot notifications",
+  "05a5981a45662d01": "Show a toast when another thread or bot finishes, fails, or needs input or approval while this app has focus.",
+  "55a2705cca03ca3c": "notification sound alert completion input approval desktop bot",
+  "826f765a74c995bd": "notification toast popup completion input approval failure bot"
 }

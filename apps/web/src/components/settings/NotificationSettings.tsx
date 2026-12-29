@@ -28,7 +28,7 @@ export function NotificationSettings() {
       description={
         permissionMessage ??
         gt(
-          "System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while MX Code is open.",
+          "System alerts when a thread or bot finishes, fails, or needs input or approval. Applies to this device while MX Code is open.",
         )
       }
       control={
@@ -80,7 +80,7 @@ export function NotificationSettings() {
           <SelectTrigger
             size="sm"
             className="w-full sm:w-56"
-            aria-label={gt("Thread notifications")}
+            aria-label={gt("Thread and bot notifications")}
           >
             <SelectValue>{m(NOTIFICATION_MODE_LABELS[mode])}</SelectValue>
           </SelectTrigger>

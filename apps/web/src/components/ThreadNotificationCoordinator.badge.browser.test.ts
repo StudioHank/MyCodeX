@@ -1,8 +1,16 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { EnvironmentId } from "@t3tools/contracts";
+import {
+  BotId,
+  BotSessionId,
+  EnvironmentId,
+  IsoDateTime,
+  MessageId,
+  ProjectId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { fakeTimers, stubGlobal } from "../../test/render";
@@ -14,6 +22,8 @@ const state = vi.hoisted(() => ({
   toast: vi.fn(),
   closeToast: vi.fn(),
   shells: null as unknown as { set: (id: string, value: unknown) => void },
+  bots: null as unknown as { set: (id: string, value: unknown) => void },
+  primaryEnvAtom: null as unknown as Atom.Writable<EnvironmentId | null, EnvironmentId | null>,
   navigate: vi.fn(),
   sound: vi.fn(),
   unlock: vi.fn(),
@@ -54,6 +64,27 @@ vi.mock(import("../state/presentation"), async (original) => {
     },
   };
 });
+vi.mock(import("../state/primaryEnvironment"), async (original) => {
+  const actual = await original();
+  const { Atom: ReactiveAtom } = await import("effect/reactivity");
+  const primaryEnvAtom = ReactiveAtom.make<EnvironmentId | null>(null);
+  state.primaryEnvAtom = primaryEnvAtom;
+  return {
+    ...actual,
+    primaryEnvironmentIdAtom: primaryEnvAtom as never,
+  };
+});
+vi.mock(import("../state/server"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      botsLive: (({ environmentId }: { environmentId: string }) =>
+        botsAtom(environmentId)) as never,
+    },
+  };
+});
 vi.mock(import("../state/threads"), async (original) => {
   const actual = await original();
   return {
@@ -89,10 +120,12 @@ import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 
 let registry: AtomRegistry.AtomRegistry;
 const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
+const botsAtom = Atom.family((_id: string) => Atom.make<unknown>(AsyncResult.initial()));
 const environmentIdsAtom = Atom.make<ReadonlyArray<string>>([]);
 const noRequestsAtom = Atom.make(new Map());
 const noDelegatedAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
 state.shells = { set: (id, value) => registry.set(shellAtom(id), value) };
+state.bots = { set: (id, value) => registry.set(botsAtom(id), value) };
 
 class TestNotification extends EventTarget {
   static permission = "granted";
@@ -201,8 +234,11 @@ function setup() {
   state.inApp = false;
   state.settingsListeners.clear();
   registry.set(environmentIdsAtom, ["one", "two"]);
+  registry.set(state.primaryEnvAtom, EnvironmentId.make("one"));
   state.shells.set("one", shell());
   state.shells.set("two", shell());
+  state.bots.set("one", AsyncResult.success({ bots: [], dispatches: [] }));
+  state.bots.set("two", AsyncResult.success({ bots: [], dispatches: [] }));
   focused = false;
   visibility = "visible";
   TestNotification.permission = "granted";
@@ -216,9 +252,9 @@ function setup() {
       .mockImplementation(() => visibility as DocumentVisibilityState),
   );
   const routeListeners = new Set<() => void>();
-  const route = { params: {} as Record<string, string> };
+  const route = { params: {} as Record<string, string>, search: {} as Record<string, unknown> };
   const router = {
-    state: { matches: [route] },
+    state: { matches: [route], location: { search: route.search } },
     navigate: state.navigate,
     subscribe: (_event: string, listener: () => void) => {
       routeListeners.add(listener);
@@ -232,6 +268,14 @@ function setup() {
     setEnvironmentIds: (ids: ReadonlyArray<string>) => testRegistry.set(environmentIdsAtom, ids),
     openThread: (environmentId: string, threadId: string) => {
       route.params = { environmentId, threadId };
+      route.search = {};
+      router.state.location.search = route.search;
+      for (const listener of routeListeners) listener();
+    },
+    openBot: (botId: string, search: Record<string, unknown> = {}) => {
+      route.params = { botId };
+      route.search = search;
+      router.state.location.search = search;
       for (const listener of routeListeners) listener();
     },
     changeSettings: () => {
@@ -466,4 +510,301 @@ it("opening a thread or removing its environment closes only its in-app toasts, 
   state.inApp = false;
   app.changeSettings();
   expect(state.closeToast.mock.calls.slice(3)).toEqual([["one-other"]]);
+});
+
+const BOT_ID = BotId.make("bot-ethan");
+const MAIN_SESS = BotSessionId.make("sess-main");
+const SIDE_SESS = BotSessionId.make("sess-side");
+const BOT_NOW = IsoDateTime.make("2026-09-13T07:00:00.000Z");
+const BOT_LATER = IsoDateTime.make("2026-09-13T07:01:00.000Z");
+
+function botRecord(
+  messages: Array<Record<string, unknown>> = [],
+  sideMessages: Array<Record<string, unknown>> = [],
+) {
+  return {
+    id: BOT_ID,
+    name: "Ethan",
+    avatarColor: "#3b82f6",
+    soul: "Engineer",
+    primaryModel: "codex:gpt-5",
+    paused: false,
+    workspaceDir: "/tmp/ethan",
+    knowledgeFiles: [],
+    triggers: [],
+    memories: [],
+    messages: [],
+    sessions: [
+      { id: MAIN_SESS, title: "Main chat", messages, createdAt: BOT_NOW, updatedAt: BOT_NOW },
+      {
+        id: SIDE_SESS,
+        title: "Side chat",
+        messages: sideMessages,
+        createdAt: BOT_LATER,
+        updatedAt: BOT_LATER,
+      },
+    ],
+    createdAt: BOT_NOW,
+    updatedAt: BOT_NOW,
+  };
+}
+
+it("shares badge count across thread and bot notifications, supports Windows click-to-source fallback, and clears on focus/disable", async () => {
+  await using app = setup();
+  state.mode = "notifications-and-sound";
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+  const revealWindow = vi.fn().mockResolvedValue(undefined);
+  using _bridge = stubGlobal("desktopBridge", {
+    revealWindow,
+    onNotificationBadgeClear: () => () => undefined,
+  });
+
+  state.shells.set("one", shell({ id: "src-thread", archivedAt: null }));
+  state.bots.set("one", AsyncResult.success({ bots: [botRecord()], dispatches: [] }));
+  app.start();
+
+  // Thread completes -> badge 1
+  state.shells.set(
+    "one",
+    shell({
+      id: "src-thread",
+      archivedAt: null,
+      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
+    }),
+  );
+  expect(state.badge).toHaveBeenLastCalledWith(1);
+
+  // Bot direct reply completes -> badge 2 + requireInteraction on Windows
+  state.bots.set(
+    "one",
+    AsyncResult.success({
+      bots: [
+        botRecord([
+          {
+            id: "m-1",
+            role: "bot",
+            sender: "Ethan",
+            text: "Done",
+            createdAt: BOT_NOW,
+            status: "completed",
+            completedAt: BOT_LATER,
+          },
+        ]),
+      ],
+      dispatches: [],
+    }),
+  );
+  expect(state.badge).toHaveBeenLastCalledWith(2);
+  const botNotice = TestNotification.sent[1]!;
+  expect(botNotice.title).toBe("Ethan completed");
+  expect(botNotice.options.body).toBe("Main chat");
+  expect(botNotice.options.requireInteraction).toBe(true);
+  expect(botNotice.tag.length).toBe(16);
+
+  // Bot dispatch completes; archive source thread before clicking -> falls back to bot collaboration view
+  const dispatch = {
+    id: "disp-1",
+    source: {
+      kind: "project" as const,
+      projectId: ProjectId.make("project"),
+      threadId: ThreadId.make("src-thread"),
+      messageId: MessageId.make("msg-1"),
+    },
+    botId: BOT_ID,
+    botName: "Ethan",
+    mode: "handoff" as const,
+    origin: "mention" as const,
+    summary: "Fix notification badge",
+    status: "completed" as const,
+    depth: 1,
+    callChain: [BOT_ID],
+    createdAt: BOT_NOW,
+    updatedAt: BOT_LATER,
+  };
+  state.bots.set(
+    "one",
+    AsyncResult.success({
+      bots: [
+        botRecord([
+          {
+            id: "m-1",
+            role: "bot",
+            sender: "Ethan",
+            text: "Done",
+            createdAt: BOT_NOW,
+            status: "completed",
+            completedAt: BOT_LATER,
+          },
+        ]),
+      ],
+      dispatches: [dispatch],
+    }),
+  );
+  expect(state.badge).toHaveBeenLastCalledWith(3);
+
+  state.shells.set("one", shell({ id: "src-thread", archivedAt: "2026-09-13T07:02:00.000Z" }));
+  TestNotification.sent[2]!.dispatchEvent(new Event("click"));
+  expect(revealWindow).toHaveBeenCalledTimes(1);
+  expect(state.navigate).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      to: "/bots/$botId",
+      params: { botId: BOT_ID },
+      search: expect.objectContaining({ environmentId: EnvironmentId.make("one") }),
+    }),
+  );
+
+  // Focus clears shared badge
+  window.dispatchEvent(new Event("focus"));
+  expect(state.badge).toHaveBeenLastCalledWith(0);
+});
+
+it("applies Combo A for bots: suppresses active view completely, shows and auto-closes in-app toasts on other views, and skips history on re-enable", async () => {
+  await using app = setup();
+  state.mode = "notifications-and-sound";
+  state.inApp = true;
+  focused = true;
+  state.toast.mockReturnValueOnce("bot-side-toast").mockReturnValueOnce("bot-collab-toast");
+  state.bots.set("one", AsyncResult.success({ bots: [botRecord()], dispatches: [] }));
+  app.start();
+
+  // Actively viewing main session -> suppressed completely (no toast, no sound, no desktop notification)
+  app.openBot(BOT_ID, { environmentId: "one" });
+  state.bots.set(
+    "one",
+    AsyncResult.success({
+      bots: [
+        botRecord([
+          {
+            id: "m-main",
+            role: "bot",
+            sender: "Ethan",
+            text: "Hi",
+            createdAt: BOT_NOW,
+            status: "completed",
+            completedAt: BOT_LATER,
+          },
+        ]),
+      ],
+      dispatches: [],
+    }),
+  );
+  expect(state.toast).not.toHaveBeenCalled();
+  expect(state.sound).not.toHaveBeenCalled();
+  expect(TestNotification.sent).toHaveLength(0);
+
+  // Side session completes while viewing main -> shows toast + plays completion sound
+  state.bots.set(
+    "one",
+    AsyncResult.success({
+      bots: [
+        botRecord(
+          [
+            {
+              id: "m-main",
+              role: "bot",
+              sender: "Ethan",
+              text: "Hi",
+              createdAt: BOT_NOW,
+              status: "completed",
+              completedAt: BOT_LATER,
+            },
+          ],
+          [
+            {
+              id: "m-side",
+              role: "bot",
+              sender: "Ethan",
+              text: "Side done",
+              createdAt: BOT_NOW,
+              status: "completed",
+              completedAt: BOT_LATER,
+            },
+          ],
+        ),
+      ],
+      dispatches: [],
+    }),
+  );
+  expect(state.toast).toHaveBeenCalledTimes(1);
+  expect(state.toast.mock.calls[0]?.[0]).toMatchObject({
+    title: "Ethan completed",
+    description: "Side chat",
+    type: "success",
+  });
+  expect(state.sound).toHaveBeenCalledTimes(1);
+
+  // Navigating to that side session auto-closes its toast
+  app.openBot(BOT_ID, { environmentId: "one", sessionId: SIDE_SESS });
+  expect(state.closeToast).toHaveBeenCalledWith("bot-side-toast");
+
+  // Collaboration failure while on side session -> error toast, auto-closed when opening source thread
+  state.bots.set(
+    "one",
+    AsyncResult.success({
+      bots: [
+        botRecord(
+          [
+            {
+              id: "m-main",
+              role: "bot",
+              sender: "Ethan",
+              text: "Hi",
+              createdAt: BOT_NOW,
+              status: "completed",
+              completedAt: BOT_LATER,
+            },
+          ],
+          [
+            {
+              id: "m-side",
+              role: "bot",
+              sender: "Ethan",
+              text: "Side done",
+              createdAt: BOT_NOW,
+              status: "completed",
+              completedAt: BOT_LATER,
+            },
+          ],
+        ),
+      ],
+      dispatches: [
+        {
+          id: "disp-fail",
+          source: {
+            kind: "project" as const,
+            projectId: ProjectId.make("project"),
+            threadId: ThreadId.make("thread"),
+            messageId: MessageId.make("msg-1"),
+          },
+          botId: BOT_ID,
+          botName: "Ethan",
+          mode: "handoff" as const,
+          origin: "tool" as const,
+          summary: "Check build failure",
+          status: "failed" as const,
+          depth: 1,
+          callChain: [BOT_ID],
+          createdAt: BOT_NOW,
+          updatedAt: BOT_LATER,
+        },
+      ],
+    }),
+  );
+  expect(state.toast).toHaveBeenCalledTimes(2);
+  expect(state.toast.mock.calls[1]?.[0]).toMatchObject({
+    title: "Ethan failed",
+    description: "Check build failure",
+    type: "error",
+  });
+  app.openThread("one", "thread");
+  expect(state.closeToast).toHaveBeenLastCalledWith("bot-collab-toast");
+
+  // Disabling then re-enabling does not replay already-settled bot items
+  state.mode = "off";
+  state.inApp = false;
+  app.changeSettings();
+  state.mode = "notifications";
+  state.inApp = true;
+  app.changeSettings();
+  expect(state.toast).toHaveBeenCalledTimes(2);
 });
