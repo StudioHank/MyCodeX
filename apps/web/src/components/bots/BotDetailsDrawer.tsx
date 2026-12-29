@@ -52,21 +52,14 @@ import { namedClipboardTarget, useCopyToClipboard } from "../../hooks/useCopyToC
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
-import { withImplicitFastModeDefault } from "@t3tools/shared/model";
-import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import { usePanelAnimationSettings } from "../../panelAnimations";
 import { providerInstanceEntriesFor } from "../../providerInstances";
-import { getProviderModelCapabilities } from "../../providerModels";
 import { useEnvironmentProviders } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import {
-  ComposerEffortColumn,
-  ComposerPickerFooter,
-  describeComposerEffort,
-} from "../chat/ComposerModelEffort";
+import { ComposerEffortColumn, ComposerPickerFooter } from "../chat/ComposerModelEffort";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
-import type { TraitsSelectionInput } from "../chat/TraitsPicker";
+import { buildBotModelSlot } from "./botModelOptions";
 import { RightPanelSheet } from "../RightPanelSheet";
 import {
   BOT_AVATAR_ACCEPT,
@@ -170,61 +163,50 @@ function BotModelsInspectorSubpage({
   const [reflectionDraft, setReflectionDraft] = useState(reflectionRef.model);
   const [clearingEvolvedSoul, setClearingEvolvedSoul] = useState(false);
 
-  const primaryModelOptions = getCustomModelOptionsByInstance(
-    unifiedSettings,
+  const primarySlot = buildBotModelSlot({
+    instanceId: primaryRef.instanceId,
+    model: primaryRef.model,
+    modelOptions: bot.primaryModelOptions,
+    entries,
     providers,
-    primaryRef.instanceId,
-    primaryRef.model,
-  );
-  const fallbackModelOptions = getCustomModelOptionsByInstance(
     unifiedSettings,
+    resolve: messages,
+    onModelOptionsChange: (nextOptions) => {
+      const normalized = nextOptions && nextOptions.length > 0 ? nextOptions : null;
+      void onSavePatch({ primaryModelOptions: normalized });
+    },
+  });
+  const fallbackSlot = buildBotModelSlot({
+    instanceId: fallbackRef.instanceId,
+    model: fallbackRef.model,
+    modelOptions: bot.fallbackModelOptions,
+    entries,
     providers,
-    fallbackRef.instanceId,
-    fallbackRef.model,
-  );
-  const reflectionModelOptions = getCustomModelOptionsByInstance(
     unifiedSettings,
+    resolve: messages,
+    onModelOptionsChange: (nextOptions) => {
+      const normalized = nextOptions && nextOptions.length > 0 ? nextOptions : null;
+      void onSavePatch({ fallbackModelOptions: normalized });
+    },
+  });
+  const reflectionSlot = buildBotModelSlot({
+    instanceId: reflectionRef.instanceId,
+    model: reflectionRef.model,
+    modelOptions: bot.reflectionModelOptions,
+    entries,
     providers,
-    reflectionRef.instanceId,
-    reflectionRef.model,
-  );
-  const primaryModelEntry =
-    entries.find((entry) => entry.instanceId === primaryRef.instanceId) ?? null;
-  const primaryProviderModels = primaryModelEntry?.models ?? [];
-  const primaryModelCaps = primaryModelEntry
-    ? getProviderModelCapabilities(
-        primaryProviderModels,
-        primaryRef.model,
-        primaryModelEntry.driverKind,
-      )
-    : null;
-  const effectivePrimaryModelOptions = primaryModelCaps
-    ? withImplicitFastModeDefault(primaryModelCaps, bot.primaryModelOptions)
-    : bot.primaryModelOptions;
-  const primaryTraitsInput: TraitsSelectionInput | null = primaryModelEntry
-    ? {
-        provider: primaryModelEntry.driverKind,
-        instanceId: primaryModelEntry.instanceId,
-        model: primaryRef.model,
-        models: primaryProviderModels,
-        modelOptions: effectivePrimaryModelOptions,
-        onModelOptionsChange: (nextOptions) => {
-          const normalized = nextOptions && nextOptions.length > 0 ? nextOptions : null;
-          void onSavePatch({ primaryModelOptions: normalized });
-        },
-      }
-    : null;
-  const primaryModelEffort = describeComposerEffort(
-    primaryTraitsInput,
-    unifiedSettings.effortDisplay,
-    "sm",
-    messages,
-  );
+    unifiedSettings,
+    resolve: messages,
+    onModelOptionsChange: (nextOptions) => {
+      const normalized = nextOptions && nextOptions.length > 0 ? nextOptions : null;
+      void onSavePatch({ reflectionModelOptions: normalized });
+    },
+  });
 
   const pickModel = (
     currentInstance: ProviderInstanceId,
     currentModel: string,
-    options: ReturnType<typeof getCustomModelOptionsByInstance>,
+    slot: ReturnType<typeof buildBotModelSlot>,
     onChange: (instanceId: ProviderInstanceId, model: string) => void,
     fallbackDraftValue: string,
     onFallbackDraftChange: (v: string) => void,
@@ -237,8 +219,13 @@ function BotModelsInspectorSubpage({
         model={currentModel}
         lockedProvider={null}
         instanceEntries={entries}
-        modelOptionsByInstance={options}
-        triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+        modelOptionsByInstance={slot.modelOptionsByInstance}
+        popupAlign="end"
+        triggerClassName={cn(SETTINGS_PICKER_TRIGGER_CLASSNAME, "group/model-trigger")}
+        triggerSuffix={slot.effort.suffix}
+        triggerDetail={slot.effort.detail}
+        effortColumn={<ComposerEffortColumn traits={slot.traitsInput} />}
+        footer={<ComposerPickerFooter traits={slot.traitsInput} />}
         onInstanceModelChange={onChange}
       />
     ) : (
@@ -280,13 +267,13 @@ function BotModelsInspectorSubpage({
                 model={primaryRef.model}
                 lockedProvider={null}
                 instanceEntries={entries}
-                modelOptionsByInstance={primaryModelOptions}
+                modelOptionsByInstance={primarySlot.modelOptionsByInstance}
                 popupAlign="end"
                 triggerClassName={cn(SETTINGS_PICKER_TRIGGER_CLASSNAME, "group/model-trigger")}
-                triggerSuffix={primaryModelEffort.suffix}
-                triggerDetail={primaryModelEffort.detail}
-                effortColumn={<ComposerEffortColumn traits={primaryTraitsInput} />}
-                footer={<ComposerPickerFooter traits={primaryTraitsInput} />}
+                triggerSuffix={primarySlot.effort.suffix}
+                triggerDetail={primarySlot.effort.detail}
+                effortColumn={<ComposerEffortColumn traits={primarySlot.traitsInput} />}
+                footer={<ComposerPickerFooter traits={primarySlot.traitsInput} />}
                 onInstanceModelChange={(instanceId, model) => {
                   const nextRef = encodeModelRef(instanceId, model);
                   if (!nextRef || nextRef === bot.primaryModel) return;
@@ -325,7 +312,7 @@ function BotModelsInspectorSubpage({
                       : bot.primaryModel;
                     void onSavePatch({ fallbackModel: target });
                   } else {
-                    void onSavePatch({ fallbackModel: null });
+                    void onSavePatch({ fallbackModel: null, fallbackModelOptions: null });
                   }
                 }}
               />
@@ -335,9 +322,12 @@ function BotModelsInspectorSubpage({
                 {pickModel(
                   fallbackRef.instanceId,
                   fallbackRef.model,
-                  fallbackModelOptions,
-                  (instanceId, model) =>
-                    void onSavePatch({ fallbackModel: encodeModelRef(instanceId, model) }),
+                  fallbackSlot,
+                  (instanceId, model) => {
+                    const nextRef = encodeModelRef(instanceId, model);
+                    if (!nextRef || nextRef === bot.fallbackModel) return;
+                    void onSavePatch({ fallbackModel: nextRef });
+                  },
                   fallbackDraft,
                   setFallbackDraft,
                   gt("备用模型名"),
@@ -391,7 +381,7 @@ function BotModelsInspectorSubpage({
                       : bot.primaryModel;
                     void onSavePatch({ reflectionModel: target });
                   } else {
-                    void onSavePatch({ reflectionModel: null });
+                    void onSavePatch({ reflectionModel: null, reflectionModelOptions: null });
                   }
                 }}
               />
@@ -401,9 +391,12 @@ function BotModelsInspectorSubpage({
                 {pickModel(
                   reflectionRef.instanceId,
                   reflectionRef.model,
-                  reflectionModelOptions,
-                  (instanceId, model) =>
-                    void onSavePatch({ reflectionModel: encodeModelRef(instanceId, model) }),
+                  reflectionSlot,
+                  (instanceId, model) => {
+                    const nextRef = encodeModelRef(instanceId, model);
+                    if (!nextRef || nextRef === bot.reflectionModel) return;
+                    void onSavePatch({ reflectionModel: nextRef });
+                  },
                   reflectionDraft,
                   setReflectionDraft,
                   gt("反思模型名"),

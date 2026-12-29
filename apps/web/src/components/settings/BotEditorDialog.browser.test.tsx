@@ -1,6 +1,14 @@
 import "~/index.css";
 
-import { BotId, EnvironmentId } from "@t3tools/contracts";
+import {
+  BotId,
+  DEFAULT_UNIFIED_SETTINGS,
+  EnvironmentId,
+  IsoDateTime,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -9,20 +17,21 @@ import { render } from "../../../test/render";
 const upsertBotSpy = vi.hoisted(() =>
   vi.fn(async () => ({ _tag: "Success" as const, value: { updatedCount: 1 } })),
 );
-
-vi.mock("@effect/atom-react", async (original) => ({
-  ...(await original()),
-  useAtomValue: () => null,
-}));
+const mockProviders = vi.hoisted(() => vi.fn<() => ServerProvider[]>(() => []));
 
 vi.mock("../../hooks/useSettings", async (original) => ({
   ...(await original()),
-  useEnvironmentSettings: () => ({}),
+  useEnvironmentSettings: () => ({ ...DEFAULT_UNIFIED_SETTINGS, effortDisplay: "label" as const }),
 }));
 
 vi.mock("../../state/environments", async (original) => ({
   ...(await original()),
-  useEnvironmentProviders: () => new Map(),
+  useEnvironmentProviders: () => {
+    const providers = mockProviders();
+    return providers.length > 0
+      ? new Map([[EnvironmentId.make("env-test"), providers]])
+      : new Map();
+  },
 }));
 
 vi.mock("../../state/use-atom-command", () => ({
@@ -90,6 +99,157 @@ describe("BotBulkModelsDialog", () => {
       input: { botIds: [BotId.make("Alpha")], fallbackModel: null },
     });
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("configures thinking level and fast mode for all three slots, clears stale options on model switch, and summarizes saved options", async () => {
+    upsertBotSpy.mockClear();
+    const environmentId = EnvironmentId.make("env-test");
+    const codexId = ProviderInstanceId.make("codex");
+    const now = IsoDateTime.make("2026-12-29T00:00:00.000Z");
+    mockProviders.mockReturnValue([
+      {
+        instanceId: codexId,
+        driver: ProviderDriverKind.make("codex"),
+        enabled: true,
+        installed: true,
+        version: "1.0.0",
+        status: "ready",
+        auth: { status: "authenticated" },
+        checkedAt: now,
+        slashCommands: [],
+        skills: [],
+        models: [
+          {
+            slug: "gpt-5.4",
+            name: "GPT-5.4",
+            isCustom: false,
+            capabilities: {
+              optionDescriptors: [
+                {
+                  id: "reasoningEffort",
+                  label: "Reasoning effort",
+                  type: "select",
+                  options: [
+                    { id: "low", label: "Low" },
+                    { id: "medium", label: "Medium", isDefault: true },
+                    { id: "high", label: "High" },
+                  ],
+                },
+                {
+                  id: "serviceTier",
+                  label: "Service tier",
+                  type: "select",
+                  options: [
+                    { id: "default", label: "Standard" },
+                    { id: "fast", label: "Fast" },
+                  ],
+                },
+              ],
+            },
+          },
+          {
+            slug: "gpt-plain",
+            name: "GPT Plain",
+            isCustom: false,
+            capabilities: { optionDescriptors: [] },
+          },
+        ],
+      },
+    ]);
+    const bots = [
+      {
+        id: BotId.make("Alpha"),
+        name: "Alpha",
+        avatarColor: "blue",
+        soul: "",
+        primaryModel: `${codexId}::gpt-5.4`,
+        primaryModelOptions: [
+          { id: "reasoningEffort", value: "high" },
+          { id: "serviceTier", value: "fast" },
+        ],
+        fallbackModel: `${codexId}::gpt-5.4`,
+        fallbackModelOptions: [{ id: "reasoningEffort", value: "medium" }],
+        reflectionModel: `${codexId}::gpt-5.4`,
+        reflectionModelOptions: [{ id: "reasoningEffort", value: "low" }],
+        paused: false,
+        workspaceDir: "/test",
+        knowledgeFiles: [],
+        triggers: [],
+        memories: [],
+        messages: [],
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ];
+    const onClose = vi.fn();
+    try {
+      await using _screen = await render(
+        <BotBulkModelsDialog environmentId={environmentId} bots={bots} onClose={onClose} />,
+      );
+
+      // BotModelSummary exposes saved effort & fast status for primary / fallback / reflection.
+      await expect.element(page.getByText("High").first()).toBeVisible();
+      await expect.element(page.getByText("Medium").first()).toBeVisible();
+      await expect.element(page.getByText("Low").first()).toBeVisible();
+      expect(document.querySelector("svg.lucide-zap")).not.toBeNull();
+
+      // Configure all three slots with unified composer model picker.
+      await page.getByRole("combobox", { name: "主执行模型" }).selectOptions("set");
+      await page.getByRole("combobox", { name: "撞限额备用模型" }).selectOptions("set");
+      await page.getByRole("combobox", { name: "反思模型" }).selectOptions("set");
+
+      const triggers = page.getByRole("button", { name: /GPT-5\.4/ }).all();
+      expect(triggers.length).toBe(3);
+
+      // Primary: High + Fast; then verify switching to plain clears options and hides footer.
+      await userEvent.click(triggers[0]!);
+      expect(document.querySelector("[data-composer-permissions-trigger]")).toBeNull();
+      await userEvent.click(page.getByRole("radio", { name: "High" }));
+      await userEvent.click(page.getByRole("radio", { name: "Fast" }));
+      await userEvent.click(page.getByRole("option", { name: /GPT Plain/ }));
+      await expect.element(page.getByRole("radio", { name: "Fast" })).not.toBeInTheDocument();
+      // Switch primary back to GPT-5.4 and pick High + Fast.
+      await userEvent.click(page.getByRole("option", { name: /GPT-5\.4/ }));
+      await userEvent.click(page.getByRole("radio", { name: "High" }));
+      await userEvent.click(page.getByRole("radio", { name: "Fast" }));
+      await userEvent.keyboard("{Escape}");
+      await expect.element(page.getByRole("radio", { name: "High" })).not.toBeInTheDocument();
+
+      // Fallback: Medium + Fast.
+      await userEvent.click(page.getByRole("button", { name: /GPT-5\.4/ }).nth(1));
+      await userEvent.click(page.getByRole("radio", { name: /Medium/ }));
+      await userEvent.click(page.getByRole("radio", { name: "Fast" }));
+      await userEvent.keyboard("{Escape}");
+      await expect.element(page.getByRole("radio", { name: /Medium/ })).not.toBeInTheDocument();
+
+      // Reflection: Low.
+      await userEvent.click(page.getByRole("button", { name: /GPT-5\.4/ }).nth(2));
+      await userEvent.click(page.getByRole("radio", { name: "Low" }));
+      await userEvent.keyboard("{Escape}");
+      await expect.element(page.getByRole("radio", { name: "Low" })).not.toBeInTheDocument();
+
+      await page.getByRole("button", { name: "应用到 1 个 Bot" }).click();
+      expect(upsertBotSpy).toHaveBeenCalledWith({
+        environmentId,
+        input: {
+          botIds: [BotId.make("Alpha")],
+          primaryModel: `${codexId}::gpt-5.4`,
+          primaryModelOptions: expect.arrayContaining([
+            { id: "reasoningEffort", value: "high" },
+            { id: "serviceTier", value: "fast" },
+          ]),
+          fallbackModel: `${codexId}::gpt-5.4`,
+          fallbackModelOptions: expect.arrayContaining([
+            { id: "reasoningEffort", value: "medium" },
+            { id: "serviceTier", value: "fast" },
+          ]),
+          reflectionModel: `${codexId}::gpt-5.4`,
+          reflectionModelOptions: expect.arrayContaining([{ id: "reasoningEffort", value: "low" }]),
+        },
+      });
+    } finally {
+      mockProviders.mockReturnValue([]);
+    }
   });
 });
 
@@ -207,5 +367,123 @@ describe("BotEditorDialog", () => {
       }),
     );
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("edits effort and fast mode for primary, fallback, and reflection models in BotEditorDialog", async () => {
+    upsertBotSpy.mockClear();
+    const environmentId = EnvironmentId.make("env-test");
+    const codexId = ProviderInstanceId.make("codex");
+    const now = IsoDateTime.make("2026-12-29T00:00:00.000Z");
+    mockProviders.mockReturnValue([
+      {
+        instanceId: codexId,
+        driver: ProviderDriverKind.make("codex"),
+        enabled: true,
+        installed: true,
+        version: "1.0.0",
+        status: "ready",
+        auth: { status: "authenticated" },
+        checkedAt: now,
+        slashCommands: [],
+        skills: [],
+        models: [
+          {
+            slug: "gpt-5.4",
+            name: "GPT-5.4",
+            isCustom: false,
+            capabilities: {
+              optionDescriptors: [
+                {
+                  id: "reasoningEffort",
+                  label: "Reasoning effort",
+                  type: "select",
+                  options: [
+                    { id: "low", label: "Low" },
+                    { id: "medium", label: "Medium", isDefault: true },
+                    { id: "high", label: "High" },
+                  ],
+                },
+                {
+                  id: "serviceTier",
+                  label: "Service tier",
+                  type: "select",
+                  options: [
+                    { id: "default", label: "Standard" },
+                    { id: "fast", label: "Fast" },
+                  ],
+                },
+              ],
+            },
+          },
+          {
+            slug: "gpt-plain",
+            name: "GPT Plain",
+            isCustom: false,
+            capabilities: { optionDescriptors: [] },
+          },
+        ],
+      },
+    ]);
+    const initial = {
+      id: BotId.make("bot_edit_opts"),
+      name: "Bob",
+      avatarColor: "blue",
+      soul: "开发",
+      primaryModel: `${codexId}::gpt-5.4`,
+      primaryModelOptions: [{ id: "reasoningEffort", value: "high" }],
+      fallbackModel: `${codexId}::gpt-5.4`,
+      fallbackModelOptions: [
+        { id: "reasoningEffort", value: "medium" },
+        { id: "serviceTier", value: "fast" },
+      ],
+      reflectionModel: `${codexId}::gpt-5.4`,
+      reflectionModelOptions: [{ id: "reasoningEffort", value: "low" }],
+      paused: false,
+      workspaceDir: "/test",
+      knowledgeFiles: [],
+      triggers: [],
+      memories: [],
+      messages: [],
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    const onClose = vi.fn();
+    try {
+      await using _screen = await render(
+        <BotEditorDialog environmentId={environmentId} initial={initial} onClose={onClose} />,
+      );
+
+      // Update fallback to Low + Fast, and switch reflection to plain (clearing options).
+      await userEvent.click(page.getByRole("button", { name: /GPT-5\.4/ }).nth(1));
+      await userEvent.click(page.getByRole("radio", { name: "Low" }));
+      await userEvent.keyboard("{Escape}");
+      await expect.element(page.getByRole("radio", { name: "Low" })).not.toBeInTheDocument();
+
+      await userEvent.click(page.getByRole("button", { name: /GPT-5\.4/ }).nth(2));
+      await userEvent.click(page.getByRole("option", { name: /GPT Plain/ }));
+      await userEvent.keyboard("{Escape}");
+      await expect.element(page.getByRole("listbox")).not.toBeInTheDocument();
+
+      await page.getByRole("button", { name: "保存修改" }).click();
+      expect(upsertBotSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          environmentId,
+          input: expect.objectContaining({
+            id: initial.id,
+            primaryModel: `${codexId}::gpt-5.4`,
+            primaryModelOptions: [{ id: "reasoningEffort", value: "high" }],
+            fallbackModel: `${codexId}::gpt-5.4`,
+            fallbackModelOptions: expect.arrayContaining([
+              { id: "reasoningEffort", value: "low" },
+              { id: "serviceTier", value: "fast" },
+            ]),
+            reflectionModel: `${codexId}::gpt-plain`,
+            reflectionModelOptions: null,
+          }),
+        }),
+      );
+    } finally {
+      mockProviders.mockReturnValue([]);
+    }
   });
 });

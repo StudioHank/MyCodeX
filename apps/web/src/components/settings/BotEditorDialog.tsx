@@ -4,20 +4,22 @@ import {
   type BotRecord,
   type EnvironmentId,
   type ProviderInstanceId,
+  type ProviderOptionSelection,
 } from "@t3tools/contracts";
-import { useGT, T, Var } from "gt-react";
+import { useGT, useMessages, T, Var } from "gt-react";
 import { CheckIcon, PlusIcon, UploadIcon, XIcon } from "lucide-react";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 
 import { cn } from "~/lib/utils";
-import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import { NO_PROVIDER_MODEL_SELECTION, providerInstanceEntriesFor } from "../../providerInstances";
 import { useEnvironmentProviders } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BotAvatar, BOT_MASCOT_IDS, isCustomBotAvatar } from "../bots/BotAvatar";
+import { buildBotModelSlot } from "../bots/botModelOptions";
+import { ComposerEffortColumn, ComposerPickerFooter } from "../chat/ComposerModelEffort";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { Button } from "../ui/button";
 import {
@@ -140,6 +142,7 @@ export function BotEditorDialog({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const providers = useEnvironmentProviders().get(environmentId) ?? EMPTY_SERVER_PROVIDERS;
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
   const upsertBot = useAtomCommand(serverEnvironment.upsertBot);
@@ -167,11 +170,17 @@ export function BotEditorDialog({
     initialPrimary.instanceId,
   );
   const [primaryModel, setPrimaryModel] = useState(initialPrimary.model);
+  const [primaryModelOptionSelections, setPrimaryModelOptionSelections] = useState<
+    ReadonlyArray<ProviderOptionSelection> | undefined
+  >(initial?.primaryModelOptions);
   const [enableFallback, setEnableFallback] = useState(Boolean(initial?.fallbackModel));
   const [fallbackInstanceId, setFallbackInstanceId] = useState<ProviderInstanceId>(
     initialFallback.instanceId,
   );
   const [fallbackModel, setFallbackModel] = useState(initialFallback.model);
+  const [fallbackModelOptionSelections, setFallbackModelOptionSelections] = useState<
+    ReadonlyArray<ProviderOptionSelection> | undefined
+  >(initial?.fallbackModelOptions);
   const initialReflection = decodeModelRef(initial?.reflectionModel, entries);
   const [autoEvolutionEnabled, setAutoEvolutionEnabled] = useState(
     initial?.autoEvolutionEnabled ?? true,
@@ -181,6 +190,9 @@ export function BotEditorDialog({
   );
   const [reflectionInstanceId, setReflectionInstanceId] = useState(initialReflection.instanceId);
   const [reflectionModel, setReflectionModel] = useState(initialReflection.model);
+  const [reflectionModelOptionSelections, setReflectionModelOptionSelections] = useState<
+    ReadonlyArray<ProviderOptionSelection> | undefined
+  >(initial?.reflectionModelOptions);
   const [evolvedSoul, setEvolvedSoul] = useState(initial?.evolvedSoul ?? "");
   const [clearingEvolvedSoul, setClearingEvolvedSoul] = useState(false);
 
@@ -225,25 +237,48 @@ export function BotEditorDialog({
     setAvatarError("");
   };
 
-  const primaryModelOptions = getCustomModelOptionsByInstance(
-    unifiedSettings,
+  const primarySlot = buildBotModelSlot({
+    instanceId: primaryInstanceId,
+    model: primaryModel,
+    modelOptions: primaryModelOptionSelections,
+    entries,
     providers,
-    primaryInstanceId,
-    primaryModel,
-  );
-  const fallbackModelOptions = getCustomModelOptionsByInstance(
     unifiedSettings,
+    resolve: messages,
+    onModelOptionsChange: (nextOptions) => {
+      setPrimaryModelOptionSelections(
+        nextOptions && nextOptions.length > 0 ? nextOptions : undefined,
+      );
+    },
+  });
+  const fallbackSlot = buildBotModelSlot({
+    instanceId: fallbackInstanceId,
+    model: fallbackModel,
+    modelOptions: fallbackModelOptionSelections,
+    entries,
     providers,
-    fallbackInstanceId,
-    fallbackModel,
-  );
-
-  const reflectionModelOptions = getCustomModelOptionsByInstance(
     unifiedSettings,
+    resolve: messages,
+    onModelOptionsChange: (nextOptions) => {
+      setFallbackModelOptionSelections(
+        nextOptions && nextOptions.length > 0 ? nextOptions : undefined,
+      );
+    },
+  });
+  const reflectionSlot = buildBotModelSlot({
+    instanceId: reflectionInstanceId,
+    model: reflectionModel,
+    modelOptions: reflectionModelOptionSelections,
+    entries,
     providers,
-    reflectionInstanceId,
-    reflectionModel,
-  );
+    unifiedSettings,
+    resolve: messages,
+    onModelOptionsChange: (nextOptions) => {
+      setReflectionModelOptionSelections(
+        nextOptions && nextOptions.length > 0 ? nextOptions : undefined,
+      );
+    },
+  });
 
   const handleClearEvolvedSoul = async () => {
     if (!initial) return;
@@ -274,14 +309,37 @@ export function BotEditorDialog({
         avatar,
         soul: soul.trim() || gt("协助团队处理日常研发、数据分析与知识答疑工作。"),
         primaryModel: encodeModelRef(primaryInstanceId, primaryModel),
+        ...(primaryModelOptionSelections?.length
+          ? { primaryModelOptions: primaryModelOptionSelections }
+          : initial
+            ? { primaryModelOptions: null }
+            : {}),
         autoEvolutionEnabled,
         reflectionModel:
           enableReflectionModel && reflectionModel.trim()
             ? encodeModelRef(reflectionInstanceId, reflectionModel)
             : null,
+        ...(enableReflectionModel && reflectionModel.trim()
+          ? reflectionModelOptionSelections?.length
+            ? { reflectionModelOptions: reflectionModelOptionSelections }
+            : initial
+              ? { reflectionModelOptions: null }
+              : {}
+          : initial
+            ? { reflectionModelOptions: null }
+            : {}),
         ...(enableFallback && fallbackModel.trim()
-          ? { fallbackModel: encodeModelRef(fallbackInstanceId, fallbackModel) }
-          : {}),
+          ? {
+              fallbackModel: encodeModelRef(fallbackInstanceId, fallbackModel),
+              ...(fallbackModelOptionSelections?.length
+                ? { fallbackModelOptions: fallbackModelOptionSelections }
+                : initial
+                  ? { fallbackModelOptions: null }
+                  : {}),
+            }
+          : initial
+            ? { fallbackModelOptions: null }
+            : {}),
       },
     });
     setSaving(false);
@@ -445,11 +503,21 @@ export function BotEditorDialog({
                       model={primaryModel}
                       lockedProvider={null}
                       instanceEntries={entries}
-                      modelOptionsByInstance={primaryModelOptions}
-                      triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                      modelOptionsByInstance={primarySlot.modelOptionsByInstance}
+                      popupAlign="end"
+                      triggerClassName={cn(
+                        SETTINGS_PICKER_TRIGGER_CLASSNAME,
+                        "group/model-trigger",
+                      )}
+                      triggerSuffix={primarySlot.effort.suffix}
+                      triggerDetail={primarySlot.effort.detail}
+                      effortColumn={<ComposerEffortColumn traits={primarySlot.traitsInput} />}
+                      footer={<ComposerPickerFooter traits={primarySlot.traitsInput} />}
                       onInstanceModelChange={(instanceId, model) => {
+                        if (instanceId === primaryInstanceId && model === primaryModel) return;
                         setPrimaryInstanceId(instanceId);
                         setPrimaryModel(model);
+                        setPrimaryModelOptionSelections(undefined);
                       }}
                     />
                   ) : (
@@ -457,7 +525,13 @@ export function BotEditorDialog({
                       className="max-w-xs"
                       value={primaryModel}
                       placeholder={gt("输入模型名（如 claude-sonnet）")}
-                      onChange={(e) => setPrimaryModel(e.target.value)}
+                      onChange={(e) => {
+                        const nextModel = e.target.value;
+                        if (nextModel !== primaryModel) {
+                          setPrimaryModelOptionSelections(undefined);
+                        }
+                        setPrimaryModel(nextModel);
+                      }}
                     />
                   )}
                 </div>
@@ -481,11 +555,21 @@ export function BotEditorDialog({
                         model={fallbackModel}
                         lockedProvider={null}
                         instanceEntries={entries}
-                        modelOptionsByInstance={fallbackModelOptions}
-                        triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                        modelOptionsByInstance={fallbackSlot.modelOptionsByInstance}
+                        popupAlign="end"
+                        triggerClassName={cn(
+                          SETTINGS_PICKER_TRIGGER_CLASSNAME,
+                          "group/model-trigger",
+                        )}
+                        triggerSuffix={fallbackSlot.effort.suffix}
+                        triggerDetail={fallbackSlot.effort.detail}
+                        effortColumn={<ComposerEffortColumn traits={fallbackSlot.traitsInput} />}
+                        footer={<ComposerPickerFooter traits={fallbackSlot.traitsInput} />}
                         onInstanceModelChange={(instanceId, model) => {
+                          if (instanceId === fallbackInstanceId && model === fallbackModel) return;
                           setFallbackInstanceId(instanceId);
                           setFallbackModel(model);
+                          setFallbackModelOptionSelections(undefined);
                         }}
                       />
                     ) : (
@@ -493,7 +577,13 @@ export function BotEditorDialog({
                         className="max-w-xs"
                         value={fallbackModel}
                         placeholder={gt("备用模型名")}
-                        onChange={(e) => setFallbackModel(e.target.value)}
+                        onChange={(e) => {
+                          const nextModel = e.target.value;
+                          if (nextModel !== fallbackModel) {
+                            setFallbackModelOptionSelections(undefined);
+                          }
+                          setFallbackModel(nextModel);
+                        }}
                       />
                     )
                   ) : null}
@@ -551,18 +641,36 @@ export function BotEditorDialog({
                       model={reflectionModel}
                       lockedProvider={null}
                       instanceEntries={entries}
-                      modelOptionsByInstance={reflectionModelOptions}
-                      triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                      modelOptionsByInstance={reflectionSlot.modelOptionsByInstance}
+                      popupAlign="end"
+                      triggerClassName={cn(
+                        SETTINGS_PICKER_TRIGGER_CLASSNAME,
+                        "group/model-trigger",
+                      )}
+                      triggerSuffix={reflectionSlot.effort.suffix}
+                      triggerDetail={reflectionSlot.effort.detail}
+                      effortColumn={<ComposerEffortColumn traits={reflectionSlot.traitsInput} />}
+                      footer={<ComposerPickerFooter traits={reflectionSlot.traitsInput} />}
                       onInstanceModelChange={(instanceId, model) => {
+                        if (instanceId === reflectionInstanceId && model === reflectionModel) {
+                          return;
+                        }
                         setReflectionInstanceId(instanceId);
                         setReflectionModel(model);
+                        setReflectionModelOptionSelections(undefined);
                       }}
                     />
                   ) : (
                     <Input
                       aria-label={gt("Reflection model")}
                       value={reflectionModel}
-                      onChange={(event) => setReflectionModel(event.target.value)}
+                      onChange={(event) => {
+                        const nextModel = event.target.value;
+                        if (nextModel !== reflectionModel) {
+                          setReflectionModelOptionSelections(undefined);
+                        }
+                        setReflectionModel(nextModel);
+                      }}
                     />
                   ))}
               </div>

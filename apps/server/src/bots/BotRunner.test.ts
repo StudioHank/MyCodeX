@@ -3876,3 +3876,300 @@ it.effect(
       }).pipe(Effect.provide(appLayer));
     }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "forwards fallbackModelOptions and reflectionModelOptions to their own slots and ignores them for text generators",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-bot-slot-opts-run-" });
+      const primaryInstId = ProviderInstanceId.make("codex-primary");
+      const fallbackInstId = ProviderInstanceId.make("claude-fallback");
+      const reflectionInstId = ProviderInstanceId.make("codex-reflection");
+      const textGenInstId = ProviderInstanceId.make("openai-compat-reflect");
+
+      const serverConfigLayer = ServerConfig.layerTest(baseDir, baseDir).pipe(
+        Layer.provide(NodeServices.layer),
+      );
+      const botServiceLayer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
+        Layer.provideMerge(serverConfigLayer),
+        Layer.provideMerge(NodeCrypto.layer),
+        Layer.provideMerge(NodeServices.layer),
+      );
+      const settingsLayer = ServerSettings.ServerSettingsService.layerTest({
+        textGenerators: {
+          [textGenInstId]: {
+            enabled: true,
+            kind: "openaiCompatible",
+            baseUrl: "https://example.invalid/v1",
+            apiKey: SecretReference.make({
+              provider: SecretProviderId.make("env"),
+              reference: "TEST_KEY_REFLECT",
+            }),
+          },
+        },
+      });
+      const projectionLayer = Layer.mock(ProjectionStoreV2)({
+        getThreadSnapshot: () => Effect.die("unused"),
+      });
+
+      const recordedTurns: Array<{
+        readonly instanceId: ProviderInstanceId;
+        readonly model: string;
+        readonly options: ModelSelection["options"];
+        readonly reflection: boolean;
+      }> = [];
+      let failPrimary = true;
+      let textGenCalled = false;
+
+      const makeInstance = (instanceId: ProviderInstanceId, driverName: string) => {
+        const driver = ProviderDriverKind.make(driverName);
+        const adapter = {
+          openSession: ({
+            threadId,
+            providerSessionId,
+            runtimePolicy,
+          }: ProviderAdapter.ProviderAdapterV2OpenSessionInput) =>
+            Effect.gen(function* () {
+              const pubsub = yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+              const now = yield* DateTime.now;
+              const providerThreadId = ProviderThreadId.make(`pth:${threadId}`);
+              const providerTurnId = ProviderTurnId.make(`pturn:${threadId}`);
+              const isReflection =
+                runtimePolicy.interactionMode === "default" &&
+                threadId.startsWith("bot:") &&
+                !threadId.includes("dispatch");
+              if (instanceId === primaryInstId && failPrimary) {
+                return yield* Effect.fail({ message: "429 rate limit exceeded" } as never);
+              }
+              return {
+                providerSessionId,
+                events: Stream.fromPubSub(pubsub),
+                subscribeEvents: Effect.gen(function* () {
+                  const sub = yield* PubSub.subscribe(pubsub);
+                  return { events: Stream.fromSubscription(sub), close: Effect.void };
+                }),
+                ensureThread: () =>
+                  Effect.succeed({
+                    id: providerThreadId,
+                    driver,
+                    providerInstanceId: instanceId,
+                    providerSessionId,
+                    appThreadId: threadId,
+                    ownerNodeId: null,
+                    nativeThreadRef: null,
+                    nativeConversationHeadRef: null,
+                    status: "active" as const,
+                    firstRunOrdinal: 1,
+                    lastRunOrdinal: 1,
+                    handoffIds: [],
+                    forkedFrom: null,
+                    createdAt: now,
+                    updatedAt: now,
+                  }),
+                resumeThread: () => Effect.die("unused"),
+                startTurn: (turnInput: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+                  Effect.gen(function* () {
+                    const replyText =
+                      turnInput.message.text.includes("Reflection") ||
+                      turnInput.message.text.includes("memoryOps") ||
+                      turnInput.message.text.includes("JSON")
+                        ? '{"memoryOps":[],"knowledgeOps":[]}'
+                        : `reply:${instanceId}`;
+                    recordedTurns.push({
+                      instanceId: turnInput.modelSelection.instanceId,
+                      model: turnInput.modelSelection.model,
+                      options: turnInput.modelSelection.options,
+                      reflection: isReflection && replyText.startsWith("{"),
+                    });
+                    yield* Effect.forkDetach(
+                      Effect.gen(function* () {
+                        yield* PubSub.publish(pubsub, {
+                          type: "message.updated",
+                          driver,
+                          message: {
+                            id: MessageId.make(`assistant:${turnInput.message.messageId}`),
+                            threadId,
+                            runId: turnInput.runId,
+                            nodeId: turnInput.rootNodeId,
+                            role: "assistant",
+                            createdBy: "agent",
+                            creationSource: "provider",
+                            text: replyText,
+                            attachments: [],
+                            streaming: false,
+                            createdAt: now,
+                            updatedAt: now,
+                          },
+                        });
+                        yield* PubSub.publish(pubsub, {
+                          type: "turn.terminal",
+                          driver,
+                          providerThreadId,
+                          providerTurnId,
+                          runOrdinal: 1 as never,
+                          status: "completed",
+                          failure: null,
+                          threadDisposition: "reusable",
+                        });
+                      }),
+                    );
+                  }),
+                interruptTurn: () => Effect.void,
+                respondToRuntimeRequest: () => Effect.void,
+                readThreadSnapshot: () => Effect.die("unused"),
+                rollbackThread: () => Effect.die("unused"),
+                forkThread: () => Effect.die("unused"),
+              };
+            }),
+        } as unknown as ProviderAdapter.ProviderAdapterV2["Service"];
+        return {
+          instanceId,
+          driverKind: driver,
+          enabled: true,
+          orchestrationAdapter: adapter,
+        } as unknown as ProviderInstance;
+      };
+
+      const instances = [
+        makeInstance(primaryInstId, "codex"),
+        makeInstance(fallbackInstId, "claudeAgent"),
+        makeInstance(reflectionInstId, "codex"),
+      ];
+      const providerLayer = Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+        listInstances: Effect.succeed(instances),
+        getInstance: (id) => Effect.succeed(instances.find((item) => item.instanceId === id)),
+      });
+      const textGeneratorsLayer = Layer.mock(TextGenerators.TextGenerators)({
+        generatePrompt: () => {
+          textGenCalled = true;
+          return Effect.succeed('{"memoryOps":[],"knowledgeOps":[]}');
+        },
+      });
+
+      const appLayer = BotRunner.layer.pipe(
+        Layer.provideMerge(BotToolRelay.layer.pipe(Layer.provide(botServiceLayer))),
+        Layer.provideMerge(botServiceLayer),
+        Layer.provideMerge(providerLayer),
+        Layer.provideMerge(textGeneratorsLayer),
+        Layer.provideMerge(settingsLayer),
+        Layer.provideMerge(McpProviderSessions.layer),
+        Layer.provideMerge(projectionLayer),
+        Layer.provideMerge(NodeCrypto.layer),
+        Layer.provideMerge(NodeServices.layer),
+      );
+
+      yield* Effect.gen(function* () {
+        yield* BotRunner;
+        const bots = yield* BotService;
+        const created = yield* bots.upsert({
+          name: "SlotOpts",
+          soul: "测试",
+          primaryModel: `${primaryInstId}::gpt-primary`,
+          primaryModelOptions: [{ id: "reasoningEffort", value: "xhigh" }],
+          fallbackModel: `${fallbackInstId}::claude-fallback`,
+          fallbackModelOptions: [
+            { id: "effort", value: "medium" },
+            { id: "fastMode", value: true },
+          ],
+          reflectionModel: `${reflectionInstId}::gpt-reflect`,
+          reflectionModelOptions: [{ id: "reasoningEffort", value: "low" }],
+        });
+
+        // 1. Direct turn falls back to fallback model with fallbackModelOptions (not primaryModelOptions).
+        const sent = yield* bots.sendMessage({
+          botId: created.bot.id,
+          text: "hello fallback",
+        });
+        assert.strictEqual(sent.bot.messages.at(-1)?.text, `reply:${fallbackInstId}`);
+        assert.deepStrictEqual(recordedTurns.at(-1)?.options, [
+          { id: "effort", value: "medium" },
+          { id: "fastMode", value: true },
+        ]);
+
+        // 2. Dispatch turn falls back to fallback model with fallbackModelOptions (not primaryModelOptions).
+        const dispatched = yield* bots.dispatch({
+          botIds: [created.bot.id],
+          mode: "ask",
+          origin: "tool",
+          sender: BOT_OWNER_SENDER,
+          request: "dispatch fallback",
+          context: makeBotContextPack({
+            source: {
+              kind: "project",
+              projectId: ProjectId.make("proj_slot_opts"),
+              threadId: ThreadId.make("thread_slot_opts"),
+              messageId: MessageId.make("m-src"),
+            },
+            title: "dispatch test",
+            messages: [],
+          }),
+        });
+        assert.strictEqual(dispatched.length, 1);
+        const dispatchSettled = yield* bots.subscribeList().pipe(
+          Stream.filter(
+            ({ dispatches }) =>
+              dispatches?.some((d) => d.id === dispatched[0]!.id && d.status === "completed") ===
+              true,
+          ),
+          Stream.runHead,
+        );
+        assert.strictEqual(dispatchSettled._tag, "Some");
+        assert.strictEqual(recordedTurns.at(-1)?.instanceId, fallbackInstId);
+        assert.deepStrictEqual(recordedTurns.at(-1)?.options, [
+          { id: "effort", value: "medium" },
+          { id: "fastMode", value: true },
+        ]);
+
+        // 3. Manual reflection uses reflectionModel with reflectionModelOptions.
+        yield* bots.triggerReflection({ botId: created.bot.id });
+        assert.strictEqual(recordedTurns.at(-1)?.instanceId, reflectionInstId);
+        assert.deepStrictEqual(recordedTurns.at(-1)?.options, [
+          { id: "reasoningEffort", value: "low" },
+        ]);
+
+        // 4. Clearing reflectionModel makes reflection fall back to fallbackModel with fallbackModelOptions.
+        yield* bots.upsert({
+          id: created.bot.id,
+          name: "SlotOpts",
+          soul: "测试",
+          primaryModel: `${primaryInstId}::gpt-primary`,
+          fallbackModel: `${fallbackInstId}::claude-fallback`,
+          reflectionModel: null,
+        });
+        yield* bots.sendMessage({
+          botId: created.bot.id,
+          text: "fresh turn for fallback reflection",
+        });
+        const beforeFallbackReflect = recordedTurns.length;
+        yield* bots.triggerReflection({ botId: created.bot.id });
+        assert.isAbove(recordedTurns.length, beforeFallbackReflect);
+        assert.strictEqual(recordedTurns.at(-1)?.instanceId, fallbackInstId);
+        assert.deepStrictEqual(recordedTurns.at(-1)?.options, [
+          { id: "effort", value: "medium" },
+          { id: "fastMode", value: true },
+        ]);
+
+        // 5. TextGenerator reflection model safely ignores modelOptions without failing.
+        failPrimary = false;
+        yield* bots.upsert({
+          id: created.bot.id,
+          name: "SlotOpts",
+          soul: "测试",
+          primaryModel: `${primaryInstId}::gpt-primary`,
+          fallbackModel: `${fallbackInstId}::claude-fallback`,
+          reflectionModel: `${textGenInstId}::gpt-4o-mini`,
+          reflectionModelOptions: [{ id: "reasoningEffort", value: "low" }],
+        });
+        yield* bots.sendMessage({
+          botId: created.bot.id,
+          text: "fresh turn for textgen reflection",
+        });
+        yield* bots.triggerReflection({ botId: created.bot.id });
+        assert.isTrue(textGenCalled);
+
+        yield* bots.remove({ id: created.bot.id });
+      }).pipe(Effect.provide(appLayer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);

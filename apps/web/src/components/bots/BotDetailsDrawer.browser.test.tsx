@@ -412,3 +412,145 @@ it("aligns effort and Fast controls for primary model in the details drawer and 
   );
   mockProviders.mockReturnValue([]);
 });
+
+it("lets users configure effort and fast mode for fallback and reflection models in BotDetailsDrawer", async () => {
+  const envId = EnvironmentId.make("env-test");
+  const instanceId = ProviderInstanceId.make("codex-drawer-all");
+  const now = IsoDateTime.make("2026-12-29T09:00:00.000Z");
+  mockProviders.mockReturnValue([
+    {
+      instanceId,
+      driver: ProviderDriverKind.make("codex"),
+      enabled: true,
+      installed: true,
+      version: "1.0.0",
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: now,
+      slashCommands: [],
+      skills: [],
+      models: [
+        {
+          slug: "gpt-5.4",
+          name: "GPT-5.4",
+          isCustom: false,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "reasoningEffort",
+                label: "Reasoning effort",
+                type: "select",
+                options: [
+                  { id: "low", label: "Low" },
+                  { id: "high", label: "High" },
+                ],
+              },
+              {
+                id: "serviceTier",
+                label: "Service tier",
+                type: "select",
+                options: [
+                  { id: "default", label: "Standard" },
+                  { id: "fast", label: "Fast" },
+                ],
+              },
+            ],
+          },
+        },
+        {
+          slug: "gpt-plain",
+          name: "GPT Plain",
+          isCustom: false,
+          capabilities: { optionDescriptors: [] },
+        },
+      ],
+    },
+  ]);
+
+  const bot: BotRecord = {
+    ...createTestBot(),
+    primaryModel: `${instanceId}::gpt-5.4`,
+    fallbackModel: `${instanceId}::gpt-5.4`,
+    reflectionModel: `${instanceId}::gpt-5.4`,
+  };
+  const onUpdateBot = vi.fn(async () => true);
+
+  try {
+    await using screen = await render(
+      <BotDetailsDrawer
+        open
+        environmentId={envId}
+        onClose={() => {}}
+        bot={bot}
+        dispatches={[]}
+        onAddKnowledge={async () => false}
+        onUndoMemory={async () => {}}
+        onUpdateBot={onUpdateBot}
+        animationDurationMs={0}
+      />,
+    );
+
+    await page.getByRole("button", { name: /主模型/ }).click();
+
+    // Fallback picker (2nd trigger) exposes effort & speed controls.
+    await userEvent.click(page.getByRole("button", { name: /GPT-5\.4/ }).nth(1));
+    await userEvent.click(page.getByRole("radio", { name: "High" }));
+    expect(onUpdateBot).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        fallbackModel: `${instanceId}::gpt-5.4`,
+        fallbackModelOptions: expect.arrayContaining([{ id: "reasoningEffort", value: "high" }]),
+      }),
+    );
+    await userEvent.click(page.getByRole("radio", { name: "Fast" }));
+    expect(onUpdateBot).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        fallbackModel: `${instanceId}::gpt-5.4`,
+        fallbackModelOptions: expect.arrayContaining([{ id: "serviceTier", value: "fast" }]),
+      }),
+    );
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("radio", { name: "Low" })).not.toBeInTheDocument();
+
+    // Reflection picker (3rd trigger) exposes effort & speed controls.
+    await userEvent.click(page.getByRole("button", { name: /GPT-5\.4/ }).nth(2));
+    await userEvent.click(page.getByRole("radio", { name: "Low" }));
+    expect(onUpdateBot).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        reflectionModel: `${instanceId}::gpt-5.4`,
+        reflectionModelOptions: expect.arrayContaining([{ id: "reasoningEffort", value: "low" }]),
+      }),
+    );
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("radio", { name: "Low" })).not.toBeInTheDocument();
+
+    // Toggling fallback switch off clears fallbackModelOptions.
+    await screen.rerender(
+      <BotDetailsDrawer
+        open
+        environmentId={envId}
+        onClose={() => {}}
+        bot={{
+          ...bot,
+          fallbackModelOptions: [
+            { id: "reasoningEffort", value: "high" },
+            { id: "serviceTier", value: "fast" },
+          ],
+          reflectionModelOptions: [{ id: "reasoningEffort", value: "low" }],
+        }}
+        dispatches={[]}
+        onAddKnowledge={async () => false}
+        onUndoMemory={async () => {}}
+        onUpdateBot={onUpdateBot}
+        animationDurationMs={0}
+      />,
+    );
+    await userEvent.click(page.getByRole("switch", { name: "启用撞限额备用模型" }));
+    expect(onUpdateBot).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        fallbackModelOptions: null,
+      }),
+    );
+  } finally {
+    mockProviders.mockReturnValue([]);
+  }
+});

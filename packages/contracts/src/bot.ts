@@ -341,7 +341,9 @@ export const BotRecord = Schema.Struct({
   primaryModel: TrimmedNonEmptyString,
   primaryModelOptions: Schema.optional(Schema.Array(ProviderOptionSelection)),
   fallbackModel: Schema.optional(TrimmedNonEmptyString),
+  fallbackModelOptions: Schema.optional(Schema.Array(ProviderOptionSelection)),
   reflectionModel: Schema.optional(TrimmedNonEmptyString),
+  reflectionModelOptions: Schema.optional(Schema.Array(ProviderOptionSelection)),
   autoEvolutionEnabled: Schema.optional(Schema.Boolean),
   evolvedSoul: Schema.optional(Schema.String),
   evolutionEvents: Schema.optional(Schema.Array(BotEvolutionEventSummary)),
@@ -377,7 +379,9 @@ export const BotUpsertInput = Schema.Struct({
   primaryModel: TrimmedNonEmptyString,
   primaryModelOptions: Schema.optional(Schema.NullOr(Schema.Array(ProviderOptionSelection))),
   fallbackModel: Schema.optional(TrimmedNonEmptyString),
+  fallbackModelOptions: Schema.optional(Schema.NullOr(Schema.Array(ProviderOptionSelection))),
   reflectionModel: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  reflectionModelOptions: Schema.optional(Schema.NullOr(Schema.Array(ProviderOptionSelection))),
   autoEvolutionEnabled: Schema.optional(Schema.Boolean),
 });
 export type BotUpsertInput = typeof BotUpsertInput.Type;
@@ -390,8 +394,11 @@ export type BotMutationResult = typeof BotMutationResult.Type;
 export const BotBulkUpdateModelsInput = Schema.Struct({
   botIds: Schema.Array(BotId),
   primaryModel: Schema.optional(TrimmedNonEmptyString),
+  primaryModelOptions: Schema.optional(Schema.NullOr(Schema.Array(ProviderOptionSelection))),
   fallbackModel: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  fallbackModelOptions: Schema.optional(Schema.NullOr(Schema.Array(ProviderOptionSelection))),
   reflectionModel: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  reflectionModelOptions: Schema.optional(Schema.NullOr(Schema.Array(ProviderOptionSelection))),
 });
 export type BotBulkUpdateModelsInput = typeof BotBulkUpdateModelsInput.Type;
 

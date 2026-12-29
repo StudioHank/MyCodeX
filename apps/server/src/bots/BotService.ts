@@ -77,6 +77,7 @@ import {
   type IsoDateTime,
   type OrchestrationV2TurnItem,
   type ProviderDriverKind,
+  type ProviderOptionSelection,
   type ProviderUserInputAnswers,
   type RuntimeRequestId,
 } from "@t3tools/contracts";
@@ -431,6 +432,19 @@ export interface BotServiceShape {
 
 function sortSessionsByRecent(sessions: ReadonlyArray<BotSession>): BotSession[] {
   return [...sessions].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+function resolveBotModelOptions(
+  inputOptions: ReadonlyArray<ProviderOptionSelection> | null | undefined,
+  nextModel: string | null | undefined,
+  prevModel: string | null | undefined,
+  prevOptions: ReadonlyArray<ProviderOptionSelection> | undefined,
+): ReadonlyArray<ProviderOptionSelection> | undefined {
+  if (!nextModel) return undefined;
+  if (inputOptions !== undefined) {
+    return inputOptions && inputOptions.length > 0 ? inputOptions : undefined;
+  }
+  return nextModel === prevModel ? prevOptions : undefined;
 }
 
 function withSyncedSessions(
@@ -1087,27 +1101,40 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         const avatar = input.avatar ?? existing?.avatar;
         const orderedSessions = sortSessionsByRecent(initialSessions);
         const {
-          fallbackModel: _previousFallback,
+          fallbackModel: previousFallbackModel,
+          fallbackModelOptions: previousFallbackModelOptions,
           primaryModelOptions: previousPrimaryModelOptions,
           reflectionModel: previousReflectionModel,
+          reflectionModelOptions: previousReflectionModelOptions,
           roleTitle: previousRoleTitle,
           ...preserved
         } = existing ?? {};
-        const primaryModelOptions =
-          input.primaryModelOptions !== undefined
-            ? input.primaryModelOptions && input.primaryModelOptions.length > 0
-              ? input.primaryModelOptions
-              : undefined
-            : existing && input.primaryModel === existing.primaryModel
-              ? previousPrimaryModelOptions
-              : undefined;
+        const primaryModelOptions = resolveBotModelOptions(
+          input.primaryModelOptions,
+          input.primaryModel,
+          existing?.primaryModel,
+          previousPrimaryModelOptions,
+        );
+        const fallbackModelOptions = resolveBotModelOptions(
+          input.fallbackModelOptions,
+          input.fallbackModel,
+          previousFallbackModel,
+          previousFallbackModelOptions,
+        );
         const reflectionModel =
           input.reflectionModel === undefined ? previousReflectionModel : input.reflectionModel;
+        const reflectionModelOptions = resolveBotModelOptions(
+          input.reflectionModelOptions,
+          reflectionModel,
+          previousReflectionModel,
+          previousReflectionModelOptions,
+        );
         const roleTitle = input.roleTitle === undefined ? previousRoleTitle : input.roleTitle;
         const bot: StoredBotRecord = {
           ...preserved,
           growthStartedAt: existing?.growthStartedAt ?? now,
           ...(reflectionModel ? { reflectionModel } : {}),
+          ...(reflectionModelOptions ? { reflectionModelOptions } : {}),
           autoEvolutionEnabled:
             input.autoEvolutionEnabled ?? existing?.autoEvolutionEnabled ?? true,
           id,
@@ -1120,6 +1147,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
           primaryModel: input.primaryModel,
           ...(primaryModelOptions ? { primaryModelOptions } : {}),
           ...(input.fallbackModel !== undefined ? { fallbackModel: input.fallbackModel } : {}),
+          ...(fallbackModelOptions ? { fallbackModelOptions } : {}),
           paused: existing?.paused ?? false,
           workspaceDir,
           knowledgeFiles: existing?.knowledgeFiles ?? [],
@@ -1155,8 +1183,11 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         if (
           !ids.size ||
           (input.primaryModel === undefined &&
+            input.primaryModelOptions === undefined &&
             input.fallbackModel === undefined &&
-            input.reflectionModel === undefined)
+            input.fallbackModelOptions === undefined &&
+            input.reflectionModel === undefined &&
+            input.reflectionModelOptions === undefined)
         ) {
           return yield* new BotError({ message: "Select bots and at least one model change." });
         }
@@ -1170,22 +1201,47 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         const updatedAt = yield* nowIso();
         const saved = new Map<BotRecord["id"], StoredBotRecord>();
         for (const bot of targets) {
-          const { fallbackModel, primaryModelOptions, reflectionModel, ...rest } = bot;
+          const {
+            fallbackModel,
+            fallbackModelOptions,
+            primaryModelOptions,
+            reflectionModel,
+            reflectionModelOptions,
+            ...rest
+          } = bot;
+          const nextPrimaryModel = input.primaryModel ?? bot.primaryModel;
+          const nextPrimaryModelOptions = resolveBotModelOptions(
+            input.primaryModelOptions,
+            nextPrimaryModel,
+            bot.primaryModel,
+            primaryModelOptions,
+          );
           const fallback = input.fallbackModel === undefined ? fallbackModel : input.fallbackModel;
+          const nextFallbackModelOptions = resolveBotModelOptions(
+            input.fallbackModelOptions,
+            fallback,
+            fallbackModel,
+            fallbackModelOptions,
+          );
           const reflection =
             input.reflectionModel === undefined ? reflectionModel : input.reflectionModel;
-          const nextPrimaryModel = input.primaryModel ?? bot.primaryModel;
-          const nextPrimaryModelOptions =
-            nextPrimaryModel === bot.primaryModel ? primaryModelOptions : undefined;
+          const nextReflectionModelOptions = resolveBotModelOptions(
+            input.reflectionModelOptions,
+            reflection,
+            reflectionModel,
+            reflectionModelOptions,
+          );
           const updated = {
             ...rest,
             updatedAt,
             primaryModel: nextPrimaryModel,
-            ...(nextPrimaryModelOptions?.length
-              ? { primaryModelOptions: nextPrimaryModelOptions }
-              : {}),
+            ...(nextPrimaryModelOptions ? { primaryModelOptions: nextPrimaryModelOptions } : {}),
             ...(fallback ? { fallbackModel: fallback } : {}),
+            ...(nextFallbackModelOptions ? { fallbackModelOptions: nextFallbackModelOptions } : {}),
             ...(reflection ? { reflectionModel: reflection } : {}),
+            ...(nextReflectionModelOptions
+              ? { reflectionModelOptions: nextReflectionModelOptions }
+              : {}),
           };
           const result = yield* Effect.result(persistBot(updated));
           if (result._tag === "Failure") {

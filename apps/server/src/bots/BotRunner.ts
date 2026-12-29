@@ -1822,6 +1822,12 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
           const wsCtx = yield* loadBotWorkspaceContext(bot);
           const primary = yield* resolveCandidate(bot.primaryModel);
           const fallback = yield* resolveCandidate(bot.fallbackModel);
+          const modelOptionsForSlot = (selection: ResolvedModelCandidate) =>
+            selection === primary
+              ? bot.primaryModelOptions
+              : selection === fallback
+                ? bot.fallbackModelOptions
+                : undefined;
 
           if (input.dispatch) {
             const candidate = primary ?? fallback;
@@ -1835,19 +1841,19 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
               dispatch: input.dispatch,
             });
             const progress = { started: false };
-            const run = (selection: ResolvedModelCandidate) =>
-              runCandidate({
+            const run = (selection: ResolvedModelCandidate) => {
+              const slotOptions = modelOptionsForSlot(selection);
+              return runCandidate({
                 ...input,
                 candidate: selection,
-                ...(selection === primary && bot.primaryModelOptions?.length
-                  ? { modelOptions: bot.primaryModelOptions }
-                  : {}),
+                ...(slotOptions?.length ? { modelOptions: slotOptions } : {}),
                 fullPrompt: withMemoryInstruction(dispatchPrompt),
                 allowLongTurn: true,
                 wsCtx,
                 progress,
                 ...(localTools ? { localTools } : {}),
               });
+            };
             const reply = yield* run(candidate).pipe(
               Effect.flatMap((outcome) =>
                 outcome.status === "failed"
@@ -1943,14 +1949,13 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
           });
 
           const directProgress = { started: false };
-          const run = (candidate: ResolvedModelCandidate) =>
-            runCandidate({
+          const run = (candidate: ResolvedModelCandidate) => {
+            const slotOptions = modelOptionsForSlot(candidate);
+            return runCandidate({
               ...input,
               ...(activeSession ? { sessionId: activeSession.id, session: activeSession } : {}),
               candidate,
-              ...(candidate === primary && bot.primaryModelOptions?.length
-                ? { modelOptions: bot.primaryModelOptions }
-                : {}),
+              ...(slotOptions?.length ? { modelOptions: slotOptions } : {}),
               fullPrompt: withMemoryInstruction(fullPrompt),
               resumePrompt: withMemoryInstruction(resumePrompt),
               allowLongTurn: canCollaborate,
@@ -1958,6 +1963,7 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
               progress: directProgress,
               ...(localTools ? { localTools } : {}),
             });
+          };
 
           const formatFailedOutcome = (
             outcome: BotTurnExecutionOutcome,
@@ -2048,8 +2054,16 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
       ) {
         const attempted = new Set<string>();
         let failure = options.missingModelMessage;
-        for (const raw of [bot.reflectionModel, bot.fallbackModel, bot.primaryModel]) {
-          const candidate = yield* resolveCandidate(raw, true);
+        const slots: ReadonlyArray<{
+          readonly raw: string | undefined;
+          readonly modelOptions: ReadonlyArray<ProviderOptionSelection> | undefined;
+        }> = [
+          { raw: bot.reflectionModel, modelOptions: bot.reflectionModelOptions },
+          { raw: bot.fallbackModel, modelOptions: bot.fallbackModelOptions },
+          { raw: bot.primaryModel, modelOptions: bot.primaryModelOptions },
+        ];
+        for (const slot of slots) {
+          const candidate = yield* resolveCandidate(slot.raw, true);
           if (!candidate) continue;
           if (options.textGeneratorOnly && candidate.kind !== "textGenerator") continue;
           const key = `${candidate.instanceId}::${candidate.model}`;
@@ -2067,6 +2081,7 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
                   return yield* runOnProviderInstance({
                     bot,
                     candidate,
+                    ...(slot.modelOptions?.length ? { modelOptions: slot.modelOptions } : {}),
                     userText: prompt,
                     sender: options.senderLabel,
                     replyMessageId: `${options.replyPrefix}:${yield* random.uuidV4()}`,

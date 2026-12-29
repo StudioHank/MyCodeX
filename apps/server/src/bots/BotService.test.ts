@@ -2843,3 +2843,176 @@ it.effect(
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "persists fallback/reflection model options across upsert, bulkUpdateModels, and legacy SQLite rows",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({
+        prefix: "mxcode-bot-all-slot-options-",
+      });
+      const serverConfigLayer = ServerConfig.layerTest(baseDir, baseDir).pipe(
+        Layer.provide(NodeServices.layer),
+      );
+      const sqlLayer = botTestSqlLayer.pipe(
+        Layer.provide(serverConfigLayer),
+        Layer.provide(NodeServices.layer),
+      );
+      const layer = BotService.layer.pipe(
+        Layer.provideMerge(sqlLayer),
+        Layer.provideMerge(serverConfigLayer),
+        Layer.provideMerge(NodeCrypto.layer),
+        Layer.provideMerge(NodeServices.layer),
+      );
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const legacyId = "bot_legacy_options";
+        const legacyRecord = {
+          id: legacyId,
+          name: "Legacy",
+          avatarColor: "#0f766e",
+          soul: "旧记录",
+          primaryModel: "codex::gpt-5.4",
+          fallbackModel: "claude::claude-sonnet-4",
+          reflectionModel: "codex::gpt-5.4-mini",
+          paused: false,
+          workspaceDir: `${baseDir}/bots/${legacyId}`,
+          knowledgeFiles: [],
+          triggers: [],
+          memories: [],
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        };
+        yield* sql`
+          INSERT INTO bots (id, name, paused, created_at, updated_at, record_json)
+          VALUES (${legacyId}, 'Legacy', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', ${JSON.stringify(legacyRecord)})
+        `;
+      }).pipe(Effect.provide(sqlLayer));
+
+      yield* Effect.gen(function* () {
+        const service = yield* BotService;
+        const legacy = yield* service.getStoredBot("bot_legacy_options" as BotId);
+        assert.isUndefined(legacy.primaryModelOptions);
+        assert.isUndefined(legacy.fallbackModelOptions);
+        assert.isUndefined(legacy.reflectionModelOptions);
+
+        // Single-bot upsert saves all 3 slot options and preserves them on unrelated edits.
+        const saved = yield* service.upsert({
+          id: legacy.id,
+          name: "Legacy Updated",
+          soul: "新职责",
+          primaryModel: "codex::gpt-5.4",
+          primaryModelOptions: [{ id: "reasoningEffort", value: "high" }],
+          fallbackModel: "claude::claude-sonnet-4",
+          fallbackModelOptions: [
+            { id: "effort", value: "medium" },
+            { id: "fastMode", value: true },
+          ],
+          reflectionModel: "codex::gpt-5.4-mini",
+          reflectionModelOptions: [{ id: "reasoningEffort", value: "low" }],
+        });
+        assert.deepStrictEqual(saved.bot.primaryModelOptions, [
+          { id: "reasoningEffort", value: "high" },
+        ]);
+        assert.deepStrictEqual(saved.bot.fallbackModelOptions, [
+          { id: "effort", value: "medium" },
+          { id: "fastMode", value: true },
+        ]);
+        assert.deepStrictEqual(saved.bot.reflectionModelOptions, [
+          { id: "reasoningEffort", value: "low" },
+        ]);
+
+        // Unrelated edit preserves all 3 slots' options when models stay unchanged.
+        const renamed = yield* service.upsert({
+          id: legacy.id,
+          name: "Legacy Renamed",
+          soul: "新职责",
+          primaryModel: "codex::gpt-5.4",
+          fallbackModel: "claude::claude-sonnet-4",
+        });
+        assert.deepStrictEqual(renamed.bot.primaryModelOptions, [
+          { id: "reasoningEffort", value: "high" },
+        ]);
+        assert.deepStrictEqual(renamed.bot.fallbackModelOptions, [
+          { id: "effort", value: "medium" },
+          { id: "fastMode", value: true },
+        ]);
+        assert.deepStrictEqual(renamed.bot.reflectionModelOptions, [
+          { id: "reasoningEffort", value: "low" },
+        ]);
+
+        // Bulk update keeping primary & reflection unchanged preserves their options while updating fallback.
+        yield* service.bulkUpdateModels({
+          botIds: [legacy.id],
+          fallbackModel: "codex::gpt-5.4-backup",
+          fallbackModelOptions: [{ id: "serviceTier", value: "fast" }],
+        });
+        const afterFallbackBulk = yield* service.getStoredBot(legacy.id);
+        assert.deepStrictEqual(afterFallbackBulk.primaryModelOptions, [
+          { id: "reasoningEffort", value: "high" },
+        ]);
+        assert.strictEqual(afterFallbackBulk.fallbackModel, "codex::gpt-5.4-backup");
+        assert.deepStrictEqual(afterFallbackBulk.fallbackModelOptions, [
+          { id: "serviceTier", value: "fast" },
+        ]);
+        assert.deepStrictEqual(afterFallbackBulk.reflectionModelOptions, [
+          { id: "reasoningEffort", value: "low" },
+        ]);
+
+        // Bulk switching reflection model WITHOUT passing options clears stale reflection options.
+        yield* service.bulkUpdateModels({
+          botIds: [legacy.id],
+          reflectionModel: "claude::claude-haiku-4",
+        });
+        const afterReflectionSwitch = yield* service.getStoredBot(legacy.id);
+        assert.strictEqual(afterReflectionSwitch.reflectionModel, "claude::claude-haiku-4");
+        assert.isUndefined(afterReflectionSwitch.reflectionModelOptions);
+
+        // Bulk updating options on existing model without changing model works cleanly.
+        yield* service.bulkUpdateModels({
+          botIds: [legacy.id],
+          reflectionModelOptions: [{ id: "effort", value: "low" }],
+        });
+        assert.deepStrictEqual((yield* service.getStoredBot(legacy.id)).reflectionModelOptions, [
+          { id: "effort", value: "low" },
+        ]);
+
+        // Bulk clearing fallback/reflection clears their options even if options are passed alongside null.
+        yield* service.bulkUpdateModels({
+          botIds: [legacy.id],
+          fallbackModel: null,
+          fallbackModelOptions: [{ id: "serviceTier", value: "fast" }],
+          reflectionModel: null,
+          reflectionModelOptions: [{ id: "effort", value: "high" }],
+        });
+        const cleared = yield* service.getStoredBot(legacy.id);
+        assert.isUndefined(cleared.fallbackModel);
+        assert.isUndefined(cleared.fallbackModelOptions);
+        assert.isUndefined(cleared.reflectionModel);
+        assert.isUndefined(cleared.reflectionModelOptions);
+        assert.deepStrictEqual(cleared.primaryModelOptions, [
+          { id: "reasoningEffort", value: "high" },
+        ]);
+
+        // Upsert clearing fallbackModel (omitted) clears fallbackModelOptions too.
+        yield* service.upsert({
+          id: legacy.id,
+          name: "Legacy With Fallback",
+          soul: "新职责",
+          primaryModel: "codex::gpt-5.4",
+          fallbackModel: "claude::claude-sonnet-4",
+          fallbackModelOptions: [{ id: "fastMode", value: true }],
+        });
+        const droppedFallback = yield* service.upsert({
+          id: legacy.id,
+          name: "Legacy Without Fallback",
+          soul: "新职责",
+          primaryModel: "codex::gpt-5.4",
+        });
+        assert.isUndefined(droppedFallback.bot.fallbackModel);
+        assert.isUndefined(droppedFallback.bot.fallbackModelOptions);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);

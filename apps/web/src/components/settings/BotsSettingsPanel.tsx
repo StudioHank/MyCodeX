@@ -119,7 +119,7 @@ function BotsSettingsContent({ environmentId }: { readonly environmentId: Enviro
                   </Badge>
                 </span>
               }
-              description={<BotModelSummary bot={bot} />}
+              description={<BotModelSummary bot={bot} environmentId={environmentId} />}
               control={
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Switch

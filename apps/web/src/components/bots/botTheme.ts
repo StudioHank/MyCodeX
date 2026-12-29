@@ -37,10 +37,22 @@ export function botUserBubbleStyle(avatarColor: string | undefined): CSSProperti
   };
 }
 
+function resolveBotPatchModelOptions(
+  patchOptions: ReadonlyArray<ProviderOptionSelection> | null | undefined,
+  nextModel: string | null | undefined,
+  prevModel: string | null | undefined,
+  prevOptions: ReadonlyArray<ProviderOptionSelection> | undefined,
+): ReadonlyArray<ProviderOptionSelection> | null | undefined {
+  if (!nextModel) return prevOptions !== undefined ? null : undefined;
+  if (patchOptions !== undefined) return patchOptions;
+  if (nextModel !== prevModel) return prevOptions !== undefined ? null : undefined;
+  return prevOptions;
+}
+
 /**
  * Builds a complete `BotUpsertInput` from an existing `BotRecord` + partial patch so
  * inline auto-save or top-bar model changes never drop `fallbackModel`, `reflectionModel`,
- * `roleTitle`, `avatar`, or `avatarColor`.
+ * their option selections, `roleTitle`, `avatar`, or `avatarColor`.
  */
 export function buildBotUpsertInput(
   bot: BotRecord,
@@ -53,7 +65,9 @@ export function buildBotUpsertInput(
     readonly primaryModel: string;
     readonly primaryModelOptions: ReadonlyArray<ProviderOptionSelection> | null;
     readonly fallbackModel: string | null;
+    readonly fallbackModelOptions: ReadonlyArray<ProviderOptionSelection> | null;
     readonly reflectionModel: string | null;
+    readonly reflectionModelOptions: ReadonlyArray<ProviderOptionSelection> | null;
     readonly autoEvolutionEnabled: boolean;
   }>,
 ): BotUpsertInput {
@@ -67,8 +81,20 @@ export function buildBotUpsertInput(
         : bot.primaryModelOptions;
   const nextFallbackModel =
     patch.fallbackModel === undefined ? bot.fallbackModel : patch.fallbackModel;
+  const nextFallbackModelOptions = resolveBotPatchModelOptions(
+    patch.fallbackModelOptions,
+    nextFallbackModel,
+    bot.fallbackModel,
+    bot.fallbackModelOptions,
+  );
   const nextReflectionModel =
     patch.reflectionModel === undefined ? bot.reflectionModel : patch.reflectionModel;
+  const nextReflectionModelOptions = resolveBotPatchModelOptions(
+    patch.reflectionModelOptions,
+    nextReflectionModel,
+    bot.reflectionModel,
+    bot.reflectionModelOptions,
+  );
   const nextAvatar = patch.avatar === undefined ? bot.avatar : patch.avatar;
 
   return {
@@ -83,7 +109,13 @@ export function buildBotUpsertInput(
       ? { primaryModelOptions: nextPrimaryModelOptions }
       : {}),
     ...(nextFallbackModel ? { fallbackModel: nextFallbackModel } : {}),
+    ...(nextFallbackModelOptions !== undefined
+      ? { fallbackModelOptions: nextFallbackModelOptions }
+      : {}),
     ...(nextReflectionModel !== undefined ? { reflectionModel: nextReflectionModel } : {}),
+    ...(nextReflectionModelOptions !== undefined
+      ? { reflectionModelOptions: nextReflectionModelOptions }
+      : {}),
     autoEvolutionEnabled: patch.autoEvolutionEnabled ?? bot.autoEvolutionEnabled ?? true,
   };
 }
