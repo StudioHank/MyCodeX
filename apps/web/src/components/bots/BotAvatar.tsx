@@ -82,7 +82,7 @@ export function BotAvatar({
       className={cn(
         "grid shrink-0 place-items-center overflow-hidden leading-none font-bold select-none",
         avatarSizes[size],
-        status === "running" && "ring-2 ring-success ring-offset-2 ring-offset-sidebar",
+        status === "running" && "ring-2 ring-info ring-offset-2 ring-offset-sidebar",
         status === "paused" && "grayscale-65 brightness-90",
         className,
       )}

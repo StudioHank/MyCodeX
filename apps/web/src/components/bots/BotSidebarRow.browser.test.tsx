@@ -153,7 +153,7 @@ it("hides expand arrow when a bot only has its main conversation", async () => {
   );
 });
 
-it("separates running teal ring from unread blue dot, preserves collab timestamps, and resets cleanly", async () => {
+it("separates running info ring from unread success dot, preserves collab timestamps, and resets cleanly", async () => {
   const nowIso = IsoDateTime.make("2026-12-25T10:00:00.000Z");
   const main = makeSession("sess_main", "主对话", 0);
   const runningSide: BotSession = {
@@ -215,24 +215,29 @@ it("separates running teal ring from unread blue dot, preserves collab timestamp
 
   expect(screen.container.textContent).toContain("子任务讨论");
   expect(screen.container.textContent).toContain("未读结果讨论");
-  // Main card shows running emerald-green ring, NO blue unread dot on avatar, and unread beside timestamp.
+  // Main card shows running blue ring, NO unread dot on avatar, and green unread badge beside timestamp.
   expect(screen.container.querySelector('[data-avatar-status="running"]')?.className).toContain(
-    "ring-success",
+    "ring-info",
   );
   expect(screen.container.querySelector('[data-avatar-unread="true"]')).toBeNull();
   const rowUnread = screen.container.querySelector('[data-row-unread="true"]');
   expect(rowUnread).not.toBeNull();
+  expect(rowUnread?.className).toContain("bg-success");
   expect(rowUnread?.textContent).toBe("2");
 
   const mainCardButton = screen.container.querySelector("li > div > button")!;
   await userEvent.hover(mainCardButton);
   await userEvent.click(screen.getByRole("button", { name: "对话列表 · Alam" }));
 
-  // Running sub-conversation shows running ring; unread sub-conversation shows blue dot.
+  // Running sub-conversation shows blue gap ring; unread sub-conversation shows green dot.
   const runBtn = screen.getByRole("button", { name: /子任务讨论/ });
   const unreadBtn = screen.getByRole("button", { name: /未读结果讨论/ });
-  expect(runBtn.element().querySelector('[data-conversation-status="running"]')).not.toBeNull();
-  expect(unreadBtn.element().querySelector('[data-conversation-status="unread"]')).not.toBeNull();
+  const runIcon = runBtn.element().querySelector('[data-conversation-status="running"]');
+  const unreadIcon = unreadBtn.element().querySelector('[data-conversation-status="unread"]');
+  expect(runIcon).not.toBeNull();
+  expect(runIcon?.className).toContain("text-info");
+  expect(unreadIcon).not.toBeNull();
+  expect(unreadIcon?.querySelector(".bg-success")).not.toBeNull();
 
   // Collaboration row keeps BOTH the 协作 badge and a non-empty timestamp right column.
   const collabBtn = screen.getByRole("button", { name: /一个非常非常长的协作会话标题/ });
@@ -701,7 +706,7 @@ it("supports hover and context-menu archiving on sub-rows, blocks busy rows, hid
   expect(onArchive).toHaveBeenCalledTimes(2);
   expect(onArchive.mock.calls[1]?.[0]?.kind).toBe("collaboration");
 
-  const confirmBtn = screen.getByRole("button", { name: /^待确认协作/ });
+  const confirmBtn = screen.getByRole("button", { name: /待确认协作/ });
   await userEvent.click(confirmBtn, { button: "right" });
   const blockedItem = page.getByRole("menuitem", { name: "待确认，暂不可归档" });
   await expect.element(blockedItem).toBeVisible();
@@ -958,4 +963,277 @@ it("keeps batch archive label and closing parenthesis unclipped in a narrow side
   await expect.element(busyBtn).toBeVisible();
   await expect.element(busyBtn).toBeDisabled();
   await expect.element(busyBtn).toHaveAttribute("aria-busy", "true");
+});
+
+it("renders a single mutually-exclusive status icon per sub-row, moves running queues to trailing +count, handles paused/failed/confirm states, and preserves narrow-sidebar layout", async () => {
+  const ts = IsoDateTime.make("2026-12-29T09:00:00.000Z");
+  const main = makeSession("sess_main", "主对话", 0);
+  const directFailed: BotSession = {
+    ...makeSession("sess_fail", "直聊报错", 6),
+    messages: [
+      { id: "m_u", role: "user", sender: "Owner", text: "run", createdAt: ts },
+      { id: "m_f", role: "bot", sender: "Alam", text: "boom", status: "failed", createdAt: ts },
+    ],
+  };
+  const directQueuedMulti: BotSession = {
+    ...makeSession("sess_q2", "纯排队两项", 5),
+    queuedMessages: [
+      { id: "q1", sender: "Owner", text: "t1", createdAt: ts },
+      { id: "q2", sender: "Owner", text: "t2", createdAt: ts },
+    ],
+  };
+  const directHeld: BotSession = {
+    ...makeSession("sess_held", "暂缓排队", 4),
+    queuedMessages: [{ id: "qh", sender: "Owner", text: "th", createdAt: ts, held: true }],
+  };
+  const directRunPlusQueue: BotSession = {
+    ...makeSession("sess_run_q", "运行加排队", 3),
+    messages: [
+      { id: "mr", role: "bot", sender: "Alam", text: "", status: "running", createdAt: ts },
+    ],
+    queuedMessages: [
+      { id: "qr1", sender: "Owner", text: "next", createdAt: ts, queueAheadCount: 1 },
+    ],
+  };
+  const directIdle: BotSession = makeSession("sess_idle", "空闲完成", 2);
+
+  const makeCollab = (
+    id: string,
+    title: string,
+    status: BotDispatchRequest["status"],
+    extra?: Partial<BotDispatchRequest>,
+  ): BotDispatchRequest => ({
+    id,
+    source: {
+      kind: "project",
+      projectId: ProjectId.make("proj_1"),
+      threadId: ThreadId.make(`thread_${id}`),
+      messageId: `msg_${id}` as never,
+    },
+    botId: BOT_ID,
+    botName: "Alam",
+    mode: "ask",
+    sourceTitle: title,
+    summary: title,
+    status,
+    depth: 1,
+    callChain: [BOT_ID],
+    createdAt: ts,
+    updatedAt: ts,
+    ...extra,
+  });
+
+  const confirmRunning = makeCollab("c_conf_1", "待确认优先", "running");
+  const confirmPending: BotDispatchRequest = {
+    ...confirmRunning,
+    id: "c_conf_2",
+    status: "needs_confirmation",
+  };
+  const confirmQueued: BotDispatchRequest = {
+    ...confirmRunning,
+    id: "c_conf_3",
+    status: "queued",
+  };
+  const collabPaused = makeCollab("c_paused", "协作已暂停", "paused");
+  const longRunTitle = "一个特别特别长的协作任务标题验证窄侧栏截断不会挤没排队角标和时间";
+  const collabRunMain = makeCollab("c_run_1", longRunTitle, "running");
+  const collabRunQ1: BotDispatchRequest = {
+    ...collabRunMain,
+    id: "c_run_2",
+    status: "queued",
+    queueAheadCount: 1,
+  };
+  const collabRunQ2: BotDispatchRequest = {
+    ...collabRunMain,
+    id: "c_run_3",
+    status: "queued",
+  };
+
+  const renderState = (options: {
+    botPaused?: boolean;
+    sessions?: readonly BotSession[];
+    dispatches?: readonly BotDispatchRequest[];
+    unreadIds?: readonly string[];
+  }) => {
+    const sessions = options.sessions ?? [
+      main,
+      directFailed,
+      directQueuedMulti,
+      directHeld,
+      directRunPlusQueue,
+      directIdle,
+    ];
+    const dispatches = options.dispatches ?? [
+      confirmRunning,
+      confirmPending,
+      confirmQueued,
+      collabPaused,
+      collabRunMain,
+      collabRunQ1,
+      collabRunQ2,
+    ];
+    const bot: BotRecord = { ...makeBot(sessions), paused: options.botPaused ?? false };
+    return (
+      <div className="w-56 overflow-hidden bg-sidebar" data-testid="status-narrow-sidebar">
+        <ul>
+          <BotSidebarRow
+            bot={bot}
+            summary="摘要"
+            latestAt={ts}
+            dispatches={dispatches}
+            conversations={botConversationList(sessions, dispatches)}
+            directory={[bot]}
+            projects={new Map([[ProjectId.make("proj_1"), "MX Code"]])}
+            selectedId={undefined}
+            unreadConversationIds={
+              new Set(
+                options.unreadIds ?? [
+                  directFailed.id,
+                  directRunPlusQueue.id,
+                  JSON.stringify(["project", "proj_1", "thread_c_conf_1"]),
+                ],
+              )
+            }
+            onOpenConversation={vi.fn()}
+            active={false}
+            onOpen={vi.fn()}
+          />
+        </ul>
+      </div>
+    );
+  };
+
+  await using screen = await render(renderState({}));
+  await userEvent.hover(screen.container.querySelector("li > div > button")!);
+  await userEvent.click(screen.getByRole("button", { name: "对话列表 · Alam" }));
+
+  // Every sub-row shows at most 1 primary status icon in its leading slot.
+  const confirmRow = screen.getByRole("button", { name: /待确认优先/ }).element();
+  expect(confirmRow.querySelectorAll("[data-conversation-status]")).toHaveLength(1);
+  expect(
+    confirmRow.querySelector('[data-conversation-status="needs_confirmation"]'),
+  ).not.toBeNull();
+  expect(confirmRow.querySelector("[data-conversation-queued-count]")).toBeNull();
+
+  const failedRow = screen.getByRole("button", { name: /直聊报错/ }).element();
+  expect(failedRow.querySelectorAll("[data-conversation-status]")).toHaveLength(1);
+  expect(failedRow.querySelector('[data-conversation-status="failed"]')).not.toBeNull();
+  expect(failedRow.querySelector('[data-conversation-status="failed"]')?.className).toContain(
+    "text-destructive",
+  );
+
+  // Running + queued + unread: blue gap ring on the left, +1 badge after title, NO leading clock or green dot.
+  const runQueueRow = screen.getByRole("button", { name: /运行加排队/ }).element();
+  expect(runQueueRow.querySelectorAll("[data-conversation-status]")).toHaveLength(1);
+  expect(runQueueRow.querySelector('[data-conversation-status="running"]')).not.toBeNull();
+  expect(runQueueRow.querySelector('[data-conversation-status="running"]')?.className).toContain(
+    "text-info",
+  );
+  const rqBadge = runQueueRow.querySelector('[data-conversation-queued-count="1"]');
+  expect(rqBadge?.textContent).toBe("+1");
+  await userEvent.hover(rqBadge!);
+  await vi.waitFor(() => {
+    expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toContain("1 ahead");
+  });
+  await userEvent.unhover(rqBadge!);
+
+  // Queued-only with 2 tasks shows orange ClockIcon + numeric count 2.
+  const q2Row = screen.getByRole("button", { name: /纯排队两项/ }).element();
+  const q2Icon = q2Row.querySelector('[data-conversation-status="queued"]');
+  expect(q2Icon).not.toBeNull();
+  expect(q2Icon?.className).toContain("text-warning");
+  expect(q2Icon?.textContent).toBe("2");
+
+  // Expand remaining rows so held & idle entries (beyond the top-5 cap) are visible.
+  await userEvent.click(screen.getByRole("button", { name: "展开其余 2 条" }));
+
+  // Held queue never shows orange queued icon or +count; shows neutral grey paused icon.
+  const heldRow = screen.getByRole("button", { name: /暂缓排队/ }).element();
+  expect(heldRow.querySelector('[data-conversation-status="queued"]')).toBeNull();
+  expect(heldRow.querySelector('[data-conversation-status="paused"]')).not.toBeNull();
+
+  // Paused collaboration shows neutral grey paused circle.
+  const pausedRow = screen.getByRole("button", { name: /协作已暂停/ }).element();
+  expect(pausedRow.querySelector('[data-conversation-status="paused"]')?.className).toContain(
+    "text-muted-foreground",
+  );
+
+  // Idle/completed read row leaves the leading slot empty.
+  const idleRow = screen.getByRole("button", { name: /空闲完成/ }).element();
+  expect(idleRow.querySelector("[data-conversation-status]")).toBeNull();
+
+  // Narrow sidebar: long collaboration title truncates without clipping +2 badge, 协作 label, or timestamp.
+  const containerRect = screen
+    .getByTestId("status-narrow-sidebar")
+    .element()
+    .getBoundingClientRect();
+  const collabRunRow = screen
+    .getByRole("button", { name: /一个特别特别长的协作任务标题/ })
+    .element();
+  const plusTwo = collabRunRow.querySelector('[data-conversation-queued-count="2"]')!;
+  const collabLabel = Array.from(collabRunRow.querySelectorAll("span")).find(
+    (el) => el.textContent === "协作",
+  )!;
+  const timeEl = collabRunRow.lastElementChild!;
+  expect(plusTwo.textContent).toBe("+2");
+  expect(plusTwo.getBoundingClientRect().right).toBeLessThanOrEqual(containerRect.right + 1);
+  expect(collabLabel.getBoundingClientRect().right).toBeLessThanOrEqual(containerRect.right + 1);
+  expect(timeEl.getBoundingClientRect().right).toBeLessThanOrEqual(containerRect.right + 1);
+  expect(plusTwo.getBoundingClientRect().right).toBeLessThanOrEqual(
+    collabLabel.getBoundingClientRect().left + 1,
+  );
+  expect(collabLabel.getBoundingClientRect().right).toBeLessThanOrEqual(
+    timeEl.getBoundingClientRect().left + 1,
+  );
+
+  // Pausing the Bot hides both the orange queued icon and trailing +count badges, showing paused instead.
+  await screen.rerender(renderState({ botPaused: true }));
+  expect(screen.container.querySelector('[data-conversation-status="queued"]')).toBeNull();
+  expect(screen.container.querySelector("[data-conversation-queued-count]")).toBeNull();
+  expect(
+    screen
+      .getByRole("button", { name: /纯排队两项/ })
+      .element()
+      .querySelector('[data-conversation-status="paused"]'),
+  ).not.toBeNull();
+
+  // Retrying a failed direct chat clears failed -> running -> completed cleanly.
+  const retriedRunning: BotSession = {
+    ...directFailed,
+    messages: [
+      ...directFailed.messages,
+      { id: "m_u2", role: "user", sender: "Owner", text: "retry", createdAt: ts },
+      { id: "m_r2", role: "bot", sender: "Alam", text: "", status: "running", createdAt: ts },
+    ],
+  };
+  await screen.rerender(
+    renderState({
+      sessions: [main, retriedRunning],
+      dispatches: [],
+      unreadIds: [],
+    }),
+  );
+  const retryRow = screen.getByRole("button", { name: /直聊报错/ }).element();
+  expect(retryRow.querySelector('[data-conversation-status="failed"]')).toBeNull();
+  expect(retryRow.querySelector('[data-conversation-status="running"]')).not.toBeNull();
+
+  const retriedDone: BotSession = {
+    ...retriedRunning,
+    messages: retriedRunning.messages.map((msg) =>
+      msg.id === "m_r2" ? { ...msg, status: "completed", text: "ok" } : msg,
+    ),
+  };
+  await screen.rerender(
+    renderState({
+      sessions: [main, retriedDone],
+      dispatches: [],
+      unreadIds: [],
+    }),
+  );
+  expect(
+    screen
+      .getByRole("button", { name: /直聊报错/ })
+      .element()
+      .querySelector("[data-conversation-status]"),
+  ).toBeNull();
 });

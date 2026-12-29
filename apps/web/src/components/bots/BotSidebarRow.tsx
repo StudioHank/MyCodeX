@@ -6,9 +6,12 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  CircleAlertIcon,
   CircleDashedIcon,
+  CirclePauseIcon,
   ClockIcon,
   FolderInputIcon,
+  LoaderCircleIcon,
   MessageSquarePlusIcon,
   MoreHorizontalIcon,
   PauseIcon,
@@ -52,19 +55,213 @@ import {
 } from "./botConversations";
 import type { BotSidebarGroup } from "./botSidebarPrefs";
 
-function QueuedIndicator({
-  tasks,
-}: {
-  tasks: readonly { readonly queueAheadCount?: number | undefined }[];
-}) {
-  const gt = useGT();
+type QueuedTaskInfo = { readonly queueAheadCount?: number | undefined };
+
+type ConversationPrimaryStatus =
+  | { readonly kind: "needs_confirmation" }
+  | { readonly kind: "failed" }
+  | { readonly kind: "running" }
+  | { readonly kind: "queued"; readonly tasks: readonly QueuedTaskInfo[] }
+  | { readonly kind: "paused" }
+  | { readonly kind: "unread" }
+  | null;
+
+function formatQueuedLabel(tasks: readonly QueuedTaskInfo[], gt: ReturnType<typeof useGT>): string {
   const ahead = tasks[0]?.queueAheadCount;
-  const label =
-    tasks.length === 1 && ahead !== undefined && ahead > 0
-      ? gt("{count, plural, one {queued, {count} ahead} other {queued, {count} ahead}}", {
-          count: ahead,
-        })
-      : gt("{count, plural, one {{count} queued} other {{count} queued}}", { count: tasks.length });
+  return tasks.length === 1 && ahead !== undefined && ahead > 0
+    ? gt("{count, plural, one {queued, {count} ahead} other {queued, {count} ahead}}", {
+        count: ahead,
+      })
+    : gt("{count, plural, one {{count} queued} other {{count} queued}}", { count: tasks.length });
+}
+
+function isDirectConversationFailed(entry: Extract<BotConversation, { kind: "direct" }>): boolean {
+  for (let index = entry.session.messages.length - 1; index >= 0; index -= 1) {
+    const status = entry.session.messages[index]?.status;
+    if (status === undefined) continue;
+    return status === "failed";
+  }
+  return false;
+}
+
+function isConversationPaused(entry: BotConversation, botPaused: boolean): boolean {
+  if (entry.kind === "collaboration") {
+    return entry.dispatches.some(
+      (dispatch) =>
+        dispatch.status === "paused" ||
+        (dispatch.status === "queued" && (dispatch.held === true || botPaused)),
+    );
+  }
+  const queued = entry.session.queuedMessages;
+  if (!queued || queued.length === 0) return false;
+  return queued.some((item) => item.held === true || botPaused);
+}
+
+function resolveConversationStatus(
+  entry: BotConversation,
+  options: { readonly botPaused: boolean; readonly unread: boolean },
+): {
+  readonly primary: ConversationPrimaryStatus;
+  readonly runningQueuedTasks: readonly QueuedTaskInfo[];
+} {
+  const activeQueued: readonly QueuedTaskInfo[] = options.botPaused
+    ? []
+    : entry.kind === "collaboration"
+      ? entry.queuedDispatches
+      : (entry.session.queuedMessages?.filter((item) => !item.held) ?? []);
+  const needsConfirmation =
+    entry.kind === "collaboration" &&
+    entry.dispatches.some((dispatch) => dispatch.status === "needs_confirmation");
+  const failed =
+    entry.kind === "collaboration"
+      ? entry.latest.status === "failed"
+      : isDirectConversationFailed(entry);
+  const running = isBotConversationRunning(entry);
+
+  // An in-flight retry clears older failures, while a newer failed latest item overrides running.
+  const primary: ConversationPrimaryStatus = needsConfirmation
+    ? { kind: "needs_confirmation" }
+    : failed
+      ? { kind: "failed" }
+      : running
+        ? { kind: "running" }
+        : activeQueued.length > 0
+          ? { kind: "queued", tasks: activeQueued }
+          : isConversationPaused(entry, options.botPaused)
+            ? { kind: "paused" }
+            : options.unread
+              ? { kind: "unread" }
+              : null;
+
+  return {
+    primary,
+    runningQueuedTasks: primary?.kind === "running" ? activeQueued : [],
+  };
+}
+
+function ConversationStatusIcon({ status }: { status: ConversationPrimaryStatus }) {
+  const gt = useGT();
+  if (!status) return null;
+
+  switch (status.kind) {
+    case "needs_confirmation": {
+      const label = gt("待确认");
+      return (
+        <SharedTooltipTrigger
+          label={label}
+          render={
+            <span
+              role="img"
+              aria-label={label}
+              data-conversation-status="needs_confirmation"
+              className="grid size-3.5 shrink-0 place-items-center rounded-full bg-warning text-3xs leading-none font-bold text-foreground dark:text-background"
+            >
+              !
+            </span>
+          }
+        />
+      );
+    }
+    case "failed": {
+      const label = gt("执行失败");
+      return (
+        <SharedTooltipTrigger
+          label={label}
+          render={
+            <span
+              role="img"
+              aria-label={label}
+              data-conversation-status="failed"
+              className="grid size-3.5 shrink-0 place-items-center text-destructive"
+            >
+              <CircleAlertIcon aria-hidden className="size-3.5" strokeWidth={1.9} />
+            </span>
+          }
+        />
+      );
+    }
+    case "running": {
+      const label = gt("正在执行");
+      return (
+        <SharedTooltipTrigger
+          label={label}
+          render={
+            <span
+              role="img"
+              aria-label={label}
+              data-conversation-status="running"
+              className="grid size-3.5 shrink-0 place-items-center text-info"
+            >
+              <LoaderCircleIcon aria-hidden className="size-3.5" strokeWidth={1.9} />
+            </span>
+          }
+        />
+      );
+    }
+    case "queued": {
+      const label = formatQueuedLabel(status.tasks, gt);
+      const count = status.tasks.length;
+      return (
+        <SharedTooltipTrigger
+          label={label}
+          render={
+            <span
+              role="img"
+              aria-label={label}
+              data-conversation-status="queued"
+              className="inline-flex h-3.5 min-w-3.5 shrink-0 items-center justify-center gap-0.5 text-warning"
+            >
+              <ClockIcon aria-hidden className="size-3.5 shrink-0" strokeWidth={1.9} />
+              {count > 1 ? (
+                <span className="text-3xs leading-none font-medium tabular-nums">{count}</span>
+              ) : null}
+            </span>
+          }
+        />
+      );
+    }
+    case "paused": {
+      const label = gt("已暂停");
+      return (
+        <SharedTooltipTrigger
+          label={label}
+          render={
+            <span
+              role="img"
+              aria-label={label}
+              data-conversation-status="paused"
+              className="grid size-3.5 shrink-0 place-items-center text-muted-foreground"
+            >
+              <CirclePauseIcon aria-hidden className="size-3.5" strokeWidth={1.9} />
+            </span>
+          }
+        />
+      );
+    }
+    case "unread": {
+      const label = gt("未读");
+      return (
+        <SharedTooltipTrigger
+          label={label}
+          render={
+            <span
+              role="img"
+              aria-label={label}
+              data-conversation-status="unread"
+              className="grid size-3.5 shrink-0 place-items-center"
+            >
+              <span aria-hidden className="size-1.5 rounded-full bg-success" />
+            </span>
+          }
+        />
+      );
+    }
+  }
+}
+
+function QueuedCountBadge({ tasks }: { tasks: readonly QueuedTaskInfo[] }) {
+  const gt = useGT();
+  const label = formatQueuedLabel(tasks, gt);
   return (
     <SharedTooltipTrigger
       label={label}
@@ -72,11 +269,10 @@ function QueuedIndicator({
         <span
           role="img"
           aria-label={label}
-          data-conversation-status="queued"
-          className="inline-flex shrink-0 items-center gap-0.5 text-3xs text-warning"
+          data-conversation-queued-count={tasks.length}
+          className="inline-flex shrink-0 items-center rounded-sm border border-border/60 bg-sidebar-control-surface px-1 py-0.5 text-3xs leading-none font-medium text-muted-foreground tabular-nums"
         >
-          <ClockIcon aria-hidden className="size-3" strokeWidth={2.5} />
-          {tasks.length > 1 ? tasks.length : null}
+          +{tasks.length}
         </span>
       }
     />
@@ -459,7 +655,7 @@ export function BotSidebarRow({
                         role="img"
                         aria-label={gt("{count} 条未读", { count: unreadCount })}
                         data-row-unread="true"
-                        className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-info px-1 text-3xs leading-none font-bold text-white tabular-nums"
+                        className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-success px-1 text-3xs leading-none font-bold text-foreground tabular-nums dark:text-background"
                       >
                         {unreadCount > 99 ? "99+" : unreadCount}
                       </span>
@@ -679,12 +875,11 @@ export function BotSidebarRow({
           {displayedActiveEntries.map((entry) => {
             const { title } = getEntryTitle(entry);
             const selected = entry.id === selectedId;
-            const entryRunning = isBotConversationRunning(entry);
-            const queued =
-              entry.kind === "collaboration"
-                ? entry.queuedDispatches
-                : entry.session.queuedMessages?.filter((item) => !item.held);
             const entryUnread = unreadConversationIds?.has(entry.id) ?? false;
+            const { primary: conversationStatus, runningQueuedTasks } = resolveConversationStatus(
+              entry,
+              { botPaused: bot.paused, unread: entryUnread },
+            );
             const archiveBlockReason = getBotConversationArchiveBlockReason(entry, mainEntry?.id);
             const showHoverArchive =
               canArchive && Boolean(onArchiveConversation) && archiveBlockReason === null;
@@ -739,26 +934,11 @@ export function BotSidebarRow({
                     onClick={() => onOpenConversation(entry)}
                   >
                     <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                      {entryRunning ? (
-                        <span
-                          role="img"
-                          aria-label={gt("正在执行")}
-                          data-conversation-status="running"
-                          className="size-2.5 shrink-0 rounded-full border-2 border-success"
-                        />
-                      ) : null}
-                      {!bot.paused && queued && queued.length > 0 ? (
-                        <QueuedIndicator tasks={queued} />
-                      ) : null}
-                      {entryUnread ? (
-                        <span
-                          role="img"
-                          aria-label={gt("未读")}
-                          data-conversation-status="unread"
-                          className="size-1.75 shrink-0 rounded-full bg-info"
-                        />
-                      ) : null}
+                      <ConversationStatusIcon status={conversationStatus} />
                       <span className="min-w-0 truncate">{title}</span>
+                      {runningQueuedTasks.length > 0 ? (
+                        <QueuedCountBadge tasks={runningQueuedTasks} />
+                      ) : null}
                       {entry.kind === "collaboration" ? (
                         <span className="shrink-0 rounded-sm bg-card px-1.5 py-0.5 text-3xs leading-none text-muted-foreground">
                           {gt("协作")}
