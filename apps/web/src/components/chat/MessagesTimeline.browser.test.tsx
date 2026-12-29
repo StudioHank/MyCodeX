@@ -143,6 +143,7 @@ vi.mock(import("~/assets/assetUrls"), async (original) => {
 });
 
 const previewAccess = vi.hoisted(() => ({ granted: false }));
+const mcpSignInAccess = vi.hoisted(() => ({ granted: false }));
 vi.mock(import("~/browser/previewRuntime"), async (original) => {
   const actual = await original();
   return {
@@ -159,6 +160,26 @@ vi.mock(import("~/state/session"), async (original) => {
     readEnvironmentScope: ((...args) =>
       previewAccess.granted ||
       actual.readEnvironmentScope(...args)) as typeof actual.readEnvironmentScope,
+  };
+});
+vi.mock(import("~/state/threads"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    threadEnvironment: {
+      ...actual.threadEnvironment,
+      mcpSignInStart: {
+        ...actual.threadEnvironment.mcpSignInStart,
+        permissionAtom: (
+          environmentId: Parameters<
+            typeof actual.threadEnvironment.mcpSignInStart.permissionAtom
+          >[0],
+        ) =>
+          mcpSignInAccess.granted
+            ? Atom.make(true)
+            : actual.threadEnvironment.mcpSignInStart.permissionAtom(environmentId),
+      },
+    },
   };
 });
 
@@ -442,6 +463,104 @@ describe("MessagesTimeline work rows", () => {
     await click(row);
     expect(row.getAttribute("aria-expanded")).toBe("false");
     expect(row.getBoundingClientRect().height).toBe(collapsedHeight);
+  });
+
+  it("drops the expand hint when expanded and highlights sign-in items for grouped MCP failures", async () => {
+    const makeMcpFailure = (
+      name: string,
+      options: { message: string; signIn?: boolean; providerThreadId?: string | null },
+    ) => {
+      const projectedItem = v2Item("system_notice", {
+        id: `mcp-${name}`,
+        runId: "run-1",
+        providerThreadId:
+          options.providerThreadId === undefined
+            ? options.signIn
+              ? "provider-thread-1"
+              : null
+            : options.providerThreadId,
+        nativeItemRef: {
+          driver: ProviderDriverKind.make("codex"),
+          nativeId: `mcp-startup-failed:turn-1:${name}`,
+          strength: "weak",
+        },
+        level: "warning",
+        title: `MCP server ${name} failed to start`,
+        message: options.message,
+        updatedAt: DateTime.makeUnsafe(CREATED_AT),
+        ...(options.signIn ? { mcpSignIn: { server: name } } : {}),
+      });
+      return work(`mcp-${name}`, {
+        runId: RunId.make("run-1"),
+        tone: "info",
+        itemType: "system_notice",
+        sourceActivityKind: "runtime.warning",
+        label: options.message,
+        projectedItem,
+        structuredPayload: (projectedItem as { item: unknown }).item,
+      });
+    };
+
+    // Single server: hides "(expand for details)" once expanded.
+    {
+      await using screen = await renderTimeline([
+        makeMcpFailure("fdl_query", { message: "fdl_query timed out" }),
+      ]);
+      const collapsed = screen.button("MCP server fdl_query failed to start (expand for details)");
+      await click(collapsed);
+      const expanded = screen.button("MCP server fdl_query failed to start");
+      expect(expanded.getAttribute("aria-expanded")).toBe("true");
+      expect(screen.text()).toContain("fdl_query timed out");
+      await click(expanded);
+      expect(
+        screen
+          .button("MCP server fdl_query failed to start (expand for details)")
+          .getAttribute("aria-expanded"),
+      ).toBe("false");
+    }
+
+    // Multiple servers with an actionable sign-in item: warns while collapsed, cleans title when expanded.
+    mcpSignInAccess.granted = true;
+    try {
+      await using screen = await renderTimeline([
+        makeMcpFailure("fdl_query", { message: "fdl_query timed out" }),
+        makeMcpFailure("notion", { message: "Auth required", signIn: true }),
+      ]);
+      const collapsed = screen.button(
+        "2 MCP servers failed to start (sign-in required, expand for details)",
+      );
+      await click(collapsed);
+      const expanded = screen.button("2 MCP servers failed to start");
+      expect(expanded.getAttribute("aria-expanded")).toBe("true");
+      expect(screen.text()).toContain("fdl_query timed out");
+      expect(screen.text()).toContain("Auth required");
+      expect(screen.button("Sign in to notion").hasAttribute("disabled")).toBe(false);
+      await click(expanded);
+      expect(
+        screen
+          .button("2 MCP servers failed to start (sign-in required, expand for details)")
+          .getAttribute("aria-expanded"),
+      ).toBe("false");
+    } finally {
+      mcpSignInAccess.granted = false;
+    }
+
+    // Multiple servers without actionable sign-in (missing providerThreadId): uses generic collapsed hint.
+    {
+      await using screen = await renderTimeline([
+        makeMcpFailure("fdl_query", { message: "fdl_query timed out" }),
+        makeMcpFailure("notion", {
+          message: "Auth required",
+          signIn: true,
+          providerThreadId: null,
+        }),
+      ]);
+      const collapsed = screen.button("2 MCP servers failed to start (expand for details)");
+      await click(collapsed);
+      expect(screen.button("2 MCP servers failed to start").getAttribute("aria-expanded")).toBe(
+        "true",
+      );
+    }
   });
 
   it("keeps a tall HTML preview in place when its last accordion opens at the bottom", async () => {

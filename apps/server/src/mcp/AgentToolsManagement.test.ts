@@ -8,7 +8,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Build paths for isolated test fixtures.
 import * as NodePath from "node:path";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { scanLocalAgentTools, testManagedMcp } from "./AgentToolsManagement.ts";
 import {
   createManagedSkill,
@@ -139,6 +139,105 @@ describe("managed agent tools", () => {
       expect(tools).toEqual([{ name: "sample_tool", description: "Fixture tool" }]);
     } finally {
       await mcp.close();
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
+    }
+  });
+
+  it("uses startupTimeoutSec (clamped to the timer limit) and defaults to 12 seconds when testing MCP connections", async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    const runWithTimeout = async (startupTimeoutSec?: number) => {
+      const mcp = new McpServer({ name: "fixture", version: "1.0.0" });
+      mcp.registerTool("sample_tool", { description: "Fixture tool" }, () => ({ content: [] }));
+      const transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: () => `fixture-timeout-${startupTimeoutSec ?? "default"}`,
+      });
+      await mcp.connect(transport);
+      const server = NodeHttp.createServer((request, response) => {
+        void transport.handleRequest(request, response);
+      });
+      await new Promise<void>((resolve) => {
+        server.listen(0, "127.0.0.1", resolve);
+      });
+      try {
+        const address = server.address();
+        if (address === null || typeof address === "string")
+          throw new Error("Missing fixture address");
+        await testManagedMcp({
+          name: "fixture",
+          projectId: null,
+          signal: new AbortController().signal,
+          settings: {
+            ...DEFAULT_SERVER_SETTINGS,
+            mcpServers: {
+              fixture: {
+                enabled: true,
+                transport: {
+                  type: "http",
+                  url: `http://127.0.0.1:${address.port}/mcp`,
+                  headers: [],
+                  ...(startupTimeoutSec === undefined ? {} : { startupTimeoutSec }),
+                },
+              },
+            },
+          },
+        });
+      } finally {
+        await mcp.close();
+        await new Promise<void>((resolve) => {
+          server.close(() => resolve());
+        });
+      }
+    };
+    try {
+      await runWithTimeout(undefined);
+      expect(timeoutSpy).toHaveBeenLastCalledWith(12_000);
+
+      await runWithTimeout(30);
+      expect(timeoutSpy).toHaveBeenLastCalledWith(30_000);
+
+      await runWithTimeout(99_999_999);
+      expect(timeoutSpy).toHaveBeenLastCalledWith(2_147_483_647);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  it("aborts a hanging MCP connection test using the configured startupTimeoutSec", async () => {
+    const server = NodeHttp.createServer((request) => {
+      request.on("close", () => undefined);
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    try {
+      const address = server.address();
+      if (address === null || typeof address === "string")
+        throw new Error("Missing fixture address");
+      await expect(
+        testManagedMcp({
+          name: "slow",
+          projectId: null,
+          signal: new AbortController().signal,
+          settings: {
+            ...DEFAULT_SERVER_SETTINGS,
+            mcpServers: {
+              slow: {
+                enabled: true,
+                transport: {
+                  type: "http",
+                  url: `http://127.0.0.1:${address.port}/mcp`,
+                  headers: [],
+                  startupTimeoutSec: 0.08,
+                },
+              },
+            },
+          },
+        }),
+      ).rejects.toThrow();
+    } finally {
+      server.closeAllConnections();
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
       });

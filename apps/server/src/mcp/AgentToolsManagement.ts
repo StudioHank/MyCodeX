@@ -166,6 +166,20 @@ export async function scanLocalAgentTools(input: {
   return candidates;
 }
 
+const DEFAULT_MCP_TEST_TIMEOUT_MS = 12_000;
+const MAX_MCP_TEST_TIMEOUT_MS = 2_147_483_647;
+
+function mcpTestTimeoutMs(startupTimeoutSec: number | undefined): number {
+  if (
+    startupTimeoutSec === undefined ||
+    !Number.isFinite(startupTimeoutSec) ||
+    startupTimeoutSec <= 0
+  ) {
+    return DEFAULT_MCP_TEST_TIMEOUT_MS;
+  }
+  return Math.min(Math.max(1, Math.round(startupTimeoutSec * 1000)), MAX_MCP_TEST_TIMEOUT_MS);
+}
+
 export async function testManagedMcp(input: {
   readonly name: string;
   readonly projectId: ProjectId | null;
@@ -183,7 +197,8 @@ export async function testManagedMcp(input: {
   const transport = expanded.servers[0]?.transport;
   if (!transport)
     throw new Error("An environment variable required by this MCP server is missing.");
-  const signal = AbortSignal.any([input.signal, AbortSignal.timeout(12_000)]);
+  const timeoutMs = mcpTestTimeoutMs(transport.startupTimeoutSec);
+  const signal = AbortSignal.any([input.signal, AbortSignal.timeout(timeoutMs)]);
   const client = new Client({ name: "mx-code-connection-test", version: "1.0.0" });
   let connection;
   if (transport.type === "stdio") {
@@ -208,7 +223,7 @@ export async function testManagedMcp(input: {
     };
     connection = new StreamableHTTPClientTransport(url, options);
     try {
-      await client.connect(connection, { signal, timeout: 12_000 });
+      await client.connect(connection, { signal, timeout: timeoutMs });
     } catch (error) {
       await connection.close();
       if (
@@ -227,7 +242,7 @@ export async function testManagedMcp(input: {
   try {
     signal.throwIfAborted();
     if (!client.getServerCapabilities())
-      await client.connect(connection, { signal, timeout: 12_000 });
+      await client.connect(connection, { signal, timeout: timeoutMs });
     if (!client.getServerCapabilities()?.tools) return [];
     const tools = [];
     const seen = new Set<string>();
@@ -235,6 +250,7 @@ export async function testManagedMcp(input: {
     do {
       const page = await client.listTools(cursor === undefined ? undefined : { cursor }, {
         signal,
+        timeout: timeoutMs,
       });
       tools.push(
         ...page.tools.map(({ name, description }) => ({

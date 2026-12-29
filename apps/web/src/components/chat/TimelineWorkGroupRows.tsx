@@ -155,13 +155,35 @@ function McpStartupFailureGroupRow({
         noticeAt={DateTime.toEpochMillis(singlePayload.updatedAt)}
       />
     ) : null;
+  const hasMultipleWithSignIn =
+    count >= 2 &&
+    entries.some((entry) => {
+      const payload = entry.structuredPayload;
+      return (
+        payload?.type === "system_notice" &&
+        payload.mcpSignIn !== undefined &&
+        payload.providerThreadId !== null
+      );
+    });
   const summary =
     singleEntry && singleServerName
-      ? gt("MCP server {name} failed to start (expand for details)", { name: singleServerName })
-      : gt(
-          "{count, plural, one {{count} MCP server failed to start (expand for details)} other {{count} MCP servers failed to start (expand for details)}}",
-          { count },
-        );
+      ? expanded
+        ? gt("MCP server {name} failed to start", { name: singleServerName })
+        : gt("MCP server {name} failed to start (expand for details)", { name: singleServerName })
+      : expanded
+        ? gt(
+            "{count, plural, one {{count} MCP server failed to start} other {{count} MCP servers failed to start}}",
+            { count },
+          )
+        : hasMultipleWithSignIn
+          ? gt(
+              "{count, plural, one {{count} MCP server failed to start (sign-in required, expand for details)} other {{count} MCP servers failed to start (sign-in required, expand for details)}}",
+              { count },
+            )
+          : gt(
+              "{count, plural, one {{count} MCP server failed to start (expand for details)} other {{count} MCP servers failed to start (expand for details)}}",
+              { count },
+            );
   const toggleExpanded = () => setExpanded((current) => !current);
 
   return (
