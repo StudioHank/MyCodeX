@@ -29,6 +29,14 @@ export const BotMentionDirectoryContext = createContext<ReadonlyArray<BotMention
   null,
 );
 
+export interface BotMentionTargetInfo {
+  readonly environmentId: EnvironmentId | null;
+  readonly loaded: boolean;
+  readonly onOpenBot?: ((botId: BotId) => boolean) | undefined;
+}
+
+export const BotMentionTargetContext = createContext<BotMentionTargetInfo | null>(null);
+
 const EMPTY: BotListResult = { bots: [], dispatches: [] };
 const botsByEnvironment = environmentAtomList("web-composer-bots", (environmentId) =>
   serverEnvironment.botsLive({ environmentId, input: {} }),

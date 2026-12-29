@@ -18,6 +18,7 @@ import {
   selectedBotMentions,
   toBotComposerCommandItem,
 } from "./botMentions";
+import { isBotMentionPointerDrag, shouldOpenBotMentionClick } from "./botInspectorStore";
 
 function makeBot(
   id: string,
@@ -174,5 +175,33 @@ describe("botMentions", () => {
         mentionedBotIds: [botC.id],
       }),
     ).toEqual([]);
+  });
+
+  it("opens bot config only on plain clicks without dragging or non-empty text selection", () => {
+    expect(isBotMentionPointerDrag({ x: 10, y: 10 }, { x: 13, y: 14 })).toBe(false);
+    expect(isBotMentionPointerDrag({ x: 10, y: 10 }, { x: 16, y: 10 })).toBe(true);
+
+    const emptySel = { isCollapsed: true, toString: () => "" };
+    const textSel = { isCollapsed: false, toString: () => "Daisy" };
+    const base = {
+      button: 0,
+      detail: 1,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      dragged: false,
+      selection: emptySel,
+    };
+
+    expect(shouldOpenBotMentionClick(base)).toBe(true);
+    expect(shouldOpenBotMentionClick({ ...base, dragged: true })).toBe(false);
+    expect(shouldOpenBotMentionClick({ ...base, selection: textSel })).toBe(false);
+    expect(shouldOpenBotMentionClick({ ...base, button: 2 })).toBe(false);
+    expect(shouldOpenBotMentionClick({ ...base, shiftKey: true })).toBe(false);
+    expect(shouldOpenBotMentionClick({ ...base, metaKey: true })).toBe(false);
+    expect(
+      shouldOpenBotMentionClick({ ...base, detail: 0, dragged: true, selection: textSel }),
+    ).toBe(true);
   });
 });

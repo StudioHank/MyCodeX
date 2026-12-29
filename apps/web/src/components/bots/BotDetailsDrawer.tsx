@@ -43,6 +43,7 @@ import {
   type CSSProperties,
   useEffect,
   useEffectEvent,
+  useId,
   useRef,
   useState,
 } from "react";
@@ -488,6 +489,7 @@ export function BotDetailsDrawer({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const fieldIdPrefix = useId();
   const isMobile = useMediaQuery("(max-width: 760px)");
   const { durationMs: configuredDurationMs } = usePanelAnimationSettings();
   const effectiveDurationMs = animationDurationMs ?? configuredDurationMs;
@@ -990,14 +992,14 @@ export function BotDetailsDrawer({
               <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/70 bg-card">
                 <div className="space-y-1 px-3 py-2.5">
                   <label
-                    htmlFor="inspector-name-input"
+                    htmlFor={`${fieldIdPrefix}-name-input`}
                     className="block text-2xs text-muted-foreground"
                   >
                     <T>Bot 名称</T>
                   </label>
                   {canEditBot ? (
                     <input
-                      id="inspector-name-input"
+                      id={`${fieldIdPrefix}-name-input`}
                       type="text"
                       value={nameDraft}
                       placeholder={gt("Bot 名称")}
@@ -1012,14 +1014,14 @@ export function BotDetailsDrawer({
 
                 <div className="space-y-1 px-3 py-2.5">
                   <label
-                    htmlFor="inspector-role-input"
+                    htmlFor={`${fieldIdPrefix}-role-input`}
                     className="block text-2xs text-muted-foreground"
                   >
                     <T>角色头衔</T>
                   </label>
                   {canEditBot ? (
                     <input
-                      id="inspector-role-input"
+                      id={`${fieldIdPrefix}-role-input`}
                       type="text"
                       value={roleDraft}
                       placeholder={gt("例如：数据开发、BI 运维")}
@@ -1034,14 +1036,14 @@ export function BotDetailsDrawer({
 
                 <div className="space-y-1 px-3 py-2.5">
                   <div className="flex items-center justify-between text-2xs text-muted-foreground">
-                    <label htmlFor="inspector-soul-editor">
+                    <label htmlFor={`${fieldIdPrefix}-soul-editor`}>
                       <T>人设与职责（SOUL.md）</T>
                     </label>
                     <span className="tabular-nums">{soulDraft.length} 字</span>
                   </div>
                   {canEditBot ? (
                     <textarea
-                      id="inspector-soul-editor"
+                      id={`${fieldIdPrefix}-soul-editor`}
                       rows={4}
                       value={soulDraft}
                       placeholder={gt("描述这个 Bot 的职责范围、回答风格、常用口径")}

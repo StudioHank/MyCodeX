@@ -158,6 +158,7 @@ import { BotMessageWorkLog, BotWorkLog } from "./BotDispatchWorkLog";
 import { BotGrowthNotice } from "./BotGrowthPanel";
 import { BotPendingUserInputPanel } from "./BotPendingUserInputPanel";
 import { BotPromptEditor } from "./BotPromptEditor";
+import { openBotInspector, useBotMentionPressHandlers } from "./botInspectorStore";
 import { BotQueuedRunsControl, type BotQueuedRunsControlHandle } from "./BotQueuedRunsControl";
 import {
   BOT_TIMELINE_WINDOW_STEP,
@@ -316,13 +317,45 @@ function summarizeBotErrorText(detail: string): {
   return { summary, hasLongDetail: true };
 }
 
+function BotInlineMentionButton({
+  label,
+  chipColor,
+  onOpen,
+}: {
+  readonly label: string;
+  readonly chipColor: string;
+  readonly onOpen: () => void;
+}) {
+  const gt = useGT();
+  const pressHandlers = useBotMentionPressHandlers(onOpen);
+  return (
+    <button
+      type="button"
+      aria-label={gt("查看 {name} 配置", { name: label.slice(1) })}
+      style={{
+        backgroundColor: `color-mix(in srgb, ${chipColor} 18%, transparent)`,
+      }}
+      className="mx-0.5 inline-flex cursor-pointer items-center gap-1 rounded-full py-0.25 pr-2 pl-1.5 align-baseline text-xs font-medium text-foreground transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      {...pressHandlers}
+    >
+      <span
+        aria-hidden
+        style={{ backgroundColor: chipColor }}
+        className="size-1.75 shrink-0 rounded-full"
+      />
+      {label}
+    </button>
+  );
+}
+
 function renderUserTextWithMentions(
   text: string,
   bots: ReadonlyArray<{
-    readonly id: string;
+    readonly id: BotId;
     readonly name: string;
     readonly avatarColor?: string;
   }>,
+  onOpenBot?: (botId: BotId) => void,
 ): ReactNode {
   if (!text.includes("@") || bots.length === 0) return text;
   const sorted = bots
@@ -343,6 +376,16 @@ function renderUserTextWithMentions(
     const matched = byHandle.get(part);
     if (!matched) return part;
     const chipColor = resolveBotAccentColor(matched.avatarColor);
+    if (onOpenBot) {
+      return (
+        <BotInlineMentionButton
+          key={`${matched.id}:${start}`}
+          label={part}
+          chipColor={chipColor}
+          onOpen={() => onOpenBot(matched.id)}
+        />
+      );
+    }
     return (
       <span
         key={`${matched.id}:${start}`}
@@ -380,6 +423,7 @@ function BotTimelineMessageRow({
   onExpandImage,
   onPreviewFile,
   onDownloadFile,
+  onOpenBot,
   onRetryMessage,
   retryDisabled = false,
   retryDisabledReason = null,
@@ -403,6 +447,7 @@ function BotTimelineMessageRow({
   readonly onExpandImage: (preview: ExpandedImagePreview) => void;
   readonly onPreviewFile: (target: BotFilePreviewTarget) => void;
   readonly onDownloadFile: (file: ChatFileAttachment) => void;
+  readonly onOpenBot?: ((botId: BotId) => void) | undefined;
   readonly onRetryMessage?: (() => void) | undefined;
   readonly retryDisabled?: boolean;
   readonly retryDisabledReason?: string | null;
@@ -494,7 +539,7 @@ function BotTimelineMessageRow({
                         sameNext && "rounded-br-md",
                       )}
                     >
-                      {renderUserTextWithMentions(msg.text, bots)}
+                      {renderUserTextWithMentions(msg.text, bots, onOpenBot)}
                     </div>
                     <div className="mb-1 flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover/msg:opacity-100">
                       <button
@@ -2849,6 +2894,16 @@ export function BotWorkspacePanel({
                             onExpandImage={setExpandedPreview}
                             onPreviewFile={setPreviewFile}
                             onDownloadFile={(file) => void handleDownloadFile(file)}
+                            onOpenBot={(targetBotId) => {
+                              if (targetBotId === bot.id) {
+                                setDrawerOpen(true);
+                                return;
+                              }
+                              openBotInspector({
+                                environmentId: primaryEnvironmentId,
+                                botId: targetBotId,
+                              });
+                            }}
                             onRetryMessage={
                               retryTarget
                                 ? () => void handleRetryFailedMessage(retryTarget)
@@ -3137,6 +3192,15 @@ export function BotWorkspacePanel({
                             embedded
                             botId={bot.id}
                             botName={bot.name}
+                            environmentId={primaryEnvironmentId}
+                            directoryLoaded={directoryLoaded}
+                            onOpenBot={(targetBotId) => {
+                              if (targetBotId === bot.id) {
+                                setDrawerOpen(true);
+                                return true;
+                              }
+                              return false;
+                            }}
                             editorRef={promptEditorRef}
                             bots={bots}
                             value={composerText}

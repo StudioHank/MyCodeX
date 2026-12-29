@@ -52,7 +52,11 @@ import {
   createContextPresentationRegistry,
   type ContextPresentationCapability,
 } from "./contextPresentationRegistry";
-import type { ContextChipKind } from "./ContextChip";
+import {
+  ContextChip as ContextChipPrimitive,
+  ContextChipLabel,
+  type ContextChipKind,
+} from "./ContextChip";
 import {
   ContextChipPopover,
   ContextChipShell,
@@ -63,8 +67,16 @@ import {
   UnresolvedChip,
 } from "./contextChipParts";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { toastManager } from "./ui/toast";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { BotAvatar } from "./bots/BotAvatar";
-import { BotMentionDirectoryContext, findMentionedBot, useBotDirectory } from "./bots/botMentions";
+import { openBotInspector, useBotMentionPressHandlers } from "./bots/botInspectorStore";
+import {
+  BotMentionDirectoryContext,
+  BotMentionTargetContext,
+  findMentionedBot,
+  useBotDirectory,
+} from "./bots/botMentions";
 
 export interface ComposerImageContextAttachment extends Omit<ComposerImageAttachment, "file"> {
   readonly file: File | null;
@@ -650,17 +662,48 @@ function BotMentionChip(props: {
   label: string;
   environmentId?: EnvironmentId | null;
 }) {
-  const { environmentId } = use(ComposerContextActionsContext);
+  const gt = useGT();
+  const { environmentId: actionEnvironmentId } = use(ComposerContextActionsContext);
+  const mentionTarget = use(BotMentionTargetContext);
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const editorBots = use(BotMentionDirectoryContext);
-  const { bots } = useBotDirectory(
-    editorBots === null ? (props.environmentId ?? environmentId) : null,
+  const resolvedEnvironmentId =
+    props.environmentId ??
+    mentionTarget?.environmentId ??
+    actionEnvironmentId ??
+    primaryEnvironmentId;
+  const { bots, loaded = false } = useBotDirectory(
+    editorBots === null ? resolvedEnvironmentId : null,
   );
+  const directoryLoaded = editorBots !== null ? (mentionTarget?.loaded ?? true) : loaded;
   const bot = findMentionedBot(editorBots ?? bots, props.contextId);
+  const handleOpenBot = () => {
+    if (!bot) {
+      if (directoryLoaded) {
+        toastManager.add({
+          type: "warning",
+          title: gt("该 Bot 不存在或已删除"),
+        });
+      }
+      return;
+    }
+    if (mentionTarget?.onOpenBot?.(bot.id)) return;
+    if (!resolvedEnvironmentId) return;
+    openBotInspector({ environmentId: resolvedEnvironmentId, botId: bot.id });
+  };
+  const pressHandlers = useBotMentionPressHandlers(handleOpenBot);
   return (
-    <ContextChipShell
+    <ContextChipPrimitive
       kind="mention"
-      icon={<BotAvatar {...bot} size="inline" />}
-      label={props.label}
-    />
+      render={<button type="button" />}
+      aria-label={gt("查看 {name} 配置", {
+        name: bot?.name ?? props.label.replace(/^@/, ""),
+      })}
+      className="-mx-0.5 px-0.5 transition-colors hover:bg-muted/70"
+      {...pressHandlers}
+    >
+      <BotAvatar {...bot} size="inline" />
+      <ContextChipLabel>{props.label}</ContextChipLabel>
+    </ContextChipPrimitive>
   );
 }

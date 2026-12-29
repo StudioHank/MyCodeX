@@ -1,4 +1,4 @@
-import type { BotId, ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import type { BotId, EnvironmentId, ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
 import { type ComponentProps, type RefObject, useId, useRef, useState } from "react";
@@ -18,6 +18,7 @@ import { ComposerCommandMenu, composerSuggestionOptionId } from "../chat/Compose
 import { useTheme } from "../../hooks/useTheme";
 import {
   BotMentionDirectoryContext,
+  BotMentionTargetContext,
   type BotMentionCandidate,
   formatBotMention,
   matchBotMentions,
@@ -27,6 +28,9 @@ import {
 export function BotPromptEditor(props: {
   readonly botId: BotId;
   readonly botName?: string;
+  readonly environmentId?: EnvironmentId | undefined;
+  readonly directoryLoaded?: boolean | undefined;
+  readonly onOpenBot?: ((botId: BotId) => boolean) | undefined;
   readonly bots: ReadonlyArray<BotMentionCandidate>;
   readonly value: string;
   readonly onChange: (value: string) => void;
@@ -102,82 +106,90 @@ export function BotPromptEditor(props: {
         </div>
       )}
       <BotMentionDirectoryContext value={props.bots}>
-        <ComposerPromptEditorTiptap
-          editorRef={editor}
-          value={props.value}
-          cursor={props.value === "" ? 0 : cursor.collapsed}
-          contextRecords={EMPTY_COMPOSER_CONTEXT_RECORDS}
-          skills={[]}
-          disabled={props.disabled}
-          placeholder={
-            props.botName
-              ? gt("给 {name} 发消息，输入 @ 协同其他 Bot…", { name: props.botName })
-              : gt("输入消息、粘贴或拖拽图片与文件，使用 @ 提及 Bot")
-          }
-          ariaLabel={gt("Bot 消息")}
-          suggestionListId={selectedItem ? listId : undefined}
-          activeSuggestionId={
-            selectedItem ? composerSuggestionOptionId(listId, selectedItem.id) : undefined
-          }
-          {...(props.embedded ? {} : { className: "min-h-14 px-3 py-2 text-sm" })}
-          onChange={(value, collapsed, expanded) => {
-            props.onChange(value);
-            setCursor({ collapsed, expanded });
-            setDismissed(false);
+        <BotMentionTargetContext
+          value={{
+            environmentId: props.environmentId ?? null,
+            loaded: props.directoryLoaded ?? true,
+            onOpenBot: props.onOpenBot,
           }}
-          onPaste={props.onPaste ?? (() => {})}
-          onCommandKeyDown={(key, event) => {
-            if (event.isComposing) return false;
-            if (selectedItem && (key === "ArrowDown" || key === "ArrowUp")) {
-              const index = menuItems.indexOf(selectedItem);
-              const next =
-                menuItems[
-                  (index + (key === "ArrowUp" ? -1 : 1) + menuItems.length) % menuItems.length
-                ];
-              if (next) setHighlight(next.id);
-              return true;
+        >
+          <ComposerPromptEditorTiptap
+            editorRef={editor}
+            value={props.value}
+            cursor={props.value === "" ? 0 : cursor.collapsed}
+            contextRecords={EMPTY_COMPOSER_CONTEXT_RECORDS}
+            skills={[]}
+            disabled={props.disabled}
+            placeholder={
+              props.botName
+                ? gt("给 {name} 发消息，输入 @ 协同其他 Bot…", { name: props.botName })
+                : gt("输入消息、粘贴或拖拽图片与文件，使用 @ 提及 Bot")
             }
-            if (selectedItem && key === "Escape") {
-              setDismissed(true);
-              return true;
+            ariaLabel={gt("Bot 消息")}
+            suggestionListId={selectedItem ? listId : undefined}
+            activeSuggestionId={
+              selectedItem ? composerSuggestionOptionId(listId, selectedItem.id) : undefined
             }
-            if (key === "Escape" && props.isEditingQueued && props.onCancelEdit) {
-              props.onCancelEdit();
-              return true;
-            }
-            if (
-              key === "ArrowUp" &&
-              props.onEditLatestQueued &&
-              editor.current?.readSelectionRange().start === 0 &&
-              editor.current?.readSelectionRange().end === 0 &&
-              props.onEditLatestQueued()
-            ) {
-              return true;
-            }
-            if (props.keybindings) {
-              const intent = composerSubmissionIntentForKey({
-                event,
-                keybindings: props.keybindings,
-                context: { modelPickerOpen: false },
-                isSoftwareKeyboardOpen: false,
-                isDraftThread: false,
-                isRunning: props.isRunning === true,
-                ...(props.sendShortcut === undefined ? {} : { sendShortcut: props.sendShortcut }),
-                prompt: props.value,
-              });
-              if (intent !== null) {
-                if (selectedItem && intent === "foreground") pick(selectedItem);
-                else props.onSend(intent);
+            {...(props.embedded ? {} : { className: "min-h-14 px-3 py-2 text-sm" })}
+            onChange={(value, collapsed, expanded) => {
+              props.onChange(value);
+              setCursor({ collapsed, expanded });
+              setDismissed(false);
+            }}
+            onPaste={props.onPaste ?? (() => {})}
+            onCommandKeyDown={(key, event) => {
+              if (event.isComposing) return false;
+              if (selectedItem && (key === "ArrowDown" || key === "ArrowUp")) {
+                const index = menuItems.indexOf(selectedItem);
+                const next =
+                  menuItems[
+                    (index + (key === "ArrowUp" ? -1 : 1) + menuItems.length) % menuItems.length
+                  ];
+                if (next) setHighlight(next.id);
                 return true;
               }
-            } else if (key === "Enter" && !event.shiftKey) {
-              if (selectedItem) pick(selectedItem);
-              else props.onSend(event.metaKey || event.ctrlKey ? "alternate" : "foreground");
-              return true;
-            }
-            return false;
-          }}
-        />
+              if (selectedItem && key === "Escape") {
+                setDismissed(true);
+                return true;
+              }
+              if (key === "Escape" && props.isEditingQueued && props.onCancelEdit) {
+                props.onCancelEdit();
+                return true;
+              }
+              if (
+                key === "ArrowUp" &&
+                props.onEditLatestQueued &&
+                editor.current?.readSelectionRange().start === 0 &&
+                editor.current?.readSelectionRange().end === 0 &&
+                props.onEditLatestQueued()
+              ) {
+                return true;
+              }
+              if (props.keybindings) {
+                const intent = composerSubmissionIntentForKey({
+                  event,
+                  keybindings: props.keybindings,
+                  context: { modelPickerOpen: false },
+                  isSoftwareKeyboardOpen: false,
+                  isDraftThread: false,
+                  isRunning: props.isRunning === true,
+                  ...(props.sendShortcut === undefined ? {} : { sendShortcut: props.sendShortcut }),
+                  prompt: props.value,
+                });
+                if (intent !== null) {
+                  if (selectedItem && intent === "foreground") pick(selectedItem);
+                  else props.onSend(intent);
+                  return true;
+                }
+              } else if (key === "Enter" && !event.shiftKey) {
+                if (selectedItem) pick(selectedItem);
+                else props.onSend(event.metaKey || event.ctrlKey ? "alternate" : "foreground");
+                return true;
+              }
+              return false;
+            }}
+          />
+        </BotMentionTargetContext>
       </BotMentionDirectoryContext>
     </div>
   );
