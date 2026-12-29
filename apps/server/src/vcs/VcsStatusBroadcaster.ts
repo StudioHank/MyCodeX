@@ -1354,10 +1354,14 @@ export const make = Effect.gen(function* () {
       }),
     );
 
-  const refreshBranchStatus: VcsStatusBroadcaster["Service"]["refreshBranchStatus"] = Effect.fn(
-    "VcsStatusBroadcaster.refreshBranchStatus",
-  )(function* (input) {
-    const cwd = yield* withFileSystem(normalizeCwd(input.cwd));
+  // Coalesce burst branch refreshes per cwd while keeping one follow-up for overlapping checkouts.
+  type SharedBranchRefresh = Deferred.Deferred<
+    { readonly refName: string | null; readonly isRepo: boolean },
+    GitManagerServiceError
+  >;
+  const queuedBranchRefreshesRef = yield* Ref.make(new Map<string, SharedBranchRefresh | null>());
+
+  const runBranchRefreshOnce = Effect.fnUntraced(function* (cwd: string) {
     if (!detailedSubscribers.has(cwd)) {
       const { refName, isRepo } = yield* refreshBranchStatusCore(cwd);
       return { refName, isRepo };
@@ -1374,6 +1378,57 @@ export const make = Effect.gen(function* () {
       Effect.forkIn(broadcasterScope),
     );
     return { refName, isRepo };
+  });
+
+  const runQueuedBranchRefreshes = Effect.fnUntraced(function* (
+    cwd: string,
+    first: SharedBranchRefresh,
+  ) {
+    let next: SharedBranchRefresh | null = first;
+    while (next !== null) {
+      yield* Deferred.into(runBranchRefreshOnce(cwd), next);
+      next = yield* Ref.modify(queuedBranchRefreshesRef, (queued) => {
+        const followUp = queued.get(cwd) ?? null;
+        const nextQueued = new Map(queued);
+        if (followUp === null) {
+          nextQueued.delete(cwd);
+        } else {
+          nextQueued.set(cwd, null);
+        }
+        return [followUp, nextQueued] as const;
+      });
+    }
+  });
+
+  const refreshBranchStatus: VcsStatusBroadcaster["Service"]["refreshBranchStatus"] = Effect.fn(
+    "VcsStatusBroadcaster.refreshBranchStatus",
+  )(function* (input) {
+    const cwd = yield* withFileSystem(normalizeCwd(input.cwd));
+    const requested = yield* Deferred.make<
+      { readonly refName: string | null; readonly isRepo: boolean },
+      GitManagerServiceError
+    >();
+    const shared = yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        const followUp = yield* Ref.modify(
+          queuedBranchRefreshesRef,
+          (
+            queued,
+          ): readonly [
+            SharedBranchRefresh | undefined,
+            Map<string, SharedBranchRefresh | null>,
+          ] => {
+            if (!queued.has(cwd)) return [undefined, new Map(queued).set(cwd, null)];
+            const existing = queued.get(cwd) ?? requested;
+            return [existing, new Map(queued).set(cwd, existing)];
+          },
+        );
+        if (followUp !== undefined) return followUp;
+        yield* runQueuedBranchRefreshes(cwd, requested).pipe(Effect.forkIn(broadcasterScope));
+        return requested;
+      }),
+    );
+    return yield* Deferred.await(shared);
   });
 
   const streamBranchStatus: VcsStatusBroadcaster["Service"]["streamBranchStatus"] = (input) =>

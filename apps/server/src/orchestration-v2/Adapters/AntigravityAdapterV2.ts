@@ -75,6 +75,11 @@ const AntigravityProviderCapabilitiesV2 = {
     supportsModelSwitchInSession: true,
     supportsRuntimeModeSwitchInSession: true,
   },
+  turns: {
+    ...AcpProviderCapabilitiesV2.turns,
+    // AntigravityInstallation requires sessionCapabilities.resume and AntigravityAcpSupport uses resumeMethod: "resume".
+    supportsNativeResume: true,
+  },
   tools: {
     ...AcpProviderCapabilitiesV2.tools,
     supportsMcpTools: true,

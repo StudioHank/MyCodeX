@@ -654,8 +654,9 @@ const loadSecondaryConnectionRegistration = Effect.fn(
   };
 });
 
-// The bridge has no topology event. Cache registrations until bearer credentials near expiry.
-const PLATFORM_POLL_INTERVAL = "3 seconds";
+// The bridge has no topology event. Poll quickly during startup, then slow down once healthy.
+const PLATFORM_STARTUP_POLL_INTERVAL_MS = 3_000;
+const PLATFORM_STEADY_POLL_INTERVAL_MS = 30_000;
 const SECONDARY_BEARER_REFRESH_SKEW_MS = 5_000;
 
 function secondaryBearerExpiresAtEpochMs(
@@ -946,9 +947,34 @@ const layerPlatformConnectionSource = Layer.effect(
       return registrations as ReadonlyArray<PlatformConnectionRegistration>;
     }).pipe(Effect.provide(FetchHttpClient.layer));
 
+    const nextPollDelayMs = Effect.gen(function* () {
+      const cache = yield* Ref.get(cacheRef);
+      if (!cache.has(PRIMARY_LOCAL_ENVIRONMENT_ID)) {
+        return PLATFORM_STARTUP_POLL_INTERVAL_MS;
+      }
+      const nowEpochMs = yield* Clock.currentTimeMillis;
+      let delayMs = PLATFORM_STEADY_POLL_INTERVAL_MS;
+      for (const cached of cache.values()) {
+        if (cached.refreshAtEpochMs !== undefined) {
+          delayMs = Math.min(
+            delayMs,
+            Math.max(PLATFORM_STARTUP_POLL_INTERVAL_MS, cached.refreshAtEpochMs - nowEpochMs),
+          );
+        }
+      }
+      return delayMs;
+    });
+
     return PlatformConnectionSource.PlatformConnectionSource.of({
-      registrations: Stream.tick(PLATFORM_POLL_INTERVAL).pipe(
-        Stream.mapEffect(() => buildPlatformRegistrations),
+      registrations: Stream.fromEffect(buildPlatformRegistrations).pipe(
+        Stream.concat(
+          Stream.fromEffect(
+            nextPollDelayMs.pipe(
+              Effect.flatMap((delayMs) => Effect.sleep(`${delayMs} millis`)),
+              Effect.andThen(buildPlatformRegistrations),
+            ),
+          ).pipe(Stream.forever),
+        ),
       ),
     });
   }),

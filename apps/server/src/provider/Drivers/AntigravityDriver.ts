@@ -197,7 +197,7 @@ export function wrapAntigravityRuntimeWithToolProfilePathRewrite(
   const messageIdsByKey = new Map<string, string | null | undefined>();
   const messageKeys = new Set<string>();
 
-  const emitFlushed = Effect.fn("AntigravityDriver.emitFlushedPaths")(function* (
+  const emitFlushed = Effect.fnUntraced(function* (
     flushed: ReadonlyArray<{ readonly key: string; readonly text: string }>,
   ) {
     const handler = forwardUpdate;

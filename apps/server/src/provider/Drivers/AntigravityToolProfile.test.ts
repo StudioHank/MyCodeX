@@ -13,6 +13,7 @@ import { wrapAntigravityRuntimeWithToolProfilePathRewrite } from "./AntigravityD
 import {
   createAntigravityToolProfile,
   createAntigravityToolProfilePathRewriter,
+  pruneOrphanedAntigravityToolProfiles,
   removeAntigravityToolProfile,
 } from "./AntigravityToolProfile.ts";
 
@@ -247,6 +248,112 @@ describe("createAntigravityToolProfile deduplication", () => {
       );
       expect(Object.keys(written.mcpServers).sort()).toEqual(["distinct_cwd", "distinct_tool"]);
       await removeAntigravityToolProfile(toolProfile);
+    } finally {
+      await NodeFSP.rm(root, { force: true, recursive: true });
+    }
+  });
+
+  it("matches bare Windows command names against absolute executable paths without collapsing distinct paths", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "mx-ag-exe-dedup-"));
+    const profile = NodePath.join(root, "profile");
+    const managedSkillsRoot = NodePath.join(root, "skills");
+    try {
+      await NodeFSP.mkdir(NodePath.join(profile, "config"), { recursive: true });
+      await NodeFSP.mkdir(managedSkillsRoot, { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(profile, "config", "mcp_config.json"),
+        JSON.stringify({
+          mcpServers: {
+            fdl_abs_alias: {
+              command: "D:\\software\\nodejs\\node.EXE",
+              args: ["C:\\tools\\fdl\\mcp-server.mjs"],
+            },
+            fdl_bare_alias: {
+              command: "node",
+              args: ["C:\\tools\\abs\\mcp-server.mjs"],
+            },
+            fdl_other_node: {
+              command: "C:\\other-node\\node.exe",
+              args: ["C:\\tools\\abs\\mcp-server.mjs"],
+            },
+            fdl_different_args: {
+              command: "D:\\software\\nodejs\\node.exe",
+              args: ["C:\\tools\\other\\mcp-server.mjs"],
+            },
+          },
+        }),
+      );
+      const toolProfile = await createAntigravityToolProfile({
+        profile,
+        platform: "win32",
+        managedSkillsRoot,
+        tools: {
+          servers: [
+            {
+              name: "fdl_query",
+              transport: {
+                type: "stdio",
+                command: "node",
+                args: ["c:/tools/fdl/mcp-server.mjs"],
+                env: [],
+              },
+            },
+            {
+              name: "abs_tool",
+              transport: {
+                type: "stdio",
+                command: "D:/software/nodejs/node.exe",
+                args: ["c:/tools/abs/mcp-server.mjs"],
+                env: [],
+              },
+            },
+          ],
+          disabledSkills: [],
+          fingerprint: "test",
+        },
+      });
+      expect(toolProfile).toBeDefined();
+      const written = JSON.parse(
+        await NodeFSP.readFile(NodePath.join(toolProfile!, "config", "mcp_config.json"), "utf8"),
+      );
+      expect(Object.keys(written.mcpServers).sort()).toEqual([
+        "fdl_different_args",
+        "fdl_other_node",
+      ]);
+      await removeAntigravityToolProfile(toolProfile);
+    } finally {
+      await NodeFSP.rm(root, { force: true, recursive: true });
+    }
+  });
+
+  it("prunes only orphaned session directories whose recorded owner PID is dead", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "mx-ag-prune-"));
+    const profiles = NodePath.join(root, ".t3-tool-profiles");
+    const deadDir = NodePath.join(profiles, "session-dead01");
+    const liveDir = NodePath.join(profiles, "session-live01");
+    const legacyDir = NodePath.join(profiles, "session-legacy");
+    const excludedDir = NodePath.join(profiles, "session-self01");
+    try {
+      for (const dir of [deadDir, liveDir, legacyDir, excludedDir]) {
+        await NodeFSP.mkdir(dir, { recursive: true });
+      }
+      await NodeFSP.writeFile(NodePath.join(deadDir, ".owner-pid"), JSON.stringify({ pid: 11111 }));
+      await NodeFSP.writeFile(NodePath.join(liveDir, ".owner-pid"), JSON.stringify({ pid: 22222 }));
+      await NodeFSP.writeFile(
+        NodePath.join(excludedDir, ".owner-pid"),
+        JSON.stringify({ pid: 11111 }),
+      );
+
+      const removed = await pruneOrphanedAntigravityToolProfiles(profiles, {
+        isProcessAlive: (pid) => pid === 22222,
+        excludeDirectory: excludedDir,
+      });
+
+      expect(removed).toEqual([deadDir]);
+      await expect(NodeFSP.access(deadDir)).rejects.toThrow();
+      await expect(NodeFSP.access(liveDir)).resolves.toBeUndefined();
+      await expect(NodeFSP.access(legacyDir)).resolves.toBeUndefined();
+      await expect(NodeFSP.access(excludedDir)).resolves.toBeUndefined();
     } finally {
       await NodeFSP.rm(root, { force: true, recursive: true });
     }

@@ -10,13 +10,31 @@ export class BrowserTraceCollector extends Context.Service<
   }
 >()("t3/observability/BrowserTraceCollector") {}
 
+const SLOW_BROWSER_SPAN_MS = 250;
+
+function shouldRecordBrowserSpan(record: TraceRecord): boolean {
+  if (record.type !== "otlp-span") return true;
+  if (record.durationMs >= SLOW_BROWSER_SPAN_MS) return true;
+  if (record.events.length > 0) return true;
+  if (
+    record.status?.code !== undefined &&
+    record.status.code !== "OK" &&
+    record.status.code !== "UNSET"
+  ) {
+    return true;
+  }
+  return record.spanId.endsWith("00");
+}
+
 /** @public */
 export const make = (sink: TraceSink): BrowserTraceCollector["Service"] =>
   BrowserTraceCollector.of({
-    record: Effect.fn("BrowserTraceCollector.record")(function (records) {
-      return Effect.sync(() => {
+    record: Effect.fnUntraced(function* (records) {
+      yield* Effect.sync(() => {
         for (const record of records) {
-          sink.push(record);
+          if (shouldRecordBrowserSpan(record)) {
+            sink.push(record);
+          }
         }
       });
     }),

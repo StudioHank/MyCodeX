@@ -8,38 +8,95 @@ import { readNativeToolConfig } from "../../mcp/AgentToolsManagement.ts";
 import { entriesIfPresent, listManagedSkills, readSkillMetadata } from "../../mcp/ManagedSkills.ts";
 
 function normalizeComparablePath(value: string, platform: NodeJS.Platform): string {
-  if (platform !== "win32") return value;
-  const trimmed = value.replaceAll("\\", "/");
-  return /^[A-Za-z]:\//.test(trimmed) ? trimmed.toLowerCase() : trimmed;
+  const trimmed = value.trim();
+  if (platform !== "win32") return trimmed;
+  const slashed = trimmed.replaceAll("\\", "/");
+  return /^[A-Za-z]:\//.test(slashed) ? slashed.toLowerCase() : slashed;
+}
+
+const WINDOWS_EXECUTABLE_SUFFIX = /\.(?:exe|cmd|bat)$/i;
+
+function isBareCommand(command: string, platform: NodeJS.Platform): boolean {
+  const trimmed = command.trim();
+  if (platform === "win32") {
+    return !trimmed.includes("/") && !trimmed.includes("\\") && !/^[A-Za-z]:/.test(trimmed);
+  }
+  return !trimmed.includes("/");
+}
+
+function commandStem(command: string, platform: NodeJS.Platform): string {
+  const normalized = normalizeComparablePath(command, platform);
+  const base =
+    platform === "win32"
+      ? normalized.slice(normalized.lastIndexOf("/") + 1).toLowerCase()
+      : normalized.slice(normalized.lastIndexOf("/") + 1);
+  return platform === "win32" ? base.replace(WINDOWS_EXECUTABLE_SUFFIX, "") : base;
 }
 
 function normalizeEntries(entries: ReadonlyArray<readonly [string, string]>) {
   return [...entries].sort(([left], [right]) => left.localeCompare(right));
 }
 
-function transportSignature(
-  transport: McpProviderSessionTools["servers"][number]["transport"],
-  platform: NodeJS.Platform,
-): string {
-  if (transport.type === "stdio") {
-    return JSON.stringify({
-      type: "stdio",
-      command: normalizeComparablePath(transport.command, platform),
-      args: transport.args.map((arg) => normalizeComparablePath(arg, platform)),
-      env: normalizeEntries(Object.entries(mcpServerVariableRecord(transport.env))),
-      ...(transport.cwd === undefined
-        ? {}
-        : { cwd: normalizeComparablePath(transport.cwd, platform) }),
-    });
-  }
-  return JSON.stringify({
-    type: "http",
-    url: transport.url,
-    headers: normalizeEntries(Object.entries(mcpServerVariableRecord(transport.headers))),
-  });
+interface TransportMatchKeys {
+  readonly exact: string;
+  readonly bareAlias?: string;
+  readonly pathAlias?: string;
 }
 
-function nativeTransportSignature(raw: unknown, platform: NodeJS.Platform): string | undefined {
+function stdioMatchKeys(
+  input: {
+    readonly command: string;
+    readonly args: ReadonlyArray<string>;
+    readonly env: ReadonlyArray<readonly [string, string]>;
+    readonly cwd?: string | undefined;
+  },
+  platform: NodeJS.Platform,
+): TransportMatchKeys {
+  const rest = {
+    type: "stdio",
+    args: input.args.map((arg) => normalizeComparablePath(arg, platform)),
+    env: normalizeEntries(input.env),
+    ...(input.cwd === undefined || !input.cwd.trim()
+      ? {}
+      : { cwd: normalizeComparablePath(input.cwd, platform) }),
+  };
+  const command = normalizeComparablePath(input.command, platform);
+  const exact = JSON.stringify({ ...rest, command });
+  if (platform !== "win32") return { exact };
+  const alias = JSON.stringify({ ...rest, commandStem: commandStem(input.command, platform) });
+  return isBareCommand(input.command, platform)
+    ? { exact, bareAlias: alias }
+    : { exact, pathAlias: alias };
+}
+
+function transportMatchKeys(
+  transport: McpProviderSessionTools["servers"][number]["transport"],
+  platform: NodeJS.Platform,
+): TransportMatchKeys {
+  if (transport.type === "stdio") {
+    return stdioMatchKeys(
+      {
+        command: transport.command,
+        args: transport.args,
+        env: Object.entries(mcpServerVariableRecord(transport.env)),
+        cwd: transport.cwd,
+      },
+      platform,
+    );
+  }
+  return {
+    exact: JSON.stringify({
+      type: "http",
+      url: transport.url,
+      headers: normalizeEntries(Object.entries(mcpServerVariableRecord(transport.headers))),
+    }),
+  };
+}
+
+function nativeTransportMatchKeys(
+  raw: unknown,
+  platform: NodeJS.Platform,
+): TransportMatchKeys | undefined {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
   const data = raw as Record<string, unknown>;
   if (typeof data.command === "string" && data.command.trim()) {
@@ -56,15 +113,15 @@ function nativeTransportSignature(raw: unknown, platform: NodeJS.Platform): stri
             typeof value === "string" ? [[key, value] as const] : [],
           )
         : [];
-    return JSON.stringify({
-      type: "stdio",
-      command: normalizeComparablePath(data.command, platform),
-      args: (rawArgs ?? []).map((arg) => normalizeComparablePath(arg, platform)),
-      env: normalizeEntries(env),
-      ...(typeof data.cwd === "string" && data.cwd.trim()
-        ? { cwd: normalizeComparablePath(data.cwd, platform) }
-        : {}),
-    });
+    return stdioMatchKeys(
+      {
+        command: data.command,
+        args: rawArgs ?? [],
+        env,
+        cwd: typeof data.cwd === "string" ? data.cwd : undefined,
+      },
+      platform,
+    );
   }
   const url = data.url ?? data.httpUrl ?? data.serverUrl;
   if (typeof url === "string" && /^https?:\/\//i.test(url)) {
@@ -75,13 +132,36 @@ function nativeTransportSignature(raw: unknown, platform: NodeJS.Platform): stri
             typeof value === "string" ? [[key, value] as const] : [],
           )
         : [];
-    return JSON.stringify({
-      type: "http",
-      url,
-      headers: normalizeEntries(headers),
-    });
+    return {
+      exact: JSON.stringify({
+        type: "http",
+        url,
+        headers: normalizeEntries(headers),
+      }),
+    };
   }
   return undefined;
+}
+
+class TransportSignatureSet {
+  private readonly exact = new Set<string>();
+  private readonly bareAliases = new Set<string>();
+  private readonly pathAliases = new Set<string>();
+
+  has(keys: TransportMatchKeys): boolean {
+    if (this.exact.has(keys.exact)) return true;
+    // Match bare names (e.g. `node`) against explicit paths (e.g. `D:/nodejs/node.exe`),
+    // while keeping two distinct explicit paths separate.
+    if (keys.pathAlias !== undefined && this.bareAliases.has(keys.pathAlias)) return true;
+    if (keys.bareAlias !== undefined && this.pathAliases.has(keys.bareAlias)) return true;
+    return false;
+  }
+
+  add(keys: TransportMatchKeys): void {
+    this.exact.add(keys.exact);
+    if (keys.bareAlias !== undefined) this.bareAliases.add(keys.bareAlias);
+    if (keys.pathAlias !== undefined) this.pathAliases.add(keys.pathAlias);
+  }
 }
 
 async function copyProfileEntries(
@@ -116,6 +196,63 @@ async function skillFolderName(directory: string, fallback: string) {
 }
 
 const scopedProfiles = ".t3-tool-profiles";
+const OWNER_PID_FILE = ".owner-pid";
+
+function defaultIsProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+export async function pruneOrphanedAntigravityToolProfiles(
+  profilesDirectory: string,
+  options?: {
+    readonly isProcessAlive?: (pid: number) => boolean;
+    readonly excludeDirectory?: string;
+    readonly reapLegacyBeforeMs?: number;
+  },
+): Promise<ReadonlyArray<string>> {
+  const isAlive = options?.isProcessAlive ?? defaultIsProcessAlive;
+  const exclude =
+    options?.excludeDirectory === undefined
+      ? undefined
+      : NodePath.resolve(options.excludeDirectory);
+  const removed: string[] = [];
+  for (const entry of await entriesIfPresent(profilesDirectory)) {
+    if (!entry.name.startsWith("session-") || !entry.isDirectory()) continue;
+    const candidate = NodePath.join(profilesDirectory, entry.name);
+    if (exclude !== undefined && NodePath.resolve(candidate) === exclude) continue;
+    const ownerFile = NodePath.join(candidate, OWNER_PID_FILE);
+    let shouldRemove = false;
+    try {
+      const parsed = JSON.parse(await NodeFSP.readFile(ownerFile, "utf8")) as {
+        readonly pid?: unknown;
+      };
+      if (typeof parsed.pid === "number" && Number.isInteger(parsed.pid) && parsed.pid > 0) {
+        shouldRemove = !isAlive(parsed.pid);
+      }
+    } catch {
+      if (options?.reapLegacyBeforeMs !== undefined) {
+        const info = await NodeFSP.stat(candidate).catch(() => undefined);
+        if (info !== undefined && info.mtimeMs < options.reapLegacyBeforeMs) {
+          shouldRemove = true;
+        }
+      }
+    }
+    if (!shouldRemove) continue;
+    try {
+      await removeAntigravityToolProfile(candidate);
+      removed.push(candidate);
+    } catch {
+      // Ignore busy/locked directories; a later session launch retries cleanup.
+    }
+  }
+  return removed;
+}
+
 export async function createAntigravityToolProfile(input: {
   readonly profile: string;
   readonly managedSkillsRoot: string;
@@ -138,6 +275,14 @@ export async function createAntigravityToolProfile(input: {
   await NodeFSP.mkdir(profiles, { recursive: true, mode: 0o700 });
   const scope = await NodeFSP.mkdtemp(NodePath.join(profiles, "session-"));
   try {
+    await NodeFSP.writeFile(
+      NodePath.join(scope, OWNER_PID_FILE),
+      JSON.stringify({ pid: process.pid }),
+      { mode: 0o600 },
+    );
+    await pruneOrphanedAntigravityToolProfiles(profiles, { excludeDirectory: scope }).catch(
+      () => undefined,
+    );
     // Share the existing ACP sign-in and session history, while this process reads its own tool files.
     await copyEntries(profile, scope, new Set(["config", "antigravity-cli", scopedProfiles]));
     const config = NodePath.join(profile, "config");
@@ -159,20 +304,20 @@ export async function createAntigravityToolProfile(input: {
       ...(tools.managedMcpNames ?? []).map((name) => name.toLowerCase()),
       ...tools.servers.map((server) => server.name.toLowerCase()),
     ]);
-    const injectedSignatures = new Set(
-      tools.servers.map((server) => transportSignature(server.transport, input.platform)),
-    );
+    const seenSignatures = new TransportSignatureSet();
+    for (const server of tools.servers) {
+      seenSignatures.add(transportMatchKeys(server.transport, input.platform));
+    }
     const native = tools.ignoreExternal
       ? {}
       : await readNativeToolConfig(NodePath.join(config, "mcp_config.json"));
-    const seenSignatures = new Set<string>(injectedSignatures);
     const mcpServers = Object.fromEntries(
       Object.entries(native).filter(([name, raw]) => {
         if (taken.has(name.toLowerCase())) return false;
-        const signature = nativeTransportSignature(raw, input.platform);
-        if (signature === undefined) return true;
-        if (seenSignatures.has(signature)) return false;
-        seenSignatures.add(signature);
+        const keys = nativeTransportMatchKeys(raw, input.platform);
+        if (keys === undefined) return true;
+        if (seenSignatures.has(keys)) return false;
+        seenSignatures.add(keys);
         return true;
       }),
     );

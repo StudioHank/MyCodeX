@@ -3177,3 +3177,34 @@ it.effect("does not replay older queued branches after a new subscriber snapshot
     yield* Fiber.join(subscriber);
   }).pipe(Effect.provide(layerTestFor(state)));
 });
+
+it.effect("coalesces burst concurrent branch refreshes into at most one follow-up read", () => {
+  const state = newState();
+  return Effect.gen(function* () {
+    const b = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+    const entered = yield* Deferred.make<void>();
+    const resume = yield* Deferred.make<void>();
+    let reads = 0;
+    state.branchRead = () => {
+      reads += 1;
+      return reads === 1
+        ? Deferred.succeed(entered, undefined).pipe(
+            Effect.andThen(Deferred.await(resume)),
+            Effect.as("first"),
+          )
+        : Effect.succeed("second");
+    };
+    const first = yield* b.refreshBranchStatus({ cwd: "/repo" }).pipe(Effect.forkScoped);
+    yield* Deferred.await(entered);
+    const burst = yield* Effect.forEach(Array.from({ length: 6 }), () =>
+      b.refreshBranchStatus({ cwd: "/repo" }).pipe(Effect.forkScoped({ startImmediately: true })),
+    );
+    yield* Deferred.succeed(resume, undefined);
+    yield* Fiber.join(first);
+    const results = yield* Effect.forEach(burst, (fiber) => Fiber.join(fiber));
+    assert.equal(reads, 2);
+    for (const result of results) {
+      assert.deepEqual(result, { refName: "second", isRepo: true });
+    }
+  }).pipe(Effect.provide(layerTestFor(state)));
+});

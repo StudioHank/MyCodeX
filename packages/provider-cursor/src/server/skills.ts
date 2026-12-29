@@ -2,6 +2,7 @@
 
 import type { ServerProviderSkill } from "@t3tools/contracts";
 import * as ByteSize from "effect/ByteSize";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -147,7 +148,7 @@ const discoverSkillsInRoot = Effect.fn("discoverCursorSkillsInRoot")(function* (
   input.scannedRoots.add(rootDirectory);
   const visitedDirectories = new Set<string>();
 
-  const visit = Effect.fn("visitCursorSkillDirectory")(function* (
+  const visit = Effect.fnUntraced(function* (
     directory: string,
     depth: number,
   ): Effect.fn.Return<void, never> {
@@ -233,6 +234,34 @@ const discoverSkillsInRoot = Effect.fn("discoverCursorSkillsInRoot")(function* (
   return skills;
 });
 
+const SKILL_INSPECTION_CACHE_TTL_MS = 10_000;
+const SKILL_INSPECTION_CACHE_MAX_ENTRIES = 64;
+
+interface CachedSkillInspection {
+  readonly expiresAtMs: number;
+  readonly rootSignature: string;
+  readonly skills: ReadonlyArray<ServerProviderSkill>;
+}
+
+const skillInspectionCache = new Map<string, CachedSkillInspection>();
+
+const computeSkillRootSignature = Effect.fnUntraced(function* (
+  roots: ReadonlyArray<{ readonly directory: string }>,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const parts: string[] = [];
+  for (const root of roots) {
+    const info = yield* fileSystem.stat(root.directory).pipe(Effect.orElseSucceed(() => undefined));
+    if (info === undefined || info.type !== "Directory") {
+      parts.push(`${root.directory}:-`);
+      continue;
+    }
+    const mtimeMs = info.mtime?._tag === "Some" ? info.mtime.value.getTime() : -1;
+    parts.push(`${root.directory}:${mtimeMs}`);
+  }
+  return parts.join("\u0000");
+});
+
 const inspectCursorSkills = Effect.fn("inspectCursorSkills")(function* (
   cwd?: string,
   environment: NodeJS.ProcessEnv = process.env,
@@ -255,6 +284,17 @@ const inspectCursorSkills = Effect.fn("inspectCursorSkills")(function* (
     { directory: path.join(userHome, ".cursor", "skills-cursor"), scope: "system" as const },
   ];
 
+  const nowMs = yield* Clock.currentTimeMillis;
+  const cacheKey = `${cwd ?? ""}\u0000${userHome}`;
+  const cached = skillInspectionCache.get(cacheKey);
+  if (cached !== undefined && cached.expiresAtMs > nowMs) {
+    const currentSignature = yield* computeSkillRootSignature(roots);
+    if (cached.rootSignature === currentSignature) {
+      return { skills: cached.skills, failureReason: undefined };
+    }
+    skillInspectionCache.delete(cacheKey);
+  }
+
   const skillsByName = new Map<string, ServerProviderSkill>();
   const budget: CursorSkillScanBudget = {
     remainingEntries: MAX_SKILL_SCAN_ENTRIES,
@@ -271,14 +311,27 @@ const inspectCursorSkills = Effect.fn("inspectCursorSkills")(function* (
       if (!skillsByName.has(skill.name)) skillsByName.set(skill.name, skill);
     }
   }
-  return {
-    skills: [...skillsByName.values()].sort((left, right) => left.name.localeCompare(right.name)),
-    failureReason: budget.exhausted
-      ? ("scan-budget-exhausted" as const)
-      : budget.incomplete
-        ? ("filesystem-error" as const)
-        : undefined,
-  };
+  const failureReason = budget.exhausted
+    ? ("scan-budget-exhausted" as const)
+    : budget.incomplete
+      ? ("filesystem-error" as const)
+      : undefined;
+  const skills = [...skillsByName.values()].sort((left, right) =>
+    left.name.localeCompare(right.name),
+  );
+  if (failureReason === undefined) {
+    const rootSignature = yield* computeSkillRootSignature(roots);
+    if (skillInspectionCache.size >= SKILL_INSPECTION_CACHE_MAX_ENTRIES) {
+      const oldestKey = skillInspectionCache.keys().next().value;
+      if (oldestKey !== undefined) skillInspectionCache.delete(oldestKey);
+    }
+    skillInspectionCache.set(cacheKey, {
+      expiresAtMs: nowMs + SKILL_INSPECTION_CACHE_TTL_MS,
+      rootSignature,
+      skills,
+    });
+  }
+  return { skills, failureReason };
 });
 
 export const discoverCursorSkills = Effect.fn("discoverCursorSkills")(function* (

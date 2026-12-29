@@ -217,14 +217,25 @@ export function sliceThoughtPreviewSource(text: string): string {
   );
 }
 
+const THOUGHT_PREVIEW_CACHE_MAX_ENTRIES = 256;
 const thoughtPreviews = new Map<string, MarkdownExtensions>();
 
 /** Compact reasoning keeps formulas while flattening other Markdown into label text. */
 export function thoughtPreviewMarkdown(fallback: string): MarkdownExtensions {
-  let extensions = thoughtPreviews.get(fallback);
-  if (!extensions) {
-    extensions = { preview: { fallback, maxLength: THOUGHT_PREVIEW_MAX_LENGTH } };
-    thoughtPreviews.set(fallback, extensions);
+  const existing = thoughtPreviews.get(fallback);
+  if (existing !== undefined) {
+    // Refresh recency so frequently rendered rows stay stable while streaming keys evict.
+    thoughtPreviews.delete(fallback);
+    thoughtPreviews.set(fallback, existing);
+    return existing;
+  }
+  const extensions: MarkdownExtensions = {
+    preview: { fallback, maxLength: THOUGHT_PREVIEW_MAX_LENGTH },
+  };
+  thoughtPreviews.set(fallback, extensions);
+  if (thoughtPreviews.size > THOUGHT_PREVIEW_CACHE_MAX_ENTRIES) {
+    const oldest = thoughtPreviews.keys().next().value;
+    if (oldest !== undefined) thoughtPreviews.delete(oldest);
   }
   return extensions;
 }
