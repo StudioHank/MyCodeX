@@ -209,7 +209,11 @@ function GrowthEventDetails({ event }: { readonly event: BotEvolutionEvent }) {
       {event.changes.map((change) => (
         <section key={change.target + change.id} className="space-y-1">
           <h3 className="text-2xs font-medium text-muted-foreground">
-            {change.target === "memory" ? gt("Memory") : change.id}
+            {change.target === "memory"
+              ? gt("Memory", {
+                  $context: "bot long-term memory entry label in growth timeline details",
+                })
+              : change.id}
           </h3>
           <div className="space-y-1 rounded-xl bg-background px-2.5 py-2 text-xs leading-relaxed">
             {change.before !== null && (
