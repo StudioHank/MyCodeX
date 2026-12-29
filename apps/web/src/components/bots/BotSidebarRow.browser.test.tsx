@@ -1237,3 +1237,143 @@ it("renders a single mutually-exclusive status icon per sub-row, moves running q
       .querySelector("[data-conversation-status]"),
   ).toBeNull();
 });
+
+it("spins the running status icon only while visible and clears animation across every non-running state", async () => {
+  const ts = IsoDateTime.make("2026-12-29T09:30:00.000Z");
+  const main = makeSession("sess_main", "主对话", 0);
+  const makeCollab = (
+    status: BotDispatchRequest["status"],
+    extra?: Partial<BotDispatchRequest>,
+  ): BotDispatchRequest => ({
+    id: "disp_spin_check",
+    source: {
+      kind: "project",
+      projectId: ProjectId.make("proj_1"),
+      threadId: ThreadId.make("thread_spin_check"),
+      messageId: "msg_spin_check" as never,
+    },
+    botId: BOT_ID,
+    botName: "Alam",
+    mode: "ask",
+    sourceTitle: "动画状态回归",
+    summary: "动画状态回归",
+    status,
+    depth: 1,
+    callChain: [BOT_ID],
+    createdAt: ts,
+    updatedAt: ts,
+    ...extra,
+  });
+
+  const renderCollab = (
+    status: BotDispatchRequest["status"],
+    options?: { readonly unread?: boolean; readonly selectedId?: string },
+  ) => {
+    const dispatches = [makeCollab(status)];
+    const bot = makeBot([main]);
+    const unreadId = JSON.stringify(["project", "proj_1", "thread_spin_check"]);
+    return (
+      <ul>
+        <BotSidebarRow
+          bot={bot}
+          summary="摘要"
+          latestAt={ts}
+          dispatches={dispatches}
+          conversations={botConversationList([main], dispatches)}
+          directory={[bot]}
+          projects={new Map([[ProjectId.make("proj_1"), "MX Code"]])}
+          selectedId={options?.selectedId}
+          unreadConversationIds={new Set(options?.unread ? [unreadId] : [])}
+          onOpenConversation={vi.fn()}
+          active={false}
+          onOpen={vi.fn()}
+        />
+      </ul>
+    );
+  };
+
+  const assertNoResidualSpin = (row: Element) => {
+    expect(row.querySelector('[data-conversation-status="running"]')).toBeNull();
+    expect(row.querySelector('[role="img"] [role="status"]')).toBeNull();
+    for (const svg of row.querySelectorAll("svg")) {
+      expect(svg.classList.contains("motion-safe:visible-animate-spin")).toBe(false);
+      expect(svg.style.getPropertyValue("--visible-animation-state")).not.toBe("running");
+      for (const shape of svg.querySelectorAll("path, g")) {
+        expect(getComputedStyle(shape).animationName).not.toBe("visible-spin");
+      }
+    }
+  };
+
+  const assertRunningSpin = async (row: Element) => {
+    const icon = row.querySelector('[data-conversation-status="running"]');
+    expect(icon).not.toBeNull();
+    expect(icon?.getAttribute("role")).toBe("img");
+    expect(icon?.getAttribute("aria-label")).toBe("正在执行");
+    expect(icon?.className).toContain("text-info");
+    expect(icon?.querySelector('[role="status"]')).toBeNull();
+    const svg = icon?.querySelector("svg");
+    expect(svg).not.toBeNull();
+    expect(svg?.getAttribute("stroke-width")).toBe("1.9");
+    expect(svg?.classList.contains("size-3.5")).toBe(true);
+    expect(svg?.classList.contains("motion-safe:visible-animate-spin")).toBe(true);
+    await vi.waitFor(() => {
+      expect(svg?.style.getPropertyValue("--visible-animation-state")).toBe("running");
+    });
+    const path = svg?.querySelector("path");
+    expect(path).not.toBeNull();
+    const pathStyle = getComputedStyle(path!);
+    expect(pathStyle.animationName).toBe("visible-spin");
+    expect(pathStyle.animationPlayState).toBe("running");
+    return icon!;
+  };
+
+  await using screen = await render(renderCollab("running"));
+  await userEvent.hover(screen.container.querySelector("li > div > button")!);
+  await userEvent.click(screen.getByRole("button", { name: "对话列表 · Alam" }));
+  const row = screen.getByRole("button", { name: /动画状态回归/ }).element();
+  const runningIcon = await assertRunningSpin(row);
+
+  await userEvent.hover(runningIcon);
+  await vi.waitFor(() => {
+    expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toContain(
+      "正在执行",
+    );
+  });
+  await userEvent.unhover(runningIcon);
+
+  const nonRunningStates: ReadonlyArray<{
+    readonly status: BotDispatchRequest["status"];
+    readonly expectedKind: string | null;
+    readonly unread?: boolean;
+  }> = [
+    { status: "queued", expectedKind: "queued" },
+    { status: "paused", expectedKind: "paused" },
+    { status: "failed", expectedKind: "failed" },
+    { status: "needs_confirmation", expectedKind: "needs_confirmation" },
+    { status: "completed", expectedKind: "unread", unread: true },
+  ];
+
+  for (const state of nonRunningStates) {
+    await screen.rerender(renderCollab(state.status, { unread: state.unread ?? false }));
+    const currentRow = screen.getByRole("button", { name: /动画状态回归/ }).element();
+    assertNoResidualSpin(currentRow);
+    expect(
+      currentRow.querySelector(`[data-conversation-status="${state.expectedKind}"]`),
+    ).not.toBeNull();
+  }
+
+  // Re-entering running spins cleanly again; settling to idle clears the icon and animation completely.
+  await screen.rerender(renderCollab("running"));
+  await assertRunningSpin(screen.getByRole("button", { name: /动画状态回归/ }).element());
+
+  const collabId = JSON.stringify(["project", "proj_1", "thread_spin_check"]);
+  await screen.rerender(renderCollab("completed", { unread: false, selectedId: collabId }));
+  const selectedIdleRow = screen.getByRole("button", { name: /动画状态回归/ }).element();
+  expect(selectedIdleRow.querySelector("[data-conversation-status]")).toBeNull();
+  assertNoResidualSpin(selectedIdleRow);
+
+  await screen.rerender(renderCollab("completed", { unread: false }));
+  const idleRow = screen.getByRole("button", { name: /动画状态回归/ }).element();
+  expect(idleRow.querySelector("[data-conversation-status]")).toBeNull();
+  assertNoResidualSpin(idleRow);
+});

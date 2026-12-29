@@ -25,6 +25,7 @@ import {
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import {
   Menu,
@@ -192,7 +193,12 @@ function ConversationStatusIcon({ status }: { status: ConversationPrimaryStatus 
               data-conversation-status="running"
               className="grid size-3.5 shrink-0 place-items-center text-info"
             >
-              <LoaderCircleIcon aria-hidden className="size-3.5" strokeWidth={1.9} />
+              <LoaderCircleIcon
+                aria-hidden
+                ref={observeVisibleAnimation}
+                className="size-3.5 motion-safe:visible-animate-spin"
+                strokeWidth={1.9}
+              />
             </span>
           }
         />
