@@ -3176,6 +3176,105 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
+  it.effect("forwards cwd and timeout settings for managed MCP servers on thread/start", () =>
+    Effect.gen(function* () {
+      const scenario = "managed-mcp-timeouts";
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      yield* mcpSessions.set({
+        environmentId: EnvironmentId.make("local"),
+        threadId: ThreadId.make(`thread-${scenario}`),
+        providerSessionId: `provider-session-${scenario}`,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        endpoint: "",
+        authorizationHeader: "",
+        browserToolsAvailable: false,
+        tools: {
+          servers: [
+            {
+              name: "fdl_query",
+              transport: {
+                type: "stdio",
+                command: "node",
+                args: ["src/mcp-server.mjs"],
+                env: [],
+                cwd: "C:/tools/fdl_query",
+                startupTimeoutSec: 45,
+                toolTimeoutSec: 180,
+              },
+            },
+            {
+              name: "remote_mcp",
+              transport: {
+                type: "http",
+                url: "https://example.com/mcp",
+                headers: [],
+                startupTimeoutSec: 30,
+                toolTimeoutSec: 120,
+              },
+            },
+          ],
+          disabledSkills: [],
+          fingerprint: "managed-mcp-timeouts",
+        },
+      });
+      const requests: Array<unknown> = [];
+      const preamble = codexReplayPreamble({
+        nativeThreadId: "managed-mcp-timeouts-thread",
+        nativeTurnId: "unused",
+        prompt: "unused",
+      });
+      yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario,
+          entries: [
+            ...preamble.slice(0, 3),
+            {
+              type: "expect_outbound",
+              label: "config/read",
+              frame: { id: 2, method: "config/read", params: { includeLayers: false } },
+            },
+            {
+              type: "emit_inbound",
+              label: "config/read",
+              frame: { id: 2, result: { config: { mcp_servers: {} }, origins: {} } },
+            },
+            ...preamble.slice(3, 5).map((entry) => withReplayRequestId(entry, 3)),
+          ],
+        }),
+        () => Effect.void,
+        (method, params) =>
+          Effect.sync(() => {
+            if (method === "thread/start") requests.push(params);
+          }),
+      );
+      const startParams = requests[0] as { config: Record<string, unknown> };
+      assert.deepEqual(startParams.config["mcp_servers.fdl_query"], {
+        command: "node",
+        args: ["src/mcp-server.mjs"],
+        env: {},
+        cwd: "C:/tools/fdl_query",
+        startup_timeout_sec: 45,
+        tool_timeout_sec: 180,
+      });
+      assert.deepEqual(startParams.config["mcp_servers.remote_mcp"], {
+        url: "https://example.com/mcp",
+        http_headers: {},
+        startup_timeout_sec: 30,
+        tool_timeout_sec: 120,
+      });
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   // regression: #40756 removing a stdio MCP server from a loaded chat must not break its next turn
   it.effect("keeps a loaded thread usable after a stdio MCP server is removed", () =>
     Effect.gen(function* () {
@@ -4959,12 +5058,17 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       yield* harness.awaitTerminal(2);
       const notices = harness.events.flatMap((event) =>
         event.type === "turn_item.updated" && event.turnItem.type === "system_notice"
-          ? [`${event.turnItem.runId}: ${event.turnItem.title}`]
+          ? [
+              `${event.turnItem.runId}: ${event.turnItem.title}${
+                event.turnItem.level === "info" ? " [resolved]" : ""
+              }`,
+            ]
           : [],
       );
       assert.deepEqual(notices, [
         `${turn.runId}: MCP server computer-use failed to start`,
         `${turn.runId}: MCP server flaky failed to start`,
+        `${turn.runId}: MCP server flaky connected [resolved]`,
         "mcp-startup-repeat-run-2: MCP server flaky failed to start",
         "mcp-startup-repeat-run-2: MCP server other failed to start",
       ]);

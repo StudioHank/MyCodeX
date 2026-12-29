@@ -1,3 +1,4 @@
+import { mcpServerVariableRecord } from "@t3tools/contracts";
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Read symlink metadata and create Windows junctions at the same boundary.
 import * as NodeFSP from "node:fs/promises";
@@ -5,6 +6,83 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { readNativeToolConfig } from "../../mcp/AgentToolsManagement.ts";
 import { entriesIfPresent, listManagedSkills, readSkillMetadata } from "../../mcp/ManagedSkills.ts";
+
+function normalizeComparablePath(value: string, platform: NodeJS.Platform): string {
+  if (platform !== "win32") return value;
+  const trimmed = value.replaceAll("\\", "/");
+  return /^[A-Za-z]:\//.test(trimmed) ? trimmed.toLowerCase() : trimmed;
+}
+
+function normalizeEntries(entries: ReadonlyArray<readonly [string, string]>) {
+  return [...entries].sort(([left], [right]) => left.localeCompare(right));
+}
+
+function transportSignature(
+  transport: McpProviderSessionTools["servers"][number]["transport"],
+  platform: NodeJS.Platform,
+): string {
+  if (transport.type === "stdio") {
+    return JSON.stringify({
+      type: "stdio",
+      command: normalizeComparablePath(transport.command, platform),
+      args: transport.args.map((arg) => normalizeComparablePath(arg, platform)),
+      env: normalizeEntries(Object.entries(mcpServerVariableRecord(transport.env))),
+      ...(transport.cwd === undefined
+        ? {}
+        : { cwd: normalizeComparablePath(transport.cwd, platform) }),
+    });
+  }
+  return JSON.stringify({
+    type: "http",
+    url: transport.url,
+    headers: normalizeEntries(Object.entries(mcpServerVariableRecord(transport.headers))),
+  });
+}
+
+function nativeTransportSignature(raw: unknown, platform: NodeJS.Platform): string | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const data = raw as Record<string, unknown>;
+  if (typeof data.command === "string" && data.command.trim()) {
+    const rawArgs = data.args;
+    if (
+      rawArgs !== undefined &&
+      (!Array.isArray(rawArgs) || rawArgs.some((arg) => typeof arg !== "string"))
+    ) {
+      return undefined;
+    }
+    const env =
+      typeof data.env === "object" && data.env !== null && !Array.isArray(data.env)
+        ? Object.entries(data.env).flatMap(([key, value]) =>
+            typeof value === "string" ? [[key, value] as const] : [],
+          )
+        : [];
+    return JSON.stringify({
+      type: "stdio",
+      command: normalizeComparablePath(data.command, platform),
+      args: (rawArgs ?? []).map((arg) => normalizeComparablePath(arg, platform)),
+      env: normalizeEntries(env),
+      ...(typeof data.cwd === "string" && data.cwd.trim()
+        ? { cwd: normalizeComparablePath(data.cwd, platform) }
+        : {}),
+    });
+  }
+  const url = data.url ?? data.httpUrl ?? data.serverUrl;
+  if (typeof url === "string" && /^https?:\/\//i.test(url)) {
+    const rawHeaders = data.headers ?? data.http_headers;
+    const headers =
+      typeof rawHeaders === "object" && rawHeaders !== null && !Array.isArray(rawHeaders)
+        ? Object.entries(rawHeaders).flatMap(([key, value]) =>
+            typeof value === "string" ? [[key, value] as const] : [],
+          )
+        : [];
+    return JSON.stringify({
+      type: "http",
+      url,
+      headers: normalizeEntries(headers),
+    });
+  }
+  return undefined;
+}
 
 async function copyProfileEntries(
   from: string,
@@ -50,6 +128,7 @@ export async function createAntigravityToolProfile(input: {
   const managed = await listManagedSkills(input.managedSkillsRoot);
   if (
     !tools.ignoreExternal &&
+    !tools.servers.length &&
     !tools.managedMcpNames?.length &&
     !tools.disabledSkills.length &&
     !managed.length
@@ -76,12 +155,26 @@ export async function createAntigravityToolProfile(input: {
     const cli = NodePath.join(profile, "antigravity-cli");
     await copyEntries(cli, NodePath.join(scope, "antigravity-cli"), new Set(["skills"]));
 
-    const taken = new Set((tools.managedMcpNames ?? []).map((name) => name.toLowerCase()));
+    const taken = new Set([
+      ...(tools.managedMcpNames ?? []).map((name) => name.toLowerCase()),
+      ...tools.servers.map((server) => server.name.toLowerCase()),
+    ]);
+    const injectedSignatures = new Set(
+      tools.servers.map((server) => transportSignature(server.transport, input.platform)),
+    );
     const native = tools.ignoreExternal
       ? {}
       : await readNativeToolConfig(NodePath.join(config, "mcp_config.json"));
+    const seenSignatures = new Set<string>(injectedSignatures);
     const mcpServers = Object.fromEntries(
-      Object.entries(native).filter(([name]) => !taken.has(name.toLowerCase())),
+      Object.entries(native).filter(([name, raw]) => {
+        if (taken.has(name.toLowerCase())) return false;
+        const signature = nativeTransportSignature(raw, input.platform);
+        if (signature === undefined) return true;
+        if (seenSignatures.has(signature)) return false;
+        seenSignatures.add(signature);
+        return true;
+      }),
     );
     await NodeFSP.writeFile(
       NodePath.join(scopedConfig, "mcp_config.json"),

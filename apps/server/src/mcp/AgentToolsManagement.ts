@@ -49,6 +49,10 @@ export async function readNativeToolConfig(file: string): Promise<Record<string,
     : record(record(JSON.parse(contents.replace(/^\uFEFF/, ""))).mcpServers);
 }
 
+function positiveTimeoutSeconds(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
 function nativeMcpConfig(value: unknown): McpServerConfig | undefined {
   const data = record(value);
   const variables = (value: unknown) =>
@@ -56,10 +60,21 @@ function nativeMcpConfig(value: unknown): McpServerConfig | undefined {
       typeof value === "string" ? [{ name, value, sensitive: true }] : [],
     );
   const enabled = data.enabled !== false && data.disabled !== true;
+  const startupTimeoutSec = positiveTimeoutSeconds(
+    data.startup_timeout_sec ?? data.startupTimeoutSec,
+  );
+  const toolTimeoutSec = positiveTimeoutSeconds(
+    data.tool_timeout_sec ?? data.toolTimeoutSec ?? data.timeoutSeconds,
+  );
+  const timeouts = {
+    ...(startupTimeoutSec === undefined ? {} : { startupTimeoutSec }),
+    ...(toolTimeoutSec === undefined ? {} : { toolTimeoutSec }),
+  };
   if (typeof data.command === "string" && data.command.trim()) {
     const args: unknown = data.args;
     if (args !== undefined && (!Array.isArray(args) || args.some((arg) => typeof arg !== "string")))
       return;
+    const cwd = typeof data.cwd === "string" && data.cwd.trim() ? data.cwd.trim() : undefined;
     return {
       enabled,
       transport: {
@@ -67,6 +82,8 @@ function nativeMcpConfig(value: unknown): McpServerConfig | undefined {
         command: data.command,
         args: args ?? [],
         env: variables(data.env),
+        ...(cwd === undefined ? {} : { cwd }),
+        ...timeouts,
       },
     };
   }
@@ -80,7 +97,7 @@ function nativeMcpConfig(value: unknown): McpServerConfig | undefined {
   ) {
     headers.push({ name: "Authorization", value: "Bearer ${" + bearer + "}", sensitive: true });
   }
-  return { enabled, transport: { type: "http", url, headers } };
+  return { enabled, transport: { type: "http", url, headers, ...timeouts } };
 }
 
 export async function scanLocalAgentTools(input: {
@@ -170,11 +187,12 @@ export async function testManagedMcp(input: {
   const client = new Client({ name: "mx-code-connection-test", version: "1.0.0" });
   let connection;
   if (transport.type === "stdio") {
+    const cwd = input.cwd ?? transport.cwd;
     connection = new StdioClientTransport({
       command: transport.command,
       args: [...transport.args],
       env: mcpServerVariableRecord(transport.env),
-      ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
+      ...(cwd === undefined ? {} : { cwd }),
       stderr: "ignore",
     });
   } else {

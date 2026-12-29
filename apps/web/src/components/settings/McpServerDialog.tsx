@@ -153,6 +153,12 @@ export function McpServerDialog({
         type: "http",
         url: transport.url.trim(),
         headers: fields,
+        ...(transport.startupTimeoutSec === undefined
+          ? {}
+          : { startupTimeoutSec: transport.startupTimeoutSec }),
+        ...(transport.toolTimeoutSec === undefined
+          ? {}
+          : { toolTimeoutSec: transport.toolTimeoutSec }),
         ...(oauth
           ? {
               oauth: {

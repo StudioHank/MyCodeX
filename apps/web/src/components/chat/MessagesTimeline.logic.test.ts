@@ -576,6 +576,85 @@ describe("deriveMessagesTimelineRows", () => {
     },
   );
 
+  it("groups unresolved MCP startup failures in a run and hides resolved ones", () => {
+    const fixture = makeStreamingTimelineFixture();
+    const makeMcpNotice = (name: string, level: "warning" | "info", ordinal: number) => ({
+      ...fixture.visibleTurnItems[0]!,
+      sourceItemId: TurnItemId.make(`mcp-${name}`),
+      item: {
+        id: TurnItemId.make(`mcp-${name}`),
+        threadId: fixture.threadId,
+        runId: fixture.runId,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: {
+          driver: ProviderDriverKind.make("codex"),
+          nativeId: `mcp-startup-failed:turn-1:${name}`,
+          strength: "weak" as const,
+        },
+        parentItemId: null,
+        ordinal,
+        startedAt: DateTime.makeUnsafe(fixture.time(ordinal)),
+        completedAt: DateTime.makeUnsafe(fixture.time(ordinal)),
+        updatedAt: DateTime.makeUnsafe(fixture.time(ordinal)),
+        type: "system_notice" as const,
+        level,
+        title:
+          level === "info" ? `MCP server ${name} connected` : `MCP server ${name} failed to start`,
+        message: level === "info" ? "" : `${name} timed out`,
+        status: "completed" as const,
+      },
+    });
+    const timelineEntries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [
+        makeMcpNotice("fdl_query", "warning", 1),
+        makeMcpNotice("finebi-roles", "info", 2),
+        makeMcpNotice("qq-mail", "warning", 3),
+      ],
+      optimisticMessages: [],
+    });
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries,
+      isWorking: false,
+      activeTurnStartedAt: null,
+      latestRun: {
+        runId: fixture.runId,
+        status: "completed",
+        startedAt: fixture.time(1),
+        completedAt: fixture.time(3),
+      },
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    const workRows = rows.filter((row) => row.kind === "work");
+    expect(workRows).toHaveLength(1);
+    expect(workRows[0]?.groupedEntries).toHaveLength(2);
+    expect(workRows[0]?.groupedEntries.map((entry) => entry.projectedItem?.item.id)).toEqual([
+      TurnItemId.make("mcp-fdl_query"),
+      TurnItemId.make("mcp-qq-mail"),
+    ]);
+
+    const allResolvedEntries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [makeMcpNotice("fdl_query", "info", 1)],
+      optimisticMessages: [],
+    });
+    const resolvedRows = deriveMessagesTimelineRows({
+      timelineEntries: allResolvedEntries,
+      isWorking: false,
+      activeTurnStartedAt: null,
+      latestRun: {
+        runId: fixture.runId,
+        status: "completed",
+        startedAt: fixture.time(1),
+        completedAt: fixture.time(1),
+      },
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(resolvedRows.filter((row) => row.kind === "work")).toHaveLength(0);
+  });
+
   it.each([false, true])(
     "gives live compaction the activity slot and restores Thinking (runless: %s)",
     (runless) => {

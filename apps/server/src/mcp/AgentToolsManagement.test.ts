@@ -9,7 +9,7 @@ import * as NodeOS from "node:os";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Build paths for isolated test fixtures.
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { testManagedMcp } from "./AgentToolsManagement.ts";
+import { scanLocalAgentTools, testManagedMcp } from "./AgentToolsManagement.ts";
 import {
   createManagedSkill,
   listManagedSkills,
@@ -142,6 +142,68 @@ describe("managed agent tools", () => {
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
       });
+    }
+  });
+
+  it("preserves cwd and timeout fields when scanning native Codex and Antigravity MCP configs", async () => {
+    const home = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "mx-agent-tools-scan-"));
+    try {
+      await NodeFSP.mkdir(NodePath.join(home, ".codex"), { recursive: true });
+      await NodeFSP.mkdir(NodePath.join(home, ".gemini", "config"), { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(home, ".codex", "config.toml"),
+        [
+          "[mcp_servers.fdl_query]",
+          'command = "node"',
+          'args = ["src/mcp-server.mjs"]',
+          'cwd = "C:/tools/fdl_query"',
+          "startup_timeout_sec = 45",
+          "tool_timeout_sec = 180",
+        ].join("\n"),
+      );
+      await NodeFSP.writeFile(
+        NodePath.join(home, ".gemini", "config", "mcp_config.json"),
+        JSON.stringify({
+          mcpServers: {
+            finebi_roles: {
+              command: "node",
+              args: ["src/mcp.mjs"],
+              timeoutSeconds: 240,
+            },
+          },
+        }),
+      );
+      const scanned = await scanLocalAgentTools({
+        home,
+        root: NodePath.join(home, "managed-skills"),
+        settings: DEFAULT_SERVER_SETTINGS,
+      });
+      const codexEntry = scanned.find(
+        (item) => item.entry.source === "codex" && item.entry.name === "fdl_query",
+      );
+      const agyEntry = scanned.find(
+        (item) => item.entry.source === "antigravity" && item.entry.name === "finebi_roles",
+      );
+      expect(
+        codexEntry && "config" in codexEntry ? codexEntry.config.transport : undefined,
+      ).toEqual({
+        type: "stdio",
+        command: "node",
+        args: ["src/mcp-server.mjs"],
+        env: [],
+        cwd: "C:/tools/fdl_query",
+        startupTimeoutSec: 45,
+        toolTimeoutSec: 180,
+      });
+      expect(agyEntry && "config" in agyEntry ? agyEntry.config.transport : undefined).toEqual({
+        type: "stdio",
+        command: "node",
+        args: ["src/mcp.mjs"],
+        env: [],
+        toolTimeoutSec: 240,
+      });
+    } finally {
+      await NodeFSP.rm(home, { force: true, recursive: true });
     }
   });
 });

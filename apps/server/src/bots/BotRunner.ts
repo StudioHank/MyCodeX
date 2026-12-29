@@ -221,14 +221,15 @@ function computeWorkspaceContextDigest(input: {
   return `${(h1 >>> 0).toString(16).padStart(8, "0")}${(h2 >>> 0).toString(16).padStart(8, "0")}:${serialized.length}`;
 }
 
-const resolveBotMcpServers = Effect.fn("BotRunner.resolveBotMcpServers")(function* (
+const resolveBotAgentTools = Effect.fn("BotRunner.resolveBotAgentTools")(function* (
   settings: ServerSettings,
   projectId: ProjectId | null,
   spawner: Option.Option<ChildProcessSpawner.ChildProcessSpawner["Service"]>,
 ) {
-  const candidates = resolveAgentTools(settings, projectId).servers;
+  const resolved = resolveAgentTools(settings, projectId);
+  const candidates = resolved.servers;
   const names = environmentReferenceNames(candidates);
-  if (names.length === 0) return candidates;
+  if (names.length === 0) return resolved;
   const unset = names.filter((name) => process.env[name] === undefined);
   const shell: Partial<Record<string, string>> =
     unset.length === 0 || Option.isNone(spawner)
@@ -237,8 +238,16 @@ const resolveBotMcpServers = Effect.fn("BotRunner.resolveBotMcpServers")(functio
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner.value),
           Effect.orElseSucceed(() => ({})),
         );
-  return expandEnvironmentReferences(candidates, (name) => process.env[name] ?? shell[name])
-    .servers;
+  return agentTools(
+    expandEnvironmentReferences(candidates, (name) => process.env[name] ?? shell[name]).servers,
+    resolved.disabledSkills,
+    {
+      ...(resolved.ignoreExternal === undefined ? {} : { ignoreExternal: resolved.ignoreExternal }),
+      ...(resolved.managedMcpNames === undefined
+        ? {}
+        : { managedMcpNames: resolved.managedMcpNames }),
+    },
+  );
 });
 
 const loadBotWorkspaceContext = Effect.fn("BotRunner.loadBotWorkspaceContext")(function* (
@@ -726,10 +735,11 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
         const dispatchSource = input.dispatch?.context.source ?? input.context?.source;
         const sourceProjectId =
           dispatchSource?.kind === "project" ? dispatchSource.projectId : null;
-        const configuredServers =
+        const resolvedTools =
           settings && input.reflectionCwd === undefined
-            ? yield* resolveBotMcpServers(settings, sourceProjectId, spawnerOption)
-            : [];
+            ? yield* resolveBotAgentTools(settings, sourceProjectId, spawnerOption)
+            : EMPTY_MCP_PROVIDER_SESSION_TOOLS;
+        const configuredServers = resolvedTools.servers;
         const sessionServers: ResolvedMcpServer[] = [];
         const sessionScope = yield* Effect.scope;
         const addRelay = Effect.fn("BotRunner.addRelay")(function* (
@@ -800,6 +810,12 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
           `bot-session:${input.bot.id}:${input.replyMessageId}`,
         );
 
+        const managedMcpNames = [
+          ...new Set([
+            ...(resolvedTools.managedMcpNames ?? []),
+            ...sessionServers.map((server) => server.name),
+          ]),
+        ];
         yield* mcpSessions.set({
           environmentId: EnvironmentId.make("local"),
           threadId,
@@ -809,9 +825,15 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
           authorizationHeader: "",
           browserToolsAvailable: false,
           tools:
-            sessionServers.length === 0
+            sessionServers.length === 0 &&
+            resolvedTools.disabledSkills.length === 0 &&
+            !resolvedTools.ignoreExternal &&
+            managedMcpNames.length === 0
               ? EMPTY_MCP_PROVIDER_SESSION_TOOLS
-              : agentTools(sessionServers, []),
+              : agentTools(sessionServers, resolvedTools.disabledSkills, {
+                  ...(resolvedTools.ignoreExternal ? { ignoreExternal: true } : {}),
+                  ...(managedMcpNames.length === 0 ? {} : { managedMcpNames }),
+                }),
         });
 
         const runtimeMode = input.reflectionCwd ? "approval-required" : "full-access";

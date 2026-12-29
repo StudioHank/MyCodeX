@@ -1,5 +1,7 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
-import { WorkLogButton, WorkLogList, WorkLogRow } from "./WorkLog";
+import { WorkLogButton, WorkLogDetails, WorkLogList, WorkLogRow } from "./WorkLog";
+import * as DateTime from "effect/DateTime";
+import { McpSignInAction } from "./McpSignInAction";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { type ToolActivityIcon } from "@t3tools/contracts";
 import {
@@ -18,11 +20,13 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
 import ChatMarkdown from "../ChatMarkdown";
 import { assetMediaActionsSource } from "./ChatMarkdownMedia";
-import { Minimize2Icon, XIcon } from "lucide-react";
+import { ChevronRightIcon, CircleAlertIcon, Minimize2Icon, XIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
 import {
+  isMcpStartupFailureNotice,
   liveWorkEntryLabel,
+  mcpStartupFailureServerName,
   resolveWorkGroupScrollIndex,
   shouldFollowWorkGroupAppend,
   workEntryIsVisibleInGroup,
@@ -102,6 +106,14 @@ export const WorkGroupSection = memo(function WorkGroupSection({
     );
   }
 
+  if (
+    !isExpandedToolGroup &&
+    nonEmptyEntries.length > 0 &&
+    nonEmptyEntries.every(isMcpStartupFailureNotice)
+  ) {
+    return <McpStartupFailureGroupRow anchorKey={anchorKey} entries={nonEmptyEntries} />;
+  }
+
   return (
     <section aria-label={gt("Activity")}>
       {nonEmptyEntries.map((workEntry) => (
@@ -116,6 +128,134 @@ export const WorkGroupSection = memo(function WorkGroupSection({
     </section>
   );
 });
+
+function McpStartupFailureGroupRow({
+  anchorKey,
+  entries,
+}: {
+  anchorKey: string;
+  entries: ReadonlyArray<TimelineWorkEntry>;
+}) {
+  const { activeThreadEnvironmentId } = use(TimelineRowCtx);
+  const gt = useGT();
+  const [expanded, setExpanded] = useState(false);
+  const count = entries.length;
+  const singleEntry = count === 1 ? entries[0] : undefined;
+  const singleServerName = singleEntry ? mcpStartupFailureServerName(singleEntry) : null;
+  const singlePayload = singleEntry?.structuredPayload;
+  const singleSignIn =
+    singlePayload?.type === "system_notice" &&
+    singlePayload.mcpSignIn !== undefined &&
+    singlePayload.providerThreadId !== null ? (
+      <McpSignInAction
+        environmentId={activeThreadEnvironmentId}
+        threadId={singlePayload.threadId}
+        providerThreadId={singlePayload.providerThreadId}
+        server={singlePayload.mcpSignIn.server}
+        noticeAt={DateTime.toEpochMillis(singlePayload.updatedAt)}
+      />
+    ) : null;
+  const summary =
+    singleEntry && singleServerName
+      ? gt("MCP server {name} failed to start (expand for details)", { name: singleServerName })
+      : gt(
+          "{count, plural, one {{count} MCP server failed to start (expand for details)} other {{count} MCP servers failed to start (expand for details)}}",
+          { count },
+        );
+  const toggleExpanded = () => setExpanded((current) => !current);
+
+  return (
+    <section aria-label={gt("Activity")}>
+      <WorkLogRow
+        data-work-entry-id={anchorKey}
+        data-v2-item-type="system_notice"
+        onClick={toggleExpanded}
+        toggle={{
+          role: "button",
+          tabIndex: 0,
+          "aria-label": summary,
+          "aria-expanded": expanded,
+          onKeyDown: (event) => {
+            if (
+              event.target === event.currentTarget &&
+              (event.key === "Enter" || event.key === " ")
+            ) {
+              event.preventDefault();
+              toggleExpanded();
+            }
+          },
+        }}
+        icon={
+          <span className="flex size-4 items-center justify-center text-warning">
+            <CircleAlertIcon className="block size-4 shrink-0 stroke-2" aria-hidden />
+          </span>
+        }
+        label={
+          <div className="min-w-0 flex-1 overflow-hidden">
+            <p className="flex min-w-0 w-full items-baseline gap-1.5 text-sm leading-relaxed">
+              <span
+                className={cn(
+                  singleSignIn ? "min-w-0" : "min-w-0 flex-1",
+                  "truncate font-medium text-warning",
+                )}
+              >
+                {summary}
+              </span>
+              {singleSignIn}
+            </p>
+          </div>
+        }
+        trailing={
+          <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
+            <ChevronRightIcon
+              className={cn(
+                "size-3 shrink-0 text-icon-muted opacity-70 transition-transform duration-200",
+                expanded && "rotate-90",
+              )}
+            />
+          </span>
+        }
+      >
+        {expanded ? (
+          <WorkLogDetails kind="panel">
+            <div className="space-y-2 text-xs leading-relaxed">
+              {entries.map((entry) => {
+                const payload = entry.structuredPayload;
+                const serverName = mcpStartupFailureServerName(entry);
+                const signIn =
+                  payload?.type === "system_notice" &&
+                  payload.mcpSignIn !== undefined &&
+                  payload.providerThreadId !== null ? (
+                    <McpSignInAction
+                      environmentId={activeThreadEnvironmentId}
+                      threadId={payload.threadId}
+                      providerThreadId={payload.providerThreadId}
+                      server={payload.mcpSignIn.server}
+                      noticeAt={DateTime.toEpochMillis(payload.updatedAt)}
+                    />
+                  ) : null;
+                const detail = payload?.type === "system_notice" ? payload.message : entry.label;
+                return (
+                  <div key={entry.id} className="space-y-0.5">
+                    <div className="flex items-center gap-1.5">
+                      {serverName ? (
+                        <span className="font-medium text-foreground">{serverName}</span>
+                      ) : null}
+                      {signIn}
+                    </div>
+                    <pre className="whitespace-pre-wrap break-words font-mono text-muted-foreground select-text">
+                      {detail}
+                    </pre>
+                  </div>
+                );
+              })}
+            </div>
+          </WorkLogDetails>
+        ) : null}
+      </WorkLogRow>
+    </section>
+  );
+}
 
 function WorkingTimer({ createdAt }: { createdAt: string }) {
   const { activeThreadEnvironmentId } = use(TimelineRowCtx);

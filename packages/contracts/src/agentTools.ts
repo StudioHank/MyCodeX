@@ -62,6 +62,9 @@ export const McpStdioTransport = Schema.Struct({
   command: TrimmedNonEmptyString,
   args: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   env: Schema.Array(McpServerVariable).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  cwd: Schema.optionalKey(TrimmedNonEmptyString),
+  startupTimeoutSec: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
+  toolTimeoutSec: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
 });
 export type McpStdioTransport = typeof McpStdioTransport.Type;
 
@@ -88,6 +91,8 @@ export const McpHttpTransport = Schema.Struct({
   url: TrimmedNonEmptyString,
   headers: Schema.Array(McpServerVariable).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   oauth: Schema.optionalKey(McpServerOAuth),
+  startupTimeoutSec: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
+  toolTimeoutSec: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
 });
 export type McpHttpTransport = typeof McpHttpTransport.Type;
 

@@ -33,6 +33,19 @@ export function parseMcpImport(json: string): Array<{ name: string; config: McpS
   return entries.map(([name, raw]) => {
     const server = record(raw);
     const oauth = server.oauth === undefined ? undefined : record(server.oauth);
+    const startupTimeoutSec =
+      typeof (server.startup_timeout_sec ?? server.startupTimeoutSec) === "number"
+        ? (server.startup_timeout_sec ?? server.startupTimeoutSec)
+        : undefined;
+    const toolTimeoutSec =
+      typeof (server.tool_timeout_sec ?? server.toolTimeoutSec ?? server.timeoutSeconds) ===
+      "number"
+        ? (server.tool_timeout_sec ?? server.toolTimeoutSec ?? server.timeoutSeconds)
+        : undefined;
+    const timeouts = {
+      ...(startupTimeoutSec === undefined ? {} : { startupTimeoutSec }),
+      ...(toolTimeoutSec === undefined ? {} : { toolTimeoutSec }),
+    };
     const config = decodeConfig({
       enabled: server.enabled,
       ...(typeof server.description === "string" ? { description: server.description } : {}),
@@ -43,11 +56,16 @@ export function parseMcpImport(json: string): Array<{ name: string; config: McpS
               command: server.command,
               args: server.args,
               env: variables(server.env),
+              ...(typeof server.cwd === "string" && server.cwd.trim()
+                ? { cwd: server.cwd.trim() }
+                : {}),
+              ...timeouts,
             }
           : {
               type: "http",
               url: server.url,
               headers: variables(server.headers),
+              ...timeouts,
               ...(oauth
                 ? {
                     oauth: {

@@ -1840,29 +1840,42 @@ function codexUserMcpServers(
   servers: ReadonlyArray<ResolvedMcpServer>,
 ): Record<string, Schema.Json> {
   return Object.fromEntries(
-    servers.map((server) => [
-      `mcp_servers.${server.name}`,
-      server.transport.type === "stdio"
-        ? {
-            command: server.transport.command,
-            args: [...server.transport.args],
-            env: mcpServerVariableRecord(server.transport.env),
-          }
-        : {
-            url: server.transport.url,
-            http_headers: mcpServerVariableRecord(server.transport.headers),
-            ...(server.transport.oauth === undefined
-              ? {}
-              : {
-                  oauth: {
-                    client_id: server.transport.oauth.clientId,
-                    ...(server.transport.oauth.clientSecret?.value
-                      ? { client_secret: server.transport.oauth.clientSecret.value }
-                      : {}),
-                  },
-                }),
-          },
-    ]),
+    servers.map((server) => {
+      const timeouts = {
+        ...(server.transport.startupTimeoutSec === undefined
+          ? {}
+          : { startup_timeout_sec: server.transport.startupTimeoutSec }),
+        ...(server.transport.toolTimeoutSec === undefined
+          ? {}
+          : { tool_timeout_sec: server.transport.toolTimeoutSec }),
+      };
+      return [
+        `mcp_servers.${server.name}`,
+        server.transport.type === "stdio"
+          ? {
+              command: server.transport.command,
+              args: [...server.transport.args],
+              env: mcpServerVariableRecord(server.transport.env),
+              ...(server.transport.cwd === undefined ? {} : { cwd: server.transport.cwd }),
+              ...timeouts,
+            }
+          : {
+              url: server.transport.url,
+              http_headers: mcpServerVariableRecord(server.transport.headers),
+              ...timeouts,
+              ...(server.transport.oauth === undefined
+                ? {}
+                : {
+                    oauth: {
+                      client_id: server.transport.oauth.clientId,
+                      ...(server.transport.oauth.clientSecret?.value
+                        ? { client_secret: server.transport.oauth.clientSecret.value }
+                        : {}),
+                    },
+                  }),
+            },
+      ];
+    }),
   );
 }
 
@@ -2258,6 +2271,18 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   // Codex restarts a thread's MCP servers on each resume, and an idle thread or app-server
   // is released after minutes, so a server that keeps failing would repeat its notice.
   const shownMcpStartupFailures = new Map<string, Map<string, string>>();
+  const activeMcpStartupNotices = new Map<
+    string,
+    Map<
+      string,
+      {
+        readonly context: ActiveCodexTurnContext;
+        readonly nativeItemId: string;
+        readonly ordinal: number;
+        readonly startedAt: DateTime.Utc;
+      }
+    >
+  >();
 
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: adapterOptions.instanceId,
@@ -2950,6 +2975,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               shown.set(name, failure.message);
               const nativeItemId = `mcp-startup-failed:${context.providerTurnId}:${name}`;
               const { ordinal, startedAt } = yield* resolveItemPosition(context, nativeItemId);
+              const activeForThread = activeMcpStartupNotices.get(nativeThreadId) ?? new Map();
+              activeForThread.set(name, { context, nativeItemId, ordinal, startedAt });
+              activeMcpStartupNotices.set(nativeThreadId, activeForThread);
               yield* emitProviderEvent({
                 type: "turn_item.updated",
                 driver: CODEX_PROVIDER,
@@ -2967,6 +2995,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   parentItemId: null,
                   ordinal,
                   type: "system_notice",
+                  level: "warning",
                   status: "completed",
                   title: `MCP server ${name} failed to start`,
                   message: failure.message,
@@ -5749,6 +5778,44 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               if (failures.size === 0) mcpStartupFailures.delete(payload.threadId);
               if (payload.status === "ready") {
                 shownMcpStartupFailures.get(payload.threadId)?.delete(payload.name);
+                const activeForThread = activeMcpStartupNotices.get(payload.threadId);
+                const resolvedNotice = activeForThread?.get(payload.name);
+                if (resolvedNotice !== undefined) {
+                  activeForThread!.delete(payload.name);
+                  if (activeForThread!.size === 0) {
+                    activeMcpStartupNotices.delete(payload.threadId);
+                  }
+                  const resolvedAt = yield* DateTime.now;
+                  yield* emitProviderEvent({
+                    type: "turn_item.updated",
+                    driver: CODEX_PROVIDER,
+                    turnItem: {
+                      id: idAllocator.derive.turnItemFromProviderItem({
+                        driver: CODEX_PROVIDER,
+                        nativeItemId: resolvedNotice.nativeItemId,
+                      }),
+                      threadId: resolvedNotice.context.projectionThreadId,
+                      runId: resolvedNotice.context.projectionRunId,
+                      nodeId: resolvedNotice.context.providerNodeId,
+                      providerThreadId: resolvedNotice.context.providerThread.id,
+                      providerTurnId: resolvedNotice.context.providerTurnId,
+                      nativeItemRef: {
+                        ...codexNativeItemRef(resolvedNotice.nativeItemId),
+                        strength: "weak",
+                      },
+                      parentItemId: null,
+                      ordinal: resolvedNotice.ordinal,
+                      type: "system_notice",
+                      level: "info",
+                      status: "completed",
+                      title: `MCP server ${payload.name} connected`,
+                      message: "",
+                      startedAt: resolvedNotice.startedAt,
+                      completedAt: resolvedAt,
+                      updatedAt: resolvedAt,
+                    },
+                  });
+                }
               }
               return;
             }

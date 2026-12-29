@@ -189,6 +189,70 @@ describe("createAntigravityToolProfilePathRewriter", () => {
   });
 });
 
+describe("createAntigravityToolProfile deduplication", () => {
+  it("deduplicates injected MCP servers by name and identical definition without dropping distinct tools", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "mx-ag-dedup-"));
+    const profile = NodePath.join(root, "profile");
+    const managedSkillsRoot = NodePath.join(root, "skills");
+    try {
+      await NodeFSP.mkdir(NodePath.join(profile, "config"), { recursive: true });
+      await NodeFSP.mkdir(managedSkillsRoot, { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(profile, "config", "mcp_config.json"),
+        JSON.stringify({
+          mcpServers: {
+            fdl_query: {
+              command: "node",
+              args: ["C:\\tools\\fdl\\mcp-server.mjs"],
+            },
+            fdl_alias: {
+              command: "node",
+              args: ["c:/tools/fdl/mcp-server.mjs"],
+            },
+            distinct_tool: {
+              command: "node",
+              args: ["C:\\tools\\distinct\\mcp.mjs"],
+            },
+            distinct_cwd: {
+              command: "node",
+              args: ["C:\\tools\\fdl\\mcp-server.mjs"],
+              cwd: "C:\\work\\different",
+            },
+          },
+        }),
+      );
+      const toolProfile = await createAntigravityToolProfile({
+        profile,
+        platform: "win32",
+        managedSkillsRoot,
+        tools: {
+          servers: [
+            {
+              name: "fdl_query",
+              transport: {
+                type: "stdio",
+                command: "node",
+                args: ["c:/tools/fdl/mcp-server.mjs"],
+                env: [],
+              },
+            },
+          ],
+          disabledSkills: [],
+          fingerprint: "test",
+        },
+      });
+      expect(toolProfile).toBeDefined();
+      const written = JSON.parse(
+        await NodeFSP.readFile(NodePath.join(toolProfile!, "config", "mcp_config.json"), "utf8"),
+      );
+      expect(Object.keys(written.mcpServers).sort()).toEqual(["distinct_cwd", "distinct_tool"]);
+      await removeAntigravityToolProfile(toolProfile);
+    } finally {
+      await NodeFSP.rm(root, { force: true, recursive: true });
+    }
+  });
+});
+
 describe("wrapAntigravityRuntimeWithToolProfilePathRewrite", () => {
   it.effect(
     "rewrites reply text and tool outputs while leaving rawInput and locations untouched",

@@ -235,6 +235,35 @@ export function workEntryReadOutput(
   return null;
 }
 
+export function isMcpStartupFailureNotice(entry: WorkLogEntry): boolean {
+  const item = entry.projectedItem?.item;
+  return (
+    item?.type === "system_notice" &&
+    item.nativeItemRef?.nativeId?.startsWith("mcp-startup-failed:") === true
+  );
+}
+
+function isResolvedMcpStartupNotice(entry: WorkLogEntry): boolean {
+  const item = entry.projectedItem?.item;
+  return (
+    isMcpStartupFailureNotice(entry) && item?.type === "system_notice" && item.level === "info"
+  );
+}
+
+export function mcpStartupFailureServerName(entry: WorkLogEntry): string | null {
+  const item = entry.projectedItem?.item;
+  if (item?.type !== "system_notice") return null;
+  const nativeId = item.nativeItemRef?.nativeId;
+  if (nativeId?.startsWith("mcp-startup-failed:") === true) {
+    const lastColon = nativeId.lastIndexOf(":");
+    if (lastColon >= 0 && lastColon < nativeId.length - 1) {
+      return nativeId.slice(lastColon + 1);
+    }
+  }
+  const match = item.title?.match(/^MCP server (.+) failed to start$/);
+  return match?.[1] ?? null;
+}
+
 /** Components pass `useMessages()` so the label follows a language switch. */
 export function liveWorkEntryLabel(
   entry: WorkLogEntry,
@@ -1659,6 +1688,29 @@ export function deriveMessagesTimelineRows(
         availableRevertTurnCounts: input.availableRevertTurnCounts,
       })
     : new Map<MessageId, number>();
+  const mcpFailureGroupsByRun = new Map<string, WorkLogEntry[]>();
+  const mcpFailureAnchorIds = new Map<string, WorkLogEntry[]>();
+  const suppressedMcpFailureEntryIds = new Set<string>();
+  for (const timelineEntry of timelineEntries) {
+    if (timelineEntry.kind !== "work" || !isMcpStartupFailureNotice(timelineEntry.entry)) {
+      continue;
+    }
+    if (isResolvedMcpStartupNotice(timelineEntry.entry)) {
+      suppressedMcpFailureEntryIds.add(timelineEntry.id);
+      continue;
+    }
+    const groupKey = timelineEntry.entry.runId ?? "";
+    const existing = mcpFailureGroupsByRun.get(groupKey);
+    if (existing === undefined) {
+      const group = [timelineEntry.entry];
+      mcpFailureGroupsByRun.set(groupKey, group);
+      mcpFailureAnchorIds.set(timelineEntry.id, group);
+    } else {
+      existing.push(timelineEntry.entry);
+      suppressedMcpFailureEntryIds.add(timelineEntry.id);
+    }
+  }
+
   const nextRows: MessagesTimelineRow[] = [];
   const terminalAssistantMessageIds = deriveTerminalAssistantMessageIds(timelineEntries);
   const failedRunIds = failedTimelineRunIds(timelineEntries, input.latestRun ?? null);
@@ -2054,7 +2106,22 @@ export function deriveMessagesTimelineRows(
       continue;
     }
 
+    if (timelineEntry.kind === "work" && suppressedMcpFailureEntryIds.has(timelineEntry.id)) {
+      continue;
+    }
+
     if (timelineEntry.kind === "work") {
+      const mcpFailureGroup = mcpFailureAnchorIds.get(timelineEntry.id);
+      if (mcpFailureGroup !== undefined) {
+        nextRows.push({
+          kind: "work",
+          id: timelineEntry.id,
+          createdAt: timelineEntry.createdAt,
+          groupedEntries: mcpFailureGroup,
+          isExpandedToolGroup: false,
+        });
+        continue;
+      }
       if (
         isPendingApproval(timelineEntry.entry) ||
         (timelineEntry.entry.runId != null && itemizedRunIds.has(timelineEntry.entry.runId)) ||
