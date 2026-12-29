@@ -16,6 +16,7 @@ import {
   deleteBotSidebarGroup,
   getBotUnreadConversationIds,
   getBotUnreadCount,
+  getBotUnreadCountsByConversationId,
   markBotRead,
   resolveBotLastConversationSearch,
   resolveBotOpenConversationSearch,
@@ -278,11 +279,22 @@ describe("botSidebarPrefs", () => {
     expect(
       getBotUnreadConversationIds(statusBotWithMessages, statusDispatches, statusPrefs),
     ).toEqual(new Set(["sess_status", JSON.stringify(["project", "proj_f", "thread_f"])]));
+    expect(
+      getBotUnreadCountsByConversationId(statusBotWithMessages, statusDispatches, statusPrefs),
+    ).toEqual(
+      new Map([
+        ["sess_status", 2],
+        [JSON.stringify(["project", "proj_f", "thread_f"]), 1],
+      ]),
+    );
     markBotRead("bot_status", tAfter2, "sess_status");
     const afterOpen = JSON.parse(globalThis.localStorage.getItem("mxcode:bot-sidebar-prefs:v1")!);
     expect(getBotUnreadConversationIds(statusBotWithMessages, statusDispatches, afterOpen)).toEqual(
       new Set([JSON.stringify(["project", "proj_f", "thread_f"])]),
     );
+    expect(
+      getBotUnreadCountsByConversationId(statusBotWithMessages, statusDispatches, afterOpen),
+    ).toEqual(new Map([[JSON.stringify(["project", "proj_f", "thread_f"]), 1]]));
   });
 
   it("remembers last conversation per environment and bot, skips redundant writes, and falls back when deleted or archived", () => {

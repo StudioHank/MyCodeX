@@ -215,15 +215,16 @@ it("separates running info ring from unread success dot, preserves collab timest
 
   expect(screen.container.textContent).toContain("子任务讨论");
   expect(screen.container.textContent).toContain("未读结果讨论");
-  // Main card shows running blue ring, NO unread dot on avatar, and green unread badge beside timestamp.
+  // Main card shows running blue ring, NO unread dot on avatar, and deep-green white-text unread badge for main's own unread (sub-row unread is not double-counted).
   expect(screen.container.querySelector('[data-avatar-status="running"]')?.className).toContain(
     "ring-info",
   );
   expect(screen.container.querySelector('[data-avatar-unread="true"]')).toBeNull();
   const rowUnread = screen.container.querySelector('[data-row-unread="true"]');
   expect(rowUnread).not.toBeNull();
-  expect(rowUnread?.className).toContain("bg-success");
-  expect(rowUnread?.textContent).toBe("2");
+  expect(rowUnread?.className).toContain("bg-success-solid");
+  expect(rowUnread?.className).toContain("text-success-solid-foreground");
+  expect(rowUnread?.textContent).toBe("1");
 
   const mainCardButton = screen.container.querySelector("li > div > button")!;
   await userEvent.hover(mainCardButton);
@@ -1376,4 +1377,226 @@ it("spins the running status icon only while visible and clears animation across
   const idleRow = screen.getByRole("button", { name: /动画状态回归/ }).element();
   expect(idleRow.querySelector("[data-conversation-status]")).toBeNull();
   assertNoResidualSpin(idleRow);
+});
+
+it("aligns timestamps flush right, places high-contrast unread badge on summary row, deduplicates visible sub-unreads, and fits narrow sidebars", async () => {
+  const ts = IsoDateTime.make("2026-12-29T09:30:00.000Z");
+  const main = makeSession("sess_main", "主对话", 0);
+  const sideUnread = makeSession("sess_side_cpu", "为啥我们的CPU、内存占用这么高？！", 1);
+  const botAlam = makeBot([main, sideUnread]);
+  const botEthan: BotRecord = {
+    ...makeBot([makeSession("sess_ethan_main", "主对话", 0)]),
+    id: BotId.make("bot_ethan"),
+    name: "Ethan",
+    roleTitle: "开发工程师",
+  };
+  const longBot: BotRecord = {
+    ...makeBot([makeSession("sess_long_main", "主对话", 0)]),
+    id: BotId.make("bot_long"),
+    name: "超长名字数字员工测试截断",
+    roleTitle: "超长岗位标签测试",
+  };
+
+  const renderList = (options: {
+    readonly alamUnreadCount: number;
+    readonly alamUnreadMap?: ReadonlyMap<string, number>;
+    readonly alamUnreadIds?: ReadonlySet<string>;
+    readonly alamSearch?: string;
+    readonly longUnreadCount?: number;
+    readonly dark?: boolean;
+  }) => {
+    const alamConvs = botConversationList(botAlam.sessions!, []);
+    const ethanConvs = botConversationList(botEthan.sessions!, []);
+    const longConvs = botConversationList(longBot.sessions!, []);
+    return (
+      <div
+        className={options.dark ? "dark w-56 bg-sidebar p-1" : "w-56 bg-sidebar p-1"}
+        data-testid="unread-sidebar-harness"
+      >
+        <ul className="space-y-0.5">
+          <BotSidebarRow
+            bot={botAlam}
+            summary="安排上了，已顺手排给 @Ethan：排查未读角标"
+            latestAt={ts}
+            dispatches={[]}
+            conversations={alamConvs}
+            directory={[botAlam, botEthan]}
+            projects={new Map()}
+            selectedId={undefined}
+            searchQuery={options.alamSearch}
+            unreadCount={options.alamUnreadCount}
+            {...(options.alamUnreadIds ? { unreadConversationIds: options.alamUnreadIds } : {})}
+            {...(options.alamUnreadMap
+              ? { unreadCountsByConversationId: options.alamUnreadMap }
+              : {})}
+            onToggleRead={vi.fn()}
+            onOpenConversation={vi.fn()}
+            active={false}
+            onOpen={vi.fn()}
+          />
+          <BotSidebarRow
+            bot={botEthan}
+            summary="正在排查源码"
+            latestAt={ts}
+            dispatches={[]}
+            conversations={ethanConvs}
+            directory={[botAlam, botEthan]}
+            projects={new Map()}
+            selectedId={undefined}
+            unreadCount={0}
+            onOpenConversation={vi.fn()}
+            active={false}
+            onOpen={vi.fn()}
+          />
+          <BotSidebarRow
+            bot={longBot}
+            summary="非常非常长的一条消息摘要用来验证窄侧栏右侧未读角标不被裁切"
+            latestAt={ts}
+            dispatches={[]}
+            conversations={longConvs}
+            directory={[longBot]}
+            projects={new Map()}
+            selectedId={undefined}
+            unreadCount={options.longUnreadCount ?? 0}
+            onOpenConversation={vi.fn()}
+            active={false}
+            onOpen={vi.fn()}
+          />
+        </ul>
+      </div>
+    );
+  };
+
+  // Case 1: Only visible sub-conversation is unread -> parent hides badge, sub-row shows green dot, menu keeps "标为已读".
+  await using screen = await render(
+    renderList({
+      alamUnreadCount: 1,
+      alamUnreadIds: new Set([sideUnread.id]),
+      alamUnreadMap: new Map([[sideUnread.id, 1]]),
+      longUnreadCount: 120,
+    }),
+  );
+
+  const [alamLi, ethanLi, longLi] = Array.from(
+    screen.getByTestId("unread-sidebar-harness").element().querySelectorAll(":scope > ul > li"),
+  );
+  expect(alamLi?.querySelector('[data-row-unread="true"]')).toBeNull();
+  expect(alamLi?.querySelector('[data-conversation-status="unread"]')).not.toBeNull();
+
+  // Long bot with 120 unread renders "99+" in the summary row, keeping timestamp right-aligned with Ethan.
+  const longBadge = longLi!.querySelector('[data-row-unread="true"]')!;
+  expect(longBadge.textContent).toBe("99+");
+  expect(longBadge.className).toContain("bg-success-solid");
+  expect(longBadge.className).toContain("text-success-solid-foreground");
+  const parseCssColorLuminance = (color: string) => {
+    const match = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    if (!match) return null;
+    const [r, g, b] = [Number(match[1]), Number(match[2]), Number(match[3])].map((channel) => {
+      const s = channel / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const ctx = canvas.getContext("2d")!;
+  const resolveRgbLuminance = (cssColor: string) => {
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = cssColor;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    return parseCssColorLuminance(`rgb(${r}, ${g}, ${b})`);
+  };
+  const assertBadgeContrastAA = (badge: Element) => {
+    const style = getComputedStyle(badge);
+    const bgLum = resolveRgbLuminance(style.backgroundColor);
+    const fgLum = resolveRgbLuminance(style.color);
+    expect(bgLum).not.toBeNull();
+    expect(fgLum).not.toBeNull();
+    const ratio = (Math.max(bgLum!, fgLum!) + 0.05) / (Math.min(bgLum!, fgLum!) + 0.05);
+    expect(ratio).toBeGreaterThanOrEqual(4.5);
+  };
+  assertBadgeContrastAA(longBadge);
+
+  const getMainTimeRect = (li: Element) => {
+    const mainBtn = li.querySelector(":scope > div > button")!;
+    const textCol = mainBtn.querySelector(":scope > span.min-w-0.flex-1")!;
+    const row1 = textCol.children[0]!;
+    return row1.lastElementChild!.getBoundingClientRect();
+  };
+  const ethanTimeRect = getMainTimeRect(ethanLi!);
+  const longTimeRect = getMainTimeRect(longLi!);
+  const alamTimeRect = getMainTimeRect(alamLi!);
+  expect(Math.abs(longTimeRect.right - ethanTimeRect.right)).toBeLessThanOrEqual(1);
+  expect(Math.abs(alamTimeRect.right - ethanTimeRect.right)).toBeLessThanOrEqual(1);
+
+  const containerRect = screen
+    .getByTestId("unread-sidebar-harness")
+    .element()
+    .getBoundingClientRect();
+  const longBadgeRect = longBadge.getBoundingClientRect();
+  expect(longBadgeRect.top).toBeGreaterThanOrEqual(longTimeRect.bottom - 1);
+  expect(longBadgeRect.right).toBeLessThanOrEqual(containerRect.right + 1);
+  expect(Math.abs(longBadgeRect.right - ethanTimeRect.right)).toBeLessThanOrEqual(1);
+
+  // Sub-conversation timestamp aligns flush right with main rows too.
+  const subTimeRect = alamLi!
+    .querySelector("ul > li button")!
+    .lastElementChild!.getBoundingClientRect();
+  expect(Math.abs(subTimeRect.right - ethanTimeRect.right)).toBeLessThanOrEqual(1);
+
+  // Context menu on Alam still offers "标为已读" when unread lives on visible sub-conversation.
+  await userEvent.hover(alamLi!.querySelector(":scope > div > button")!);
+  await userEvent.click(screen.getByRole("button", { name: "更多操作 · Alam" }));
+  await expect.element(screen.getByRole("menuitem", { name: "标为已读" })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => {
+    expect(document.querySelector('[role="menuitem"]')).toBeNull();
+  });
+
+  // Case 2: Mixed main (1) + visible sub (2) -> parent shows only 1 (its own unread).
+  await screen.rerender(
+    renderList({
+      alamUnreadCount: 3,
+      alamUnreadIds: new Set([main.id, sideUnread.id]),
+      alamUnreadMap: new Map([
+        [main.id, 1],
+        [sideUnread.id, 2],
+      ]),
+      longUnreadCount: 12,
+    }),
+  );
+  const alamMixedBadge = alamLi!.querySelector('[data-row-unread="true"]');
+  expect(alamMixedBadge?.textContent).toBe("1");
+  expect(longLi!.querySelector('[data-row-unread="true"]')?.textContent).toBe("12");
+
+  // Case 3: Search hides unread sub-conversation -> parent rolls up its unread count.
+  await screen.rerender(
+    renderList({
+      alamUnreadCount: 1,
+      alamUnreadIds: new Set([sideUnread.id]),
+      alamUnreadMap: new Map([[sideUnread.id, 1]]),
+      alamSearch: "不存在的关键词",
+      longUnreadCount: 1,
+      dark: true,
+    }),
+  );
+  const alamRolledUp = alamLi!.querySelector('[data-row-unread="true"]')!;
+  expect(alamRolledUp.textContent).toBe("1");
+  expect(alamRolledUp.className).toContain("bg-success-solid");
+  expect(alamRolledUp.className).toContain("text-success-solid-foreground");
+  assertBadgeContrastAA(alamRolledUp);
+
+  // Case 4: Manual unread flag (empty map) stays on main summary row.
+  await screen.rerender(
+    renderList({
+      alamUnreadCount: 1,
+      alamUnreadIds: new Set(),
+      alamUnreadMap: new Map(),
+      longUnreadCount: 0,
+    }),
+  );
+  expect(alamLi!.querySelector('[data-row-unread="true"]')?.textContent).toBe("1");
+  expect(longLi!.querySelector('[data-row-unread="true"]')).toBeNull();
 });

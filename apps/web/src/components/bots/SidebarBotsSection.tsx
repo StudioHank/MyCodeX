@@ -69,7 +69,7 @@ import {
   assignBotToSidebarGroup,
   createBotSidebarGroup,
   deleteBotSidebarGroup,
-  getBotUnreadConversationIds,
+  getBotUnreadCountsByConversationId,
   getBotUnreadCount,
   markBotRead,
   setBotLastConversation,
@@ -96,6 +96,7 @@ interface SidebarBotEntry {
   readonly needsConfirmation: boolean;
   readonly unreadCount: number;
   readonly unreadConversationIds: ReadonlySet<string>;
+  readonly unreadCountsByConversationId: ReadonlyMap<string, number>;
 }
 
 function SidebarBotArchiveRow({
@@ -402,7 +403,12 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
         const latestAt = conversations[0]?.updatedAt ?? bot.updatedAt;
         const needsConfirmation = entries.some((entry) => entry.status === "needs_confirmation");
         const unreadCount = getBotUnreadCount(bot, entries, prefs);
-        const unreadConversationIds = getBotUnreadConversationIds(bot, entries, prefs);
+        const unreadCountsByConversationId = getBotUnreadCountsByConversationId(
+          bot,
+          entries,
+          prefs,
+        );
+        const unreadConversationIds = new Set(unreadCountsByConversationId.keys());
         return {
           bot,
           environmentId,
@@ -415,6 +421,7 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
           needsConfirmation,
           unreadCount,
           unreadConversationIds,
+          unreadCountsByConversationId,
         };
       });
     })
@@ -548,6 +555,7 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
       summary,
       unreadCount,
       unreadConversationIds,
+      unreadCountsByConversationId,
     } = item;
     const isCurrentRoute =
       pathname === `/bots/${bot.id}` &&
@@ -618,6 +626,7 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
         pinned={pinnedSet.has(bot.id)}
         unreadCount={unreadCount}
         unreadConversationIds={unreadConversationIds}
+        unreadCountsByConversationId={unreadCountsByConversationId}
         groups={prefs.groups}
         currentGroupId={groupByBotId.get(bot.id) ?? null}
         onOpen={() => {

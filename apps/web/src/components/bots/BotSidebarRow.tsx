@@ -399,6 +399,7 @@ export function BotSidebarRow({
   pinned = false,
   unreadCount = 0,
   unreadConversationIds,
+  unreadCountsByConversationId,
   groups = [],
   currentGroupId = null,
   onTogglePin,
@@ -435,6 +436,7 @@ export function BotSidebarRow({
   pinned?: boolean;
   unreadCount?: number;
   unreadConversationIds?: ReadonlySet<string>;
+  unreadCountsByConversationId?: ReadonlyMap<string, number>;
   groups?: readonly BotSidebarGroup[];
   currentGroupId?: string | null;
   onTogglePin?: () => void;
@@ -530,6 +532,15 @@ export function BotSidebarRow({
       })
     : [];
   const displayedActiveEntries = searchActive ? matchedActiveEntries : visibleEntries;
+  let visibleUnreadSubCount = 0;
+  for (const entry of displayedActiveEntries) {
+    if (unreadCountsByConversationId) {
+      visibleUnreadSubCount += unreadCountsByConversationId.get(entry.id) ?? 0;
+    } else if (unreadConversationIds?.has(entry.id)) {
+      visibleUnreadSubCount += 1;
+    }
+  }
+  const displayUnreadCount = Math.max(0, unreadCount - visibleUnreadSubCount);
   const displayedArchivedEntries = searchActive ? matchedArchivedEntries : archivedConversations;
   const showArchivedInline =
     (searchActive && matchedArchivedEntries.length > 0) ||
@@ -654,38 +665,38 @@ export function BotSidebarRow({
                     {gt("待确认")}
                   </span>
                 ) : (
-                  <span className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
-                    <span>{relativeTime(latestAt)}</span>
-                    {unreadCount > 0 ? (
-                      <span
-                        role="img"
-                        aria-label={gt("{count} 条未读", { count: unreadCount })}
-                        data-row-unread="true"
-                        className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-success px-1 text-3xs leading-none font-bold text-foreground tabular-nums dark:text-background"
-                      >
-                        {unreadCount > 99 ? "99+" : unreadCount}
-                      </span>
-                    ) : null}
-                  </span>
+                  <span className="whitespace-nowrap">{relativeTime(latestAt)}</span>
                 )}
               </span>
             </span>
 
-            <span
-              className={cn(
-                "mt-0.5 flex items-center gap-1 truncate text-xs",
-                unreadCount > 0
-                  ? "font-medium text-sidebar-foreground"
-                  : "text-sidebar-muted-foreground",
-              )}
-            >
-              {pinned && !needsConfirmation ? (
-                <PinIcon
-                  aria-label={gt("已置顶")}
-                  className="size-3 shrink-0 text-sidebar-muted-foreground/70"
-                />
+            <span className="mt-0.5 flex min-w-0 items-center justify-between gap-2 text-xs">
+              <span
+                className={cn(
+                  "flex min-w-0 flex-1 items-center gap-1",
+                  displayUnreadCount > 0
+                    ? "font-medium text-sidebar-foreground"
+                    : "text-sidebar-muted-foreground",
+                )}
+              >
+                {pinned && !needsConfirmation ? (
+                  <PinIcon
+                    aria-label={gt("已置顶")}
+                    className="size-3 shrink-0 text-sidebar-muted-foreground/70"
+                  />
+                ) : null}
+                <span className="truncate">{previewText}</span>
+              </span>
+              {displayUnreadCount > 0 ? (
+                <span
+                  role="img"
+                  aria-label={gt("{count} 条未读", { count: displayUnreadCount })}
+                  data-row-unread="true"
+                  className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-success-solid px-1 text-3xs leading-none font-bold text-success-solid-foreground tabular-nums"
+                >
+                  {displayUnreadCount > 99 ? "99+" : displayUnreadCount}
+                </span>
               ) : null}
-              <span className="truncate">{previewText}</span>
             </span>
           </span>
         </button>
