@@ -639,4 +639,77 @@ describe("resolveBotActiveTarget", () => {
       sessionId: BotSessionId.make(`sess_default_${BOT_ETHAN_ID}`),
     });
   });
+
+  it("surfaces stalled running state with warning text and clears it when progress resumes", () => {
+    const stalledDirectBot = makeBot({
+      sessions: [
+        {
+          id: BotSessionId.make("sess_stalled"),
+          title: "主对话",
+          messages: [
+            {
+              id: "u1",
+              role: "user",
+              sender: "老何",
+              text: "跑测试",
+              createdAt: NOW_ISO,
+            },
+            {
+              id: "b1",
+              role: "bot",
+              sender: "Ethan",
+              text: "",
+              status: "running",
+              stalledSince: LATER_ISO,
+              createdAt: NOW_ISO,
+              startedAt: NOW_ISO,
+            },
+          ],
+          createdAt: NOW_ISO,
+          updatedAt: NOW_ISO,
+        },
+      ],
+    });
+    expect(
+      deriveBotSidebarStatus({
+        bot: stalledDirectBot,
+        dispatches: [],
+        summary: "旧摘要",
+      }),
+    ).toEqual({
+      kind: "running",
+      queuedCount: 0,
+      stalled: true,
+      text: "疑似卡住（超过 5 分钟无新进展）",
+    });
+
+    expect(
+      deriveBotSidebarStatus({
+        bot: makeBot(),
+        dispatches: [
+          makeDispatch({ id: "d_stalled", status: "running", stalledSince: LATER_ISO }),
+          makeDispatch({ id: "q1", status: "queued" }),
+          makeDispatch({ id: "q2", status: "queued" }),
+        ],
+        summary: "旧摘要",
+      }),
+    ).toEqual({
+      kind: "running",
+      queuedCount: 2,
+      stalled: true,
+      text: "疑似卡住（超过 5 分钟无新进展）（另有 2 项排队）",
+    });
+
+    expect(
+      deriveBotSidebarStatus({
+        bot: makeBot(),
+        dispatches: [makeDispatch({ id: "d_resumed", status: "running", sourceName: "Alam" })],
+        summary: "旧摘要",
+      }),
+    ).toEqual({
+      kind: "running",
+      queuedCount: 0,
+      text: "正在执行来自 Alam 的任务",
+    });
+  });
 });

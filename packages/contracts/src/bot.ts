@@ -185,6 +185,7 @@ export const BotDispatchRequest = Schema.Struct({
   queueAheadCount: Schema.optional(NonNegativeInt),
   providerDriver: Schema.optional(ProviderDriverKind),
   startupPhase: Schema.optional(Schema.String),
+  stalledSince: Schema.optional(IsoDateTime),
   startedAt: Schema.optional(IsoDateTime),
   turnItems: Schema.optional(Schema.Array(OrchestrationV2TurnItemJson)),
   pendingUserInputs: Schema.optional(Schema.Array(BotPendingUserInput)),
@@ -212,7 +213,7 @@ export type BotContextPack = typeof BotContextPack.Type;
 
 export const BotDispatchActionInput = Schema.Struct({
   id: TrimmedNonEmptyString,
-  action: Schema.Literals(["resume", "confirm", "cancel", "retry"]),
+  action: Schema.Literals(["resume", "confirm", "cancel", "retry", "continue"]),
 });
 export type BotDispatchActionInput = typeof BotDispatchActionInput.Type;
 
@@ -255,6 +256,7 @@ export const BotChatMessage = Schema.Struct({
   failureReason: Schema.optional(BotExecutionFailureReason),
   providerDriver: Schema.optional(ProviderDriverKind),
   startupPhase: Schema.optional(Schema.String),
+  stalledSince: Schema.optional(IsoDateTime),
   startedAt: Schema.optional(IsoDateTime),
   completedAt: Schema.optional(IsoDateTime),
   turnItems: Schema.optional(Schema.Array(OrchestrationV2TurnItemJson)),

@@ -53,6 +53,10 @@ export type BotDispatchActivityUpdate =
   | {
       readonly kind: "pending_user_input_cleared";
       readonly requestId: RuntimeRequestId;
+    }
+  | {
+      readonly kind: "stalled_changed";
+      readonly stalledSince: IsoDateTime | undefined;
     };
 
 export function upsertPendingUserInput(
@@ -175,6 +179,7 @@ function stripTransientDispatchFields(card: BotDispatchRequest): BotDispatchRequ
   const {
     streamingText: _streamingText,
     startupPhase: _startupPhase,
+    stalledSince: _stalledSince,
     pendingUserInputs: _pendingUserInputs,
     queueAheadCount: _queueAheadCount,
     ...persisted
@@ -206,6 +211,7 @@ export interface BotDispatchExecution {
   readonly context: BotContextPack;
   readonly confirmedDepth: number;
   readonly budget: { remaining: number };
+  readonly resumeMode?: "continue" | "retry" | undefined;
   readonly requestReview?: (id: string) => void;
 }
 
@@ -334,6 +340,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
         const {
           streamingText: _streamingText,
           startupPhase: _startupPhase,
+          stalledSince: _stalledSince,
           pendingUserInputs: _pendingUserInputs,
           held: _held,
           heldReason: _heldReason,
@@ -361,6 +368,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
         const {
           streamingText: _streamingText,
           startupPhase: _startupPhase,
+          stalledSince: _stalledSince,
           pendingUserInputs: _pendingUserInputs,
           ...rest
         } = card;
@@ -508,8 +516,9 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
   ) {
     const existing = cards.get(dispatchId);
     if (!existing || existing.status !== "running") return;
-    if (existing.streamingText === text) return;
-    cards.set(dispatchId, { ...existing, streamingText: text });
+    if (existing.streamingText === text && existing.stalledSince === undefined) return;
+    const { stalledSince: _stalledSince, ...withoutStalled } = existing;
+    cards.set(dispatchId, { ...withoutStalled, streamingText: text });
     yield* notifyLive;
   });
 
@@ -519,6 +528,17 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
   ) {
     const existing = cards.get(dispatchId);
     if (!existing || existing.status !== "running") return;
+    if (activity.kind === "stalled_changed") {
+      if (existing.stalledSince === activity.stalledSince) return;
+      const { stalledSince: _prevStalled, ...withoutStalled } = existing;
+      const next: BotDispatchRequest =
+        activity.stalledSince !== undefined
+          ? { ...withoutStalled, stalledSince: activity.stalledSince }
+          : withoutStalled;
+      cards.set(dispatchId, next);
+      yield* services.notify;
+      return;
+    }
     let next: BotDispatchRequest;
     if (activity.kind === "provider") {
       const { startupPhase: _prevPhase, ...withoutPhase } = existing;
@@ -564,8 +584,9 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
     readonly budget: BotDispatchExecution["budget"];
     readonly context: BotContextPack;
     readonly sender: string;
+    readonly resumeMode?: "continue" | "retry" | undefined;
   }) {
-    const { initialCard, liveEntry, budget, context, sender } = params;
+    const { initialCard, liveEntry, budget, context, sender, resumeMode } = params;
     const id = initialCard.id;
     let confirmedDepth = params.initialConfirmedDepth;
 
@@ -643,6 +664,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
             context,
             confirmedDepth,
             budget,
+            ...(resumeMode !== undefined ? { resumeMode } : {}),
             requestReview: (childId) => reviews.add(childId),
           },
           onDispatchProgress: (text) => publishStreamingText(current.id, dispatchDisplayText(text)),
@@ -692,6 +714,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
         const {
           streamingText: _streamingText,
           startupPhase: _startupPhase,
+          stalledSince: _stalledSince,
           pendingUserInputs: _pendingUserInputs,
           held: _h,
           heldReason: _hr,
@@ -710,6 +733,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
       const {
         streamingText: _streamingText,
         startupPhase: _startupPhase,
+        stalledSince: _stalledSince,
         pendingUserInputs: _pendingUserInputs,
         held: _h,
         heldReason: _hr,
@@ -738,6 +762,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
           const {
             streamingText: _streamingText,
             startupPhase: _startupPhase,
+            stalledSince: _stalledSince,
             pendingUserInputs: _pendingUserInputs,
             held: _h,
             heldReason: _hr,
@@ -833,15 +858,16 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
     const pending = live.get(input.id);
     const card = cards.get(input.id);
 
-    if (input.action === "retry") {
+    if (input.action === "retry" || input.action === "continue") {
+      const actionLabel = input.action === "continue" ? "继续执行" : "重新执行";
       if (pending) {
         return yield* new BotError({
-          message: "当前协作任务尚未停止完成，请稍候再重新执行。",
+          message: `当前协作任务尚未停止完成，请稍候再${actionLabel}。`,
         });
       }
       if (!card || (card.status !== "failed" && card.status !== "cancelled")) {
         return yield* new BotError({
-          message: "当前协作任务状态不支持重新执行。",
+          message: `当前协作任务状态不支持${actionLabel}。`,
         });
       }
       const target = (yield* services.bots()).find((bot) => bot.id === card.botId);
@@ -850,7 +876,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
       }
       if (target.paused) {
         return yield* new BotError({
-          message: "当前 Bot 已暂停，请先恢复运行后再重新执行。",
+          message: `当前 Bot 已暂停，请先恢复运行后再${actionLabel}。`,
         });
       }
       const now = yield* services.now();
@@ -872,6 +898,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
         pendingUserInputs: _pendingUserInputs,
         streamingText: _streamingText,
         startupPhase: _startupPhase,
+        stalledSince: _stalledSince,
         startedAt: _startedAt,
         replyMessageId: _replyMessageId,
         held: _held,
@@ -913,6 +940,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
         budget: { remaining: MAX_DISPATCHES_PER_ROOT },
         context,
         sender: "我 (主人)",
+        resumeMode: input.action,
       });
       if (!claimed) {
         yield* enqueueDispatchSlot(card.botId, card.id);

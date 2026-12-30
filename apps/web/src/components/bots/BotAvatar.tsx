@@ -48,7 +48,7 @@ export function BotAvatar({
   className,
 }: Partial<BotAvatarIdentity> & {
   size?: keyof typeof avatarSizes;
-  status?: "running" | "needs_confirmation" | "paused" | null;
+  status?: "running" | "stalled" | "needs_confirmation" | "paused" | null;
   accentRing?: boolean;
   cornerBadge?: ReactNode;
   className?: string;
@@ -68,7 +68,7 @@ export function BotAvatar({
           backgroundColor: `color-mix(in srgb, ${accent} 26%, var(--card))`,
           border: `1px solid color-mix(in srgb, ${accent} 35%, transparent)`,
         }),
-    ...(status !== "running" && accentRing
+    ...(status !== "running" && status !== "stalled" && accentRing
       ? {
           boxShadow: `0 0 0 2px var(--background), 0 0 0 3.5px color-mix(in srgb, ${accent} 70%, transparent)`,
         }
@@ -83,6 +83,7 @@ export function BotAvatar({
         "grid shrink-0 place-items-center overflow-hidden leading-none font-bold select-none",
         avatarSizes[size],
         status === "running" && "ring-2 ring-info ring-offset-2 ring-offset-sidebar",
+        status === "stalled" && "ring-2 ring-warning ring-offset-2 ring-offset-sidebar",
         status === "paused" && "grayscale-65 brightness-90",
         className,
       )}

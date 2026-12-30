@@ -659,7 +659,9 @@ export function BotDetailsDrawer({
       case "queued":
         return { label: gt("排队中"), badgeVariant: "secondary" as const };
       case "running":
-        return { label: gt("执行中"), badgeVariant: "info" as const };
+        return entry.stalledSince
+          ? { label: gt("疑似卡住"), badgeVariant: "warning" as const }
+          : { label: gt("执行中"), badgeVariant: "info" as const };
       case "paused":
         return { label: gt("已暂停"), badgeVariant: "secondary" as const };
       case "needs_confirmation":

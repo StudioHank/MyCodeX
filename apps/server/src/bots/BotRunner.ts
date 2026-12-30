@@ -1,12 +1,13 @@
 import {
+  type BotDispatchAttemptRecord,
   BotError,
-  type BotExecutionFailureReason,
   type BotPendingUserInput,
   type BotRecord,
   type BotSession,
   type BotSessionProviderState,
   type ChatAttachment,
   EnvironmentId,
+  type IsoDateTime,
   isProviderSendTurnSupportedImageMimeType,
   MessageId,
   type ModelSelection,
@@ -14,6 +15,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2TurnItem,
   type OrchestrationV2UserInputQuestion,
   ProjectId,
   type ProviderDriverKind,
@@ -101,10 +103,10 @@ import { BOT_MCP_RELAY_ROUTE_PREFIX } from "./BotToolRelayHttp.ts";
 const MAX_KNOWLEDGE_FILES = 12;
 const MAX_KNOWLEDGE_FILE_CHARS = 6_000;
 const MAX_KNOWLEDGE_TOTAL_CHARS = 20_000;
-const SIMPLE_TURN_MAX_DURATION_MS = 5 * 60_000;
-const LONG_TURN_MAX_DURATION_MS = 45 * 60_000;
-const IDLE_PROGRESS_TIMEOUT_MS = 5 * 60_000;
+const IDLE_STALL_WARNING_MS = 5 * 60_000;
 const REFLECTION_TURN_TIMEOUT_MS = 5 * 60_000;
+const MAX_CONTINUATION_RESULT_CHARS = 4_000;
+const MAX_CONTINUATION_TURN_ITEMS = 10;
 const MAX_DIRECT_HISTORY_CHARS = 36_000;
 const MAX_SINGLE_HISTORY_MESSAGE_CHARS = 8_000;
 const MIN_RECENT_MESSAGES_TO_KEEP = 6;
@@ -302,6 +304,74 @@ function buildWorkspaceContextBlock(bot: BotRecord, wsCtx: BotWorkspaceContext):
   ];
 }
 
+function formatAttemptInterruptionReason(attempt: BotDispatchAttemptRecord): string {
+  if (attempt.status === "cancelled") return "上次执行被手动中止";
+  switch (attempt.failureReason) {
+    case "server_restart":
+      return "上次执行因服务重启中断";
+    case "idle_timeout":
+      return "上次执行因长时间无进展中断";
+    case "max_duration":
+      return "上次执行因达到时长上限中断";
+    default:
+      return "上次执行因异常中断";
+  }
+}
+
+function summarizeAttemptTurnItem(item: OrchestrationV2TurnItem): string | undefined {
+  switch (item.type) {
+    case "command_execution": {
+      const cmd = item.input.replace(/\s+/g, " ").trim().slice(0, 140);
+      return cmd ? `- [命令 · ${item.status}] ${cmd}` : undefined;
+    }
+    case "file_change":
+      return `- [文件变更 · ${item.status}] ${item.fileName}`;
+    case "dynamic_tool":
+      return `- [工具 · ${item.status}] ${item.title ?? item.toolName}`;
+    case "file_search":
+      return item.pattern ? `- [文件检索 · ${item.status}] ${item.pattern}` : undefined;
+    case "web_search": {
+      const query = item.patterns?.join(", ").slice(0, 120);
+      return query ? `- [网络检索 · ${item.status}] ${query}` : undefined;
+    }
+    case "todo_list": {
+      const done = item.steps.filter((step) => step.status === "completed").length;
+      return `- [任务清单 · ${item.status}] 已完成 ${done}/${item.steps.length} 项`;
+    }
+    default:
+      return undefined;
+  }
+}
+
+function buildDispatchContinuationSection(
+  lastAttempt: BotDispatchAttemptRecord | undefined,
+): string[] {
+  const lines = [
+    "",
+    "## 继续执行上下文（接续上次未完成进度）",
+    lastAttempt
+      ? `状态说明：${formatAttemptInterruptionReason(lastAttempt)}（中断时间：${lastAttempt.settledAt}）。`
+      : "状态说明：上次执行中途中断。",
+    "本次为「继续执行」：请先核对当前工作区已有改动、产出文件与以下已有进展，直接接着未完成部分收尾并交付最终结果，不要推倒重来或重复已完成步骤。",
+  ];
+  const stepLines = (lastAttempt?.turnItems ?? [])
+    .map(summarizeAttemptTurnItem)
+    .filter((line): line is string => line !== undefined)
+    .slice(-MAX_CONTINUATION_TURN_ITEMS);
+  if (stepLines.length > 0) {
+    lines.push("", "### 上次中断前已执行的关键步骤", ...stepLines);
+  }
+  const previousOutput = lastAttempt?.result?.trim();
+  if (previousOutput) {
+    const clipped =
+      previousOutput.length > MAX_CONTINUATION_RESULT_CHARS
+        ? `${previousOutput.slice(0, MAX_CONTINUATION_RESULT_CHARS)}\n...[已截断]`
+        : previousOutput;
+    lines.push("", "### 上次中断前已产出/保留的内容", clipped);
+  }
+  return lines;
+}
+
 function buildDispatchPrompt(input: {
   readonly bot: BotRecord;
   readonly userText: string;
@@ -310,7 +380,19 @@ function buildDispatchPrompt(input: {
   readonly dispatch: NonNullable<BotTurnExecutionInput["dispatch"]>;
 }): string {
   const { bot, userText, sender, wsCtx, dispatch } = input;
-  const isRetry = (dispatch.card.previousAttempts?.length ?? 0) > 0;
+  const previousAttempts = dispatch.card.previousAttempts ?? [];
+  const effectiveResumeMode =
+    dispatch.resumeMode ?? (previousAttempts.length > 0 ? "continue" : undefined);
+  const resumeSection =
+    effectiveResumeMode === "continue"
+      ? buildDispatchContinuationSection(previousAttempts.at(-1))
+      : effectiveResumeMode === "retry"
+        ? [
+            "",
+            "## 重新执行提醒",
+            "用户选择从头「重新执行」本任务（此前尝试已归档）。请重新完整核验现状并独立完成任务；若工作区留有上次中断产生的半成品，请先检查确认后再交付。",
+          ]
+        : [];
   return [
     ...buildWorkspaceContextBlock(bot, wsCtx),
     "## Inherited conversation",
@@ -319,13 +401,7 @@ function buildDispatchPrompt(input: {
     dispatch.card.mode === "handoff"
       ? "Handle the assigned part and return the result to the original conversation."
       : "Answer the question and return your findings to the original conversation.",
-    ...(isRetry
-      ? [
-          "",
-          "## 重试接续提醒",
-          "上次执行中途中断，请先核对当前工作区已有改动、产出文件与日志，再接续完成剩余工作，避免覆盖或丢弃已完成进展。",
-        ]
-      : []),
+    ...resumeSection,
     "",
     `## 本轮用户指令（来自 ${sender}）`,
     userText,
@@ -708,7 +784,6 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
         readonly wsCtx: BotWorkspaceContext;
         readonly localTools?: BotLocalTools;
         readonly reflectionCwd?: string;
-        readonly allowLongTurn?: boolean;
         readonly progress?: { started: boolean };
       };
 
@@ -855,7 +930,6 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
         let turnStarted = false;
         let turnHasSideEffects = false;
         let turnTerminalSettled = false;
-        let enteredLongTurn = Boolean(input.allowLongTurn);
         let latestAssistantText = "";
         const assistantTextById = new Map<string, string>();
         const completion = yield* Deferred.make<BotTurnExecutionOutcome, string>();
@@ -863,20 +937,14 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
         let latestProviderThread: OrchestrationV2ProviderThread | undefined;
         let fallbackInterruptFiber: Fiber.Fiber<void, never> | null = null;
         let watchdogFiber: Fiber.Fiber<void, never> | null = null;
-        let timedOutFailure: {
-          readonly failureReason: BotExecutionFailureReason;
-          readonly errorMessage: string;
-        } | null = null;
-        const turnStartedAtMs = yield* Clock.currentTimeMillis;
-        let lastActivityAtMs = turnStartedAtMs;
+        let lastActivityAtMs = yield* Clock.currentTimeMillis;
+        let stalledSinceIso: IsoDateTime | undefined;
         const pendingUserInputRequests = new Map<string, OrchestrationV2RuntimeRequest>();
         const userInputQuestionsByRequestId = new Map<
           string,
           ReadonlyArray<OrchestrationV2UserInputQuestion>
         >();
         const respondingUserInputIds = new Set<string>();
-        let awaitingUserInputSinceMs: number | null = null;
-        let pausedDurationMs = 0;
         let watchdogWakeup: Deferred.Deferred<void> | null = null;
 
         const wakeWatchdog = Effect.suspend(() => {
@@ -885,6 +953,16 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
           watchdogWakeup = null;
           return Deferred.succeed(wakeup, undefined).pipe(Effect.ignore);
         });
+
+        const setStalled = (next: IsoDateTime | undefined) =>
+          Effect.suspend(() => {
+            if (stalledSinceIso === next) return Effect.void;
+            stalledSinceIso = next;
+            if (input.reflectionCwd !== undefined || !emitActivity) return Effect.void;
+            return emitActivity({ kind: "stalled_changed", stalledSince: next }).pipe(
+              Effect.ignore,
+            );
+          });
 
         const emitPendingUserInput = (
           request: OrchestrationV2RuntimeRequest,
@@ -910,10 +988,8 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
           const removed = pendingUserInputRequests.delete(key);
           respondingUserInputIds.delete(key);
           if (!removed) return;
-          if (pendingUserInputRequests.size === 0 && awaitingUserInputSinceMs !== null) {
+          if (pendingUserInputRequests.size === 0) {
             const nowMs = yield* Clock.currentTimeMillis;
-            pausedDurationMs += Math.max(0, nowMs - awaitingUserInputSinceMs);
-            awaitingUserInputSinceMs = null;
             if (nowMs > lastActivityAtMs) lastActivityAtMs = nowMs;
             yield* wakeWatchdog;
           }
@@ -928,7 +1004,6 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
           const openRequests = [...pendingUserInputRequests.values()];
           pendingUserInputRequests.clear();
           respondingUserInputIds.clear();
-          awaitingUserInputSinceMs = null;
           yield* wakeWatchdog;
           if (input.reflectionCwd === undefined && emitActivity) {
             for (const req of openRequests) {
@@ -940,13 +1015,14 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
           }
         });
 
-        const touchActivity = (promoteToLongTurn = false) =>
-          Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-            Effect.sync(() => {
-              if (nowMs > lastActivityAtMs) lastActivityAtMs = nowMs;
-              if (promoteToLongTurn) enteredLongTurn = true;
-            }),
-          );
+        const touchActivity = Effect.fn("BotRunner.touchActivity")(function* () {
+          const nowMs = yield* Clock.currentTimeMillis;
+          if (nowMs > lastActivityAtMs) lastActivityAtMs = nowMs;
+          if (stalledSinceIso !== undefined) {
+            yield* setStalled(undefined);
+            yield* wakeWatchdog;
+          }
+        });
 
         const cancelFallbackInterruptFiber = Effect.suspend(() => {
           const fiber = fallbackInterruptFiber;
@@ -1016,6 +1092,9 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
                   },
                 })
                 .pipe(Effect.result);
+              if (steerRes._tag === "Success") {
+                yield* touchActivity();
+              }
               return steerRes._tag === "Success";
             },
             Effect.provideService(Scope.Scope, sessionScope),
@@ -1024,6 +1103,7 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
             function* () {
               if (interruptedByUser) return;
               interruptedByUser = true;
+              yield* setStalled(undefined);
               yield* clearAllPendingUserInputs;
               if (turnTerminalSettled) return;
               if (!turnStarted) {
@@ -1263,7 +1343,7 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
             Effect.gen(function* () {
               if (event.type === "provider_thread.updated") {
                 latestProviderThread = event.providerThread;
-                yield* touchActivity(false);
+                yield* touchActivity();
               } else if (
                 event.type === "provider_turn.updated" &&
                 event.providerTurn.providerThreadId ===
@@ -1271,7 +1351,7 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
               ) {
                 activeTurn = event.providerTurn;
                 if (!isTerminalProviderTurnStatus(event.providerTurn.status)) {
-                  yield* touchActivity(false);
+                  yield* touchActivity();
                 }
                 if (
                   interruptedByUser &&
@@ -1290,7 +1370,7 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
                 (event.providerSession.startupPhaseThreadId === undefined ||
                   event.providerSession.startupPhaseThreadId === threadId)
               ) {
-                yield* touchActivity(false);
+                yield* touchActivity();
                 if (input.reflectionCwd === undefined && emitActivity) {
                   yield* emitActivity({
                     kind: "provider",
@@ -1304,7 +1384,7 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
                 event.turnItem.type !== "assistant_message"
               ) {
                 turnHasSideEffects = true;
-                yield* touchActivity(true);
+                yield* touchActivity();
                 if (input.reflectionCwd === undefined && emitActivity) {
                   yield* emitActivity({ kind: "turn_item", turnItem: event.turnItem }).pipe(
                     Effect.ignore,
@@ -1322,10 +1402,10 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
                 event.type === "turn_item.updated" &&
                 event.turnItem.type === "assistant_message"
               ) {
-                yield* touchActivity(false);
+                yield* touchActivity();
               } else if (event.type === "command_output.delta") {
                 turnHasSideEffects = true;
-                yield* touchActivity(true);
+                yield* touchActivity();
                 if (input.reflectionCwd === undefined && emitActivity) {
                   yield* emitActivity({
                     kind: "command_output_delta",
@@ -1336,7 +1416,7 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
               } else if (event.type === "message.updated" && event.message.role === "assistant") {
                 if (event.message.text.trim()) {
                   turnHasSideEffects = true;
-                  yield* touchActivity(false);
+                  yield* touchActivity();
                   if (input.progress) input.progress.started = true;
                   assistantTextById.set(event.message.id, event.message.text);
                   latestAssistantText = [...assistantTextById.values()].join("\n\n");
@@ -1361,13 +1441,9 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
                   if (status === "pending") {
                     turnHasSideEffects = true;
                     if (input.progress) input.progress.started = true;
-                    yield* touchActivity(true);
+                    yield* touchActivity();
                     const key = String(id);
-                    const wasEmpty = pendingUserInputRequests.size === 0;
                     pendingUserInputRequests.set(key, event.runtimeRequest);
-                    if (wasEmpty && awaitingUserInputSinceMs === null) {
-                      awaitingUserInputSinceMs = yield* Clock.currentTimeMillis;
-                    }
                     yield* wakeWatchdog;
                     const questions = userInputQuestionsByRequestId.get(key);
                     if (questions) {
@@ -1377,7 +1453,7 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
                     yield* finishAwaitingUserInput(id);
                   }
                 } else if (status === "pending") {
-                  yield* touchActivity(true);
+                  yield* touchActivity();
                   turnHasSideEffects = true;
                   if (input.progress) input.progress.started = true;
                   if (kind === "command" || kind === "file-change" || kind === "permission") {
@@ -1393,17 +1469,11 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
                 }
               } else if (event.type === "turn.terminal") {
                 turnTerminalSettled = true;
+                yield* setStalled(undefined);
                 yield* clearAllPendingUserInputs;
                 yield* cancelWatchdogFiber;
                 yield* cancelFallbackInterruptFiber;
-                if (timedOutFailure !== null) {
-                  yield* Deferred.succeed(completion, {
-                    status: "failed",
-                    text: latestAssistantText,
-                    failureReason: timedOutFailure.failureReason,
-                    errorMessage: timedOutFailure.errorMessage,
-                  }).pipe(Effect.ignore);
-                } else if (interruptedByUser) {
+                if (interruptedByUser) {
                   yield* resolveOutcome("interrupted");
                 } else if (event.status === "interrupted" || event.status === "cancelled") {
                   const detail = event.reason?.trim();
@@ -1473,66 +1543,43 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
         if (input.progress) input.progress.started = true;
         lastActivityAtMs = yield* Clock.currentTimeMillis;
 
-        watchdogFiber = yield* Effect.gen(function* () {
-          while (!turnTerminalSettled && !interruptedByUser) {
-            if (pendingUserInputRequests.size > 0) {
-              const wakeup = yield* Deferred.make<void>();
-              watchdogWakeup = wakeup;
-              if (pendingUserInputRequests.size === 0 || turnTerminalSettled || interruptedByUser) {
+        if (input.reflectionCwd === undefined) {
+          watchdogFiber = yield* Effect.gen(function* () {
+            while (!turnTerminalSettled && !interruptedByUser) {
+              if (pendingUserInputRequests.size > 0 || stalledSinceIso !== undefined) {
+                const wakeup = yield* Deferred.make<void>();
+                watchdogWakeup = wakeup;
+                if (
+                  (pendingUserInputRequests.size === 0 && stalledSinceIso === undefined) ||
+                  turnTerminalSettled ||
+                  interruptedByUser
+                ) {
+                  if (watchdogWakeup === wakeup) watchdogWakeup = null;
+                  continue;
+                }
+                yield* Deferred.await(wakeup);
+                continue;
+              }
+              const nowMs = yield* Clock.currentTimeMillis;
+              const remaining = lastActivityAtMs + IDLE_STALL_WARNING_MS - nowMs;
+              if (remaining > 0) {
+                const wakeup = yield* Deferred.make<void>();
+                watchdogWakeup = wakeup;
+                yield* Effect.raceFirst(
+                  Effect.sleep(Duration.millis(remaining)),
+                  Deferred.await(wakeup),
+                );
                 if (watchdogWakeup === wakeup) watchdogWakeup = null;
                 continue;
               }
-              yield* Deferred.await(wakeup);
-              continue;
+              if (turnTerminalSettled || interruptedByUser || pendingUserInputRequests.size > 0) {
+                continue;
+              }
+              const stalledIso = DateTime.formatIso(yield* DateTime.now) as IsoDateTime;
+              yield* setStalled(stalledIso);
             }
-            const nowMs = yield* Clock.currentTimeMillis;
-            const idleDeadline = lastActivityAtMs + IDLE_PROGRESS_TIMEOUT_MS;
-            const maxDurationMs = enteredLongTurn
-              ? LONG_TURN_MAX_DURATION_MS
-              : SIMPLE_TURN_MAX_DURATION_MS;
-            const totalDeadline = turnStartedAtMs + maxDurationMs + pausedDurationMs;
-            const nextDeadline = Math.min(idleDeadline, totalDeadline);
-            const remaining = nextDeadline - nowMs;
-            if (remaining > 0) {
-              const wakeup = yield* Deferred.make<void>();
-              watchdogWakeup = wakeup;
-              yield* Effect.raceFirst(
-                Effect.sleep(Duration.millis(remaining)),
-                Deferred.await(wakeup),
-              );
-              if (watchdogWakeup === wakeup) watchdogWakeup = null;
-              continue;
-            }
-            const timedOutByTotal = nowMs >= totalDeadline;
-            const failureReason: BotExecutionFailureReason = timedOutByTotal
-              ? "max_duration"
-              : "idle_timeout";
-            const errorMessage = timedOutByTotal
-              ? `已达到单轮最长执行时间（${Math.round(maxDurationMs / 60_000)} 分钟），任务已中止。`
-              : "执行长时间无进展，已中止（连续 5 分钟无新输出或工具活动）。";
-            timedOutFailure = { failureReason, errorMessage };
-            if (
-              liveSession !== undefined &&
-              latestProviderThread !== undefined &&
-              activeTurn !== undefined &&
-              !isTerminalProviderTurnStatus(activeTurn.status)
-            ) {
-              yield* liveSession
-                .interruptTurn({
-                  providerThread: latestProviderThread,
-                  providerTurnId: activeTurn.id,
-                })
-                .pipe(Effect.timeoutOption(Duration.millis(2_000)), Effect.ignore);
-            }
-            yield* Deferred.succeed(completion, {
-              status: "failed",
-              text: latestAssistantText,
-              failureReason,
-              errorMessage,
-            }).pipe(Effect.ignore);
-            return;
-          }
-        }).pipe(Effect.forkScoped);
+          }).pipe(Effect.forkScoped);
+        }
 
         const startOrTimeout = yield* Effect.raceFirst(
           session.startTurn(turnInput).pipe(
@@ -1562,6 +1609,7 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
                 ),
               );
 
+        yield* setStalled(undefined);
         yield* clearAllPendingUserInputs;
         yield* cancelWatchdogFiber;
         yield* cancelFallbackInterruptFiber;
@@ -1625,10 +1673,48 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
           });
         }
 
-        const textGenStartedAtMs = yield* Clock.currentTimeMillis;
-        let textGenLastActivityAtMs = textGenStartedAtMs;
-        let textGenEnteredLongTurn = Boolean(input.allowLongTurn);
-        let textGenLatestText = "";
+        let textGenLastActivityAtMs = yield* Clock.currentTimeMillis;
+        let textGenStalledSince: IsoDateTime | undefined;
+        let textGenFinished = false;
+        let textGenWatchdogWakeup: Deferred.Deferred<void> | null = null;
+        let textGenWatchdogFiber: Fiber.Fiber<void, never> | null = null;
+
+        const wakeTextGenWatchdog = Effect.suspend(() => {
+          const wakeup = textGenWatchdogWakeup;
+          if (wakeup === null) return Effect.void;
+          textGenWatchdogWakeup = null;
+          return Deferred.succeed(wakeup, undefined).pipe(Effect.ignore);
+        });
+
+        const setTextGenStalled = (next: IsoDateTime | undefined) =>
+          Effect.suspend(() => {
+            if (textGenStalledSince === next) return Effect.void;
+            textGenStalledSince = next;
+            if (input.reflectionCwd !== undefined || !emitActivity) return Effect.void;
+            return emitActivity({ kind: "stalled_changed", stalledSince: next }).pipe(
+              Effect.ignore,
+            );
+          });
+
+        const touchTextGenActivity = Effect.fn("BotRunner.touchTextGenActivity")(function* () {
+          const nowMs = yield* Clock.currentTimeMillis;
+          if (nowMs > textGenLastActivityAtMs) textGenLastActivityAtMs = nowMs;
+          if (textGenStalledSince !== undefined) {
+            yield* setTextGenStalled(undefined);
+            yield* wakeTextGenWatchdog;
+          }
+        });
+
+        const cancelTextGenWatchdog = Effect.gen(function* () {
+          textGenFinished = true;
+          yield* wakeTextGenWatchdog;
+          const fiber = textGenWatchdogFiber;
+          if (fiber !== null) {
+            textGenWatchdogFiber = null;
+            yield* Fiber.interrupt(fiber).pipe(Effect.ignore);
+          }
+          yield* setTextGenStalled(undefined);
+        });
 
         const runTextGenLoop = Effect.gen(function* () {
           for (let step = 0; step <= 6; step++) {
@@ -1642,19 +1728,15 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
                 ...(attachmentImages.length > 0 ? { images: attachmentImages } : {}),
               })
               .pipe(Effect.mapError((err) => err.detail));
-            textGenLastActivityAtMs = yield* Clock.currentTimeMillis;
+            yield* touchTextGenActivity();
             const call = tools === undefined ? null : decodeToolCall(text.trim());
             if (!tools || call?._tag !== "Some") {
-              if (text.trim()) {
-                textGenLatestText = text;
-              }
               if (emitProgress && text.trim()) {
                 yield* emitProgress(text).pipe(Effect.ignore);
               }
               return { status: "completed", text } satisfies BotTurnExecutionOutcome;
             }
             if (step === 6) break;
-            textGenEnteredLongTurn = true;
             if (input.progress) input.progress.started = true;
             const toolItemId = TurnItemId.make(`bot-tool:${input.replyMessageId}:${step}`);
             const toolRunId = RunId.make(`run:${input.bot.id}:${input.replyMessageId}`);
@@ -1687,7 +1769,7 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
             const result = yield* tools
               .call(call.value.mxBotTool, call.value.arguments)
               .pipe(Effect.result);
-            textGenLastActivityAtMs = yield* Clock.currentTimeMillis;
+            yield* touchTextGenActivity();
             const toolCompletedAt = yield* DateTime.now;
             const outputValue =
               result._tag === "Success" ? result.success : { error: result.failure.message };
@@ -1724,44 +1806,44 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
           return yield* Effect.fail("The Bot did not finish within its tool-call budget.");
         });
 
-        const watchTextGenTimeout = Effect.gen(function* () {
-          while (true) {
-            const nowMs = yield* Clock.currentTimeMillis;
-            const idleDeadline = textGenLastActivityAtMs + IDLE_PROGRESS_TIMEOUT_MS;
-            const maxDurationMs = textGenEnteredLongTurn
-              ? LONG_TURN_MAX_DURATION_MS
-              : SIMPLE_TURN_MAX_DURATION_MS;
-            const totalDeadline = textGenStartedAtMs + maxDurationMs;
-            const remaining = Math.min(idleDeadline, totalDeadline) - nowMs;
-            if (remaining > 0) {
-              yield* Effect.sleep(Duration.millis(remaining));
-              continue;
+        if (input.reflectionCwd === undefined) {
+          textGenWatchdogFiber = yield* Effect.gen(function* () {
+            while (!textGenFinished) {
+              if (textGenStalledSince !== undefined) {
+                const wakeup = yield* Deferred.make<void>();
+                textGenWatchdogWakeup = wakeup;
+                if (textGenStalledSince === undefined || textGenFinished) {
+                  if (textGenWatchdogWakeup === wakeup) textGenWatchdogWakeup = null;
+                  continue;
+                }
+                yield* Deferred.await(wakeup);
+                continue;
+              }
+              const nowMs = yield* Clock.currentTimeMillis;
+              const remaining = textGenLastActivityAtMs + IDLE_STALL_WARNING_MS - nowMs;
+              if (remaining > 0) {
+                const wakeup = yield* Deferred.make<void>();
+                textGenWatchdogWakeup = wakeup;
+                yield* Effect.raceFirst(
+                  Effect.sleep(Duration.millis(remaining)),
+                  Deferred.await(wakeup),
+                );
+                if (textGenWatchdogWakeup === wakeup) textGenWatchdogWakeup = null;
+                continue;
+              }
+              if (textGenFinished) return;
+              const stalledIso = DateTime.formatIso(yield* DateTime.now) as IsoDateTime;
+              yield* setTextGenStalled(stalledIso);
             }
-            const timedOutByTotal = nowMs >= totalDeadline;
-            const failureReason: BotExecutionFailureReason = timedOutByTotal
-              ? "max_duration"
-              : "idle_timeout";
-            const errorMessage = timedOutByTotal
-              ? `已达到单轮最长执行时间（${Math.round(maxDurationMs / 60_000)} 分钟），任务已中止。`
-              : "执行长时间无进展，已中止（连续 5 分钟无新输出或工具活动）。";
-            return {
-              status: "failed",
-              text: textGenLatestText,
-              failureReason,
-              errorMessage,
-            } satisfies BotTurnExecutionOutcome;
-          }
-        });
+          }).pipe(Effect.forkChild);
+        }
 
         return yield* Effect.raceFirst(
           runTextGenLoop,
-          Effect.raceFirst(
-            watchTextGenTimeout,
-            Deferred.await(interruptDeferred).pipe(
-              Effect.as({ status: "interrupted", text: "" } satisfies BotTurnExecutionOutcome),
-            ),
+          Deferred.await(interruptDeferred).pipe(
+            Effect.as({ status: "interrupted", text: "" } satisfies BotTurnExecutionOutcome),
           ),
-        );
+        ).pipe(Effect.ensuring(cancelTextGenWatchdog));
       });
 
       const executeTurn: BotRunnerShape["executeTurn"] = Effect.fn("BotRunner.executeTurn")(
@@ -1870,7 +1952,6 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
                 candidate: selection,
                 ...(slotOptions?.length ? { modelOptions: slotOptions } : {}),
                 fullPrompt: withMemoryInstruction(dispatchPrompt),
-                allowLongTurn: true,
                 wsCtx,
                 progress,
                 ...(localTools ? { localTools } : {}),
@@ -1980,7 +2061,6 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
               ...(slotOptions?.length ? { modelOptions: slotOptions } : {}),
               fullPrompt: withMemoryInstruction(fullPrompt),
               resumePrompt: withMemoryInstruction(resumePrompt),
-              allowLongTurn: canCollaborate,
               wsCtx,
               progress: directProgress,
               ...(localTools ? { localTools } : {}),

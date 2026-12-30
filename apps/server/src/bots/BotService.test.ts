@@ -2055,6 +2055,169 @@ it.effect(
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
+it.effect(
+  "continues failed or cancelled dispatch card in-place with resumeMode continue, enforces paused/stopping guards, and releases queue on stalled cancel",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-bot-continue-card-" });
+      const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
+        Layer.provide(
+          ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
+        ),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(NodeServices.layer),
+      );
+
+      yield* Effect.gen(function* () {
+        const service = yield* BotService;
+        const botA = (yield* service.upsert({
+          name: "Alam",
+          soul: "架构",
+          primaryModel: "mock",
+        })).bot;
+        const botB = (yield* service.upsert({
+          name: "Ethan",
+          soul: "研发",
+          primaryModel: "mock",
+        })).bot;
+        const sessionA = botA.sessions![0]!.id;
+
+        const firstStarted = yield* Deferred.make<void>();
+        const firstRelease = yield* Deferred.make<void>();
+        const secondDone = yield* Deferred.make<void>();
+        const resumeModes: Array<string | undefined> = [];
+        let runSeq = 0;
+
+        yield* service.registerTurnExecutor((input) =>
+          Effect.gen(function* () {
+            if (input.bot.id === botA.id) {
+              return { status: "completed", text: "Alam汇总完成" } as const;
+            }
+            resumeModes.push(input.dispatch?.resumeMode);
+            const seq = ++runSeq;
+            if (seq === 1) {
+              if (input.onDispatchProgress) {
+                yield* input.onDispatchProgress("第一轮完成了一半代码改动");
+              }
+              if (input.onDispatchActivity) {
+                yield* input.onDispatchActivity({
+                  kind: "stalled_changed",
+                  stalledSince: IsoDateTime.make("2026-12-30T02:00:00.000Z"),
+                });
+              }
+              yield* Deferred.succeed(firstStarted, undefined);
+              yield* Deferred.await(firstRelease);
+              return { status: "completed", text: "不应到达" } as const;
+            }
+            if (seq === 2) {
+              // Queued second task starts after first is cancelled.
+              yield* Deferred.succeed(secondDone, undefined);
+              return { status: "completed", text: "队列后续任务已完成" } as const;
+            }
+            // Continued run on the first card.
+            assert.strictEqual(input.dispatch?.card.previousAttempts?.length, 1);
+            assert.include(
+              input.dispatch?.card.previousAttempts?.[0]?.result ?? "",
+              "第一轮完成了一半代码改动",
+            );
+            return { status: "completed", text: "已接着未完成部分收尾" } as const;
+          }),
+        );
+
+        const context1 = makeBotContextPack({
+          source: {
+            kind: "bot",
+            botId: botA.id,
+            sessionId: sessionA,
+            messageId: "msg_continue_1",
+          },
+          title: "接续测试 1",
+          messages: [],
+        });
+        const context2 = makeBotContextPack({
+          source: {
+            kind: "bot",
+            botId: botA.id,
+            sessionId: sessionA,
+            messageId: "msg_continue_2",
+          },
+          title: "排队任务 2",
+          messages: [],
+        });
+
+        const [card1] = yield* service.dispatch({
+          context: context1,
+          request: "完成接口重构",
+          botIds: [botB.id],
+          sender: "Alam",
+          wakeOnSettle: true,
+          waitForCompletion: false,
+        });
+        yield* Deferred.await(firstStarted);
+
+        // Enqueue a second task while card1 is running & stalled.
+        const [card2] = yield* service.dispatch({
+          context: context2,
+          request: "检查文档",
+          botIds: [botB.id],
+          sender: "Alam",
+          waitForCompletion: false,
+        });
+        assert.strictEqual(card2?.status, "queued");
+
+        const runningList = yield* service.list;
+        const stalledCard = (runningList.dispatches ?? []).find((d) => d.id === card1!.id);
+        assert.strictEqual(stalledCard?.status, "running");
+        assert.strictEqual(stalledCard?.stalledSince, "2026-12-30T02:00:00.000Z");
+
+        // While card1 is still live/running, continue must be rejected.
+        const liveErr = yield* service
+          .dispatchAction({ id: card1!.id, action: "continue" })
+          .pipe(Effect.flip);
+        assert.include(liveErr.message, "尚未停止完成");
+
+        // Manually cancel stalled card1: clears stalledSince and releases slot for card2.
+        const cancelRes = yield* service.dispatchAction({ id: card1!.id, action: "cancel" });
+        assert.isTrue(cancelRes.accepted);
+        yield* Deferred.await(secondDone);
+
+        const afterCancel = (yield* service.list).dispatches?.find((d) => d.id === card1!.id);
+        assert.strictEqual(afterCancel?.status, "cancelled");
+        assert.isUndefined(afterCancel?.stalledSince);
+        assert.include(afterCancel?.result ?? "", "第一轮完成了一半代码改动");
+
+        // While target bot is paused, continue must be rejected.
+        yield* service.setPaused({ id: botB.id, paused: true });
+        const pausedErr = yield* service
+          .dispatchAction({ id: card1!.id, action: "continue" })
+          .pipe(Effect.flip);
+        assert.include(pausedErr.message, "已暂停");
+
+        // Unpause and continue in-place on card1.
+        yield* service.setPaused({ id: botB.id, paused: false });
+        const continueDone = yield* service.subscribeList().pipe(
+          Stream.filter((list) =>
+            (list.dispatches ?? []).some((d) => d.id === card1!.id && d.status === "completed"),
+          ),
+          Stream.runHead,
+          Effect.forkChild,
+        );
+        const contRes = yield* service.dispatchAction({ id: card1!.id, action: "continue" });
+        assert.isTrue(contRes.accepted);
+        yield* Fiber.join(continueDone);
+
+        const finalCard = (yield* service.list).dispatches?.find((d) => d.id === card1!.id);
+        assert.strictEqual(finalCard?.status, "completed");
+        assert.strictEqual(finalCard?.result, "已接着未完成部分收尾");
+        assert.strictEqual(finalCard?.previousAttempts?.length, 1);
+        assert.strictEqual(finalCard?.previousAttempts?.[0]?.status, "cancelled");
+        assert.deepStrictEqual(resumeModes, [undefined, undefined, "continue"]);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.effect("links setPaused with abortRunning and holds/releases queued tasks on pause toggle", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;

@@ -215,7 +215,7 @@ it("separates running info ring from unread success dot, preserves collab timest
 
   expect(screen.container.textContent).toContain("子任务讨论");
   expect(screen.container.textContent).toContain("未读结果讨论");
-  // Main card shows running blue ring, NO unread dot on avatar, and deep-green white-text unread badge for main's own unread (sub-row unread is not double-counted).
+  // Main card shows running blue ring, NO unread dot on avatar, and deep-green white-text unread badge for the total unread count alongside the sub-row green dot.
   expect(screen.container.querySelector('[data-avatar-status="running"]')?.className).toContain(
     "ring-info",
   );
@@ -224,7 +224,7 @@ it("separates running info ring from unread success dot, preserves collab timest
   expect(rowUnread).not.toBeNull();
   expect(rowUnread?.className).toContain("bg-success-solid");
   expect(rowUnread?.className).toContain("text-success-solid-foreground");
-  expect(rowUnread?.textContent).toBe("1");
+  expect(rowUnread?.textContent).toBe("2");
 
   const mainCardButton = screen.container.querySelector("li > div > button")!;
   await userEvent.hover(mainCardButton);
@@ -276,6 +276,70 @@ it("separates running info ring from unread success dot, preserves collab timest
   expect(screen.container.querySelector('[data-row-unread="true"]')).toBeNull();
   expect(screen.container.querySelector('[data-conversation-status="running"]')).toBeNull();
   expect(screen.container.querySelector('[data-conversation-status="unread"]')).toBeNull();
+
+  // Stalled running sub-conversation renders warning avatar ring, warning subtitle, and warning sub-row icon; clears on resume.
+  const stalledSide: BotSession = {
+    ...runningSide,
+    messages: [
+      {
+        ...runningSide.messages[0]!,
+        status: "running",
+        stalledSince: IsoDateTime.make("2026-12-25T10:05:00.000Z"),
+      },
+    ],
+  };
+  const stalledBot = makeBot([main, stalledSide, unreadSide]);
+  await screen.rerender(
+    <ul>
+      <BotSidebarRow
+        bot={stalledBot}
+        summary="上轮摘要"
+        latestAt={nowIso}
+        dispatches={[collabDispatch]}
+        conversations={botConversationList(stalledBot.sessions!, [collabDispatch])}
+        directory={[stalledBot]}
+        projects={new Map([[ProjectId.make("proj_1"), "MX Code"]])}
+        selectedId={undefined}
+        unreadCount={0}
+        unreadConversationIds={new Set()}
+        onOpenConversation={vi.fn()}
+        active={false}
+        onOpen={vi.fn()}
+      />
+    </ul>,
+  );
+  expect(screen.container.querySelector('[data-avatar-status="stalled"]')?.className).toContain(
+    "ring-warning",
+  );
+  expect(screen.container.textContent).toContain("疑似卡住（超过 5 分钟无新进展）");
+  const stalledSubIcon = screen.container.querySelector('[data-conversation-status="stalled"]');
+  expect(stalledSubIcon).not.toBeNull();
+  expect(stalledSubIcon?.className).toContain("text-warning");
+
+  // Clearing stalledSince restores blue running ring and spinning sub-row icon.
+  await screen.rerender(
+    <ul>
+      <BotSidebarRow
+        bot={botRunning}
+        summary="上轮摘要"
+        latestAt={nowIso}
+        dispatches={[collabDispatch]}
+        conversations={botConversationList(botRunning.sessions!, [collabDispatch])}
+        directory={[botRunning]}
+        projects={new Map([[ProjectId.make("proj_1"), "MX Code"]])}
+        selectedId={undefined}
+        unreadCount={0}
+        unreadConversationIds={new Set()}
+        onOpenConversation={vi.fn()}
+        active={false}
+        onOpen={vi.fn()}
+      />
+    </ul>,
+  );
+  expect(screen.container.querySelector('[data-avatar-status="stalled"]')).toBeNull();
+  expect(screen.container.querySelector('[data-avatar-status="running"]')).not.toBeNull();
+  expect(screen.container.querySelector('[data-conversation-status="stalled"]')).toBeNull();
+  expect(screen.container.querySelector('[data-conversation-status="running"]')).not.toBeNull();
 });
 
 it("renders A0/A3 provider badges on main cards, dims paused avatars without ||, handles single/missing states, and omits badges on sub-conversations", async () => {
@@ -1390,11 +1454,12 @@ it("spins the running status icon only while visible and clears animation across
   assertNoResidualSpin(idleRow);
 });
 
-it("aligns timestamps flush right, places high-contrast unread badge on summary row, deduplicates visible sub-unreads, and fits narrow sidebars", async () => {
+it("aligns timestamps flush right, places high-contrast unread badge on summary row, keeps total unread count alongside visible sub-unreads, and fits narrow sidebars", async () => {
   const ts = IsoDateTime.make("2026-12-29T09:30:00.000Z");
   const main = makeSession("sess_main", "主对话", 0);
   const sideUnread = makeSession("sess_side_cpu", "为啥我们的CPU、内存占用这么高？！", 1);
-  const botAlam = makeBot([main, sideUnread]);
+  const sideUnreadSecond = makeSession("sess_side_badge", "bot卡片重新执行...", 2);
+  const botAlam = makeBot([main, sideUnread, sideUnreadSecond]);
   const botEthan: BotRecord = {
     ...makeBot([makeSession("sess_ethan_main", "主对话", 0)]),
     id: BotId.make("bot_ethan"),
@@ -1410,7 +1475,6 @@ it("aligns timestamps flush right, places high-contrast unread badge on summary 
 
   const renderList = (options: {
     readonly alamUnreadCount: number;
-    readonly alamUnreadMap?: ReadonlyMap<string, number>;
     readonly alamUnreadIds?: ReadonlySet<string>;
     readonly alamSearch?: string;
     readonly longUnreadCount?: number;
@@ -1437,9 +1501,6 @@ it("aligns timestamps flush right, places high-contrast unread badge on summary 
             searchQuery={options.alamSearch}
             unreadCount={options.alamUnreadCount}
             {...(options.alamUnreadIds ? { unreadConversationIds: options.alamUnreadIds } : {})}
-            {...(options.alamUnreadMap
-              ? { unreadCountsByConversationId: options.alamUnreadMap }
-              : {})}
             onToggleRead={vi.fn()}
             onOpenConversation={vi.fn()}
             active={false}
@@ -1478,12 +1539,11 @@ it("aligns timestamps flush right, places high-contrast unread badge on summary 
     );
   };
 
-  // Case 1: Only visible sub-conversation is unread -> parent hides badge, sub-row shows green dot, menu keeps "标为已读".
+  // Case 1: Two visible unread sub-conversations -> parent still shows total badge "2" with emphasized summary, sub-rows keep green dots, menu keeps "标为已读".
   await using screen = await render(
     renderList({
-      alamUnreadCount: 1,
-      alamUnreadIds: new Set([sideUnread.id]),
-      alamUnreadMap: new Map([[sideUnread.id, 1]]),
+      alamUnreadCount: 2,
+      alamUnreadIds: new Set([sideUnread.id, sideUnreadSecond.id]),
       longUnreadCount: 120,
     }),
   );
@@ -1491,8 +1551,17 @@ it("aligns timestamps flush right, places high-contrast unread badge on summary 
   const [alamLi, ethanLi, longLi] = Array.from(
     screen.getByTestId("unread-sidebar-harness").element().querySelectorAll(":scope > ul > li"),
   );
-  expect(alamLi?.querySelector('[data-row-unread="true"]')).toBeNull();
-  expect(alamLi?.querySelector('[data-conversation-status="unread"]')).not.toBeNull();
+  const alamBadge = alamLi!.querySelector('[data-row-unread="true"]')!;
+  expect(alamBadge.textContent).toBe("2");
+  expect(alamBadge.className).toContain("bg-success-solid");
+  expect(alamBadge.className).toContain("text-success-solid-foreground");
+  expect(alamBadge.getAttribute("aria-label")).toBe("2 条未读");
+  const alamSummaryRow = alamLi!.querySelector(
+    ":scope > div > button > span.min-w-0.flex-1 > span:nth-child(2) > span:first-child",
+  )!;
+  expect(alamSummaryRow.className).toContain("font-medium");
+  expect(alamSummaryRow.className).toContain("text-sidebar-foreground");
+  expect(alamLi!.querySelectorAll('[data-conversation-status="unread"]')).toHaveLength(2);
 
   // Long bot with 120 unread renders "99+" in the summary row, keeping timestamp right-aligned with Ethan.
   const longBadge = longLi!.querySelector('[data-row-unread="true"]')!;
@@ -1528,6 +1597,7 @@ it("aligns timestamps flush right, places high-contrast unread badge on summary 
     const ratio = (Math.max(bgLum!, fgLum!) + 0.05) / (Math.min(bgLum!, fgLum!) + 0.05);
     expect(ratio).toBeGreaterThanOrEqual(4.5);
   };
+  assertBadgeContrastAA(alamBadge);
   assertBadgeContrastAA(longBadge);
 
   const getMainTimeRect = (li: Element) => {
@@ -1550,6 +1620,9 @@ it("aligns timestamps flush right, places high-contrast unread badge on summary 
   expect(longBadgeRect.top).toBeGreaterThanOrEqual(longTimeRect.bottom - 1);
   expect(longBadgeRect.right).toBeLessThanOrEqual(containerRect.right + 1);
   expect(Math.abs(longBadgeRect.right - ethanTimeRect.right)).toBeLessThanOrEqual(1);
+  const alamBadgeRect = alamBadge.getBoundingClientRect();
+  expect(alamBadgeRect.top).toBeGreaterThanOrEqual(alamTimeRect.bottom - 1);
+  expect(Math.abs(alamBadgeRect.right - ethanTimeRect.right)).toBeLessThanOrEqual(1);
 
   // Sub-conversation timestamp aligns flush right with main rows too.
   const subTimeRect = alamLi!
@@ -1557,7 +1630,7 @@ it("aligns timestamps flush right, places high-contrast unread badge on summary 
     .lastElementChild!.getBoundingClientRect();
   expect(Math.abs(subTimeRect.right - ethanTimeRect.right)).toBeLessThanOrEqual(1);
 
-  // Context menu on Alam still offers "标为已读" when unread lives on visible sub-conversation.
+  // Context menu on Alam still offers "标为已读" when unread lives on visible sub-conversations.
   await userEvent.hover(alamLi!.querySelector(":scope > div > button")!);
   await userEvent.click(screen.getByRole("button", { name: "更多操作 · Alam" }));
   await expect.element(screen.getByRole("menuitem", { name: "标为已读" })).toBeVisible();
@@ -1566,28 +1639,24 @@ it("aligns timestamps flush right, places high-contrast unread badge on summary 
     expect(document.querySelector('[role="menuitem"]')).toBeNull();
   });
 
-  // Case 2: Mixed main (1) + visible sub (2) -> parent shows only 1 (its own unread).
+  // Case 2: Mixed main (1) + visible sub (2) -> parent shows total 3 while sub-row keeps green dot.
   await screen.rerender(
     renderList({
       alamUnreadCount: 3,
       alamUnreadIds: new Set([main.id, sideUnread.id]),
-      alamUnreadMap: new Map([
-        [main.id, 1],
-        [sideUnread.id, 2],
-      ]),
       longUnreadCount: 12,
     }),
   );
   const alamMixedBadge = alamLi!.querySelector('[data-row-unread="true"]');
-  expect(alamMixedBadge?.textContent).toBe("1");
+  expect(alamMixedBadge?.textContent).toBe("3");
+  expect(alamLi!.querySelectorAll('[data-conversation-status="unread"]')).toHaveLength(1);
   expect(longLi!.querySelector('[data-row-unread="true"]')?.textContent).toBe("12");
 
-  // Case 3: Search hides unread sub-conversation -> parent rolls up its unread count.
+  // Case 3: Search hides unread sub-conversation -> parent still shows total unread count in dark mode.
   await screen.rerender(
     renderList({
       alamUnreadCount: 1,
       alamUnreadIds: new Set([sideUnread.id]),
-      alamUnreadMap: new Map([[sideUnread.id, 1]]),
       alamSearch: "不存在的关键词",
       longUnreadCount: 1,
       dark: true,
@@ -1599,12 +1668,11 @@ it("aligns timestamps flush right, places high-contrast unread badge on summary 
   expect(alamRolledUp.className).toContain("text-success-solid-foreground");
   assertBadgeContrastAA(alamRolledUp);
 
-  // Case 4: Manual unread flag (empty map) stays on main summary row.
+  // Case 4: Manual unread flag (empty set) stays on main summary row.
   await screen.rerender(
     renderList({
       alamUnreadCount: 1,
       alamUnreadIds: new Set(),
-      alamUnreadMap: new Map(),
       longUnreadCount: 0,
     }),
   );

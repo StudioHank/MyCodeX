@@ -8,8 +8,10 @@ import {
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { Link } from "@tanstack/react-router";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -166,6 +168,7 @@ export function BotDispatchCard({
     | undefined;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const dispatchAction = useAtomCommand(serverEnvironment.actOnBotDispatch);
   const canAct = useAtomValue(serverEnvironment.actOnBotDispatch.permissionAtom(environmentId));
   const isDirectMention = card.origin === "mention";
@@ -192,9 +195,10 @@ export function BotDispatchCard({
     : (card.queueAheadCount ?? 0) > 0
       ? gt("排队中（前方还有 {count} 项）", { count: card.queueAheadCount! })
       : gt("排队中");
+  const isStalled = card.status === "running" && Boolean(card.stalledSince);
   const label = {
     queued: queuedLabel,
-    running: gt("执行中"),
+    running: isStalled ? gt("疑似卡住") : gt("执行中"),
     paused: gt("已暂停"),
     needs_confirmation: gt("已达协作层数上限"),
     completed: gt("已回复"),
@@ -228,13 +232,14 @@ export function BotDispatchCard({
     );
   };
 
-  const action = async (choice: "resume" | "confirm" | "cancel" | "retry") => {
+  const action = async (choice: "resume" | "confirm" | "cancel" | "retry" | "continue") => {
     setError(null);
     setBusy(true);
     const result = await dispatchAction({ environmentId, input: { id: card.id, action: choice } });
     if (choice !== "cancel") {
       if (result._tag === "Failure") {
-        setError(gt("操作失败，请刷新状态后重试。"));
+        const detail = errorDisplayMessage(squashAtomCommandFailure(result), messages);
+        setError(detail || gt("操作失败，请刷新状态后重试。"));
       } else if (!result.value.accepted) {
         setError(gt("当前状态暂不可执行该操作，请刷新后重试。"));
       }
@@ -279,18 +284,32 @@ export function BotDispatchCard({
             </span>
           ) : null}
           {canAct && card.status === "cancelled" ? (
-            <button
-              type="button"
-              disabled={busy || Boolean(target?.paused)}
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                void action("retry");
-              }}
-              className="shrink-0 cursor-pointer rounded-full bg-background/80 px-2 py-0.5 text-2xs font-medium text-foreground transition-colors hover:bg-background disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              <T>重新执行</T>
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={busy || Boolean(target?.paused)}
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  void action("continue");
+                }}
+                className="shrink-0 cursor-pointer rounded-full bg-foreground px-2 py-0.5 text-2xs font-medium text-background transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <T>继续执行</T>
+              </button>
+              <button
+                type="button"
+                disabled={busy || Boolean(target?.paused)}
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  void action("retry");
+                }}
+                className="shrink-0 cursor-pointer rounded-full border border-border/80 bg-background/80 px-2 py-0.5 text-2xs font-medium text-foreground transition-colors hover:bg-background disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <T>重新执行</T>
+              </button>
+            </>
           ) : null}
           <ChevronRightIcon
             className={cn("size-3.5 shrink-0 transition-transform", closedExpanded && "rotate-90")}
@@ -308,14 +327,24 @@ export function BotDispatchCard({
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {canAct && card.status === "cancelled" ? (
-                <button
-                  type="button"
-                  disabled={busy || Boolean(target?.paused)}
-                  onClick={() => void action("retry")}
-                  className="cursor-pointer rounded-full bg-foreground px-2.5 py-0.5 text-2xs font-medium text-background transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  <T>重新执行</T>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={busy || Boolean(target?.paused)}
+                    onClick={() => void action("continue")}
+                    className="cursor-pointer rounded-full bg-foreground px-2.5 py-0.5 text-2xs font-medium text-background transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <T>继续执行</T>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || Boolean(target?.paused)}
+                    onClick={() => void action("retry")}
+                    className="cursor-pointer rounded-full border border-border/80 bg-background/80 px-2.5 py-0.5 text-2xs font-medium text-foreground transition-colors hover:bg-background disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <T>重新执行</T>
+                  </button>
+                </>
               ) : null}
               {target ? (
                 <Link
@@ -365,10 +394,13 @@ export function BotDispatchCard({
       <div className="grid grid-cols-[20px_minmax(0,1fr)] gap-x-2.5 gap-y-2">
         <span
           aria-hidden
-          style={!awaitingAction ? { color: targetAccent } : undefined}
-          className={cn("mt-0.5 grid size-5 place-items-center", awaitingAction && "text-warning")}
+          style={!awaitingAction && !isStalled ? { color: targetAccent } : undefined}
+          className={cn(
+            "mt-0.5 grid size-5 place-items-center",
+            (awaitingAction || isStalled) && "text-warning",
+          )}
         >
-          {awaitingAction ? (
+          {awaitingAction || isStalled ? (
             <AlertTriangleIcon className="size-4" />
           ) : (
             <MessageSquareIcon className="size-4" />
@@ -395,7 +427,9 @@ export function BotDispatchCard({
                 card.status === "needs_confirmation"
                   ? "bg-warning/15 text-warning"
                   : card.status === "running"
-                    ? "bg-info/15 text-info"
+                    ? isStalled
+                      ? "bg-warning/15 text-warning"
+                      : "bg-info/15 text-info"
                     : card.status === "queued"
                       ? card.held
                         ? "bg-warning/15 text-warning"
@@ -431,14 +465,24 @@ export function BotDispatchCard({
               </button>
             )}
             {canRetry && canAct && (
-              <button
-                type="button"
-                disabled={busy || Boolean(target?.paused)}
-                onClick={() => void action("retry")}
-                className="shrink-0 cursor-pointer rounded-full bg-foreground px-2.5 py-0.5 text-2xs font-medium text-background transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <T>重新执行</T>
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={busy || Boolean(target?.paused)}
+                  onClick={() => void action("continue")}
+                  className="shrink-0 cursor-pointer rounded-full bg-foreground px-2.5 py-0.5 text-2xs font-medium text-background transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <T>继续执行</T>
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || Boolean(target?.paused)}
+                  onClick={() => void action("retry")}
+                  className="shrink-0 cursor-pointer rounded-full border border-border/80 bg-background/80 px-2.5 py-0.5 text-2xs font-medium text-foreground transition-colors hover:bg-background disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <T>重新执行</T>
+                </button>
+              </>
             )}
             {canForkCard && (
               <Tooltip>
@@ -511,6 +555,31 @@ export function BotDispatchCard({
               </button>
             </div>
           )}
+
+          {isStalled ? (
+            <div
+              role="status"
+              data-bot-dispatch-stalled="true"
+              className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/35 bg-warning/10 px-3 py-2 text-xs text-foreground"
+            >
+              <span className="flex min-w-0 items-center gap-1.5">
+                <AlertTriangleIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
+                <span className="leading-relaxed">
+                  <T>疑似卡住（超过 5 分钟无新进展），可继续等待或手动中止。</T>
+                </span>
+              </span>
+              {canAct ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void action("cancel")}
+                  className="shrink-0 cursor-pointer rounded-full border border-warning/40 bg-background px-2.5 py-0.5 text-2xs font-medium text-foreground transition-colors hover:bg-warning/15 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <T>手动中止</T>
+                </button>
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="mt-1.5">
             <BotDispatchWorkLog

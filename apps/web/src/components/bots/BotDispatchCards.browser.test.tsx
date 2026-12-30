@@ -553,7 +553,19 @@ it("supports queued card cancel, silent already-settled cancel, and in-place ret
   });
   await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
 
-  // Trigger retry on both failed full card and compact cancelled card.
+  // Trigger continue (primary) and retry (secondary) on both failed full card and compact cancelled card.
+  const continueButtons = screen.getByRole("button", { name: "继续执行" });
+  await continueButtons.nth(0).click();
+  expect(mockActOnBotDispatch).toHaveBeenCalledWith({
+    environmentId: envId,
+    input: { id: "disp_failed_retry", action: "continue" },
+  });
+  await continueButtons.nth(1).click();
+  expect(mockActOnBotDispatch).toHaveBeenCalledWith({
+    environmentId: envId,
+    input: { id: "disp_cancelled_compact", action: "continue" },
+  });
+
   const retryButtons = screen.getByRole("button", { name: "重新执行" });
   await retryButtons.nth(0).click();
   expect(mockActOnBotDispatch).toHaveBeenCalledWith({
@@ -808,4 +820,117 @@ it("renders interactive question card inside running dispatch card and submits a
         answers: { q1: "opt1" },
       },
     });
+});
+
+it("shows yellow soft stall warning on stalled running card with manual stop, clears it on resume, and disables continue/retry when bot is paused", async () => {
+  mockActOnBotDispatch.mockClear();
+  const envId = EnvironmentId.make("env-dispatch-stall");
+  const projectId = ProjectId.make("proj-dispatch-stall");
+  const threadId = ThreadId.make("thread-dispatch-stall");
+  const messageId = MessageId.make("msg-dispatch-stall");
+  const botId = BotId.make("bot-ethan-stall");
+  const now = IsoDateTime.make("2026-12-30T02:00:00.000Z");
+  const stalledAt = IsoDateTime.make("2026-12-30T02:05:00.000Z");
+
+  mockDirectory.mockReturnValue({
+    bots: [makeBot(botId, "Ethan")],
+    dispatches: [
+      {
+        id: "disp_stalled_run",
+        source: { kind: "project", projectId, threadId, messageId },
+        botId,
+        botName: "Ethan",
+        mode: "handoff",
+        origin: "mention",
+        summary: "长耗时回归测试",
+        status: "running",
+        stalledSince: stalledAt,
+        depth: 1,
+        callChain: [botId],
+        createdAt: now,
+      },
+    ],
+  });
+
+  await using screen = await render(
+    <BotDispatchCards
+      environmentId={envId}
+      sourceKind="project"
+      messageId={messageId}
+      sourceId={threadId}
+    />,
+  );
+
+  await expect.element(screen.getByRole("status").filter({ hasText: /^疑似卡住$/ })).toBeVisible();
+  const banner = screen.container.querySelector('[data-bot-dispatch-stalled="true"]');
+  expect(banner).not.toBeNull();
+  expect(banner?.textContent).toContain("疑似卡住（超过 5 分钟无新进展）");
+
+  await screen.getByRole("button", { name: "手动中止" }).click();
+  expect(mockActOnBotDispatch).toHaveBeenCalledWith({
+    environmentId: envId,
+    input: { id: "disp_stalled_run", action: "cancel" },
+  });
+
+  // Clearing stalledSince restores normal running state immediately.
+  mockDirectory.mockReturnValue({
+    bots: [makeBot(botId, "Ethan")],
+    dispatches: [
+      {
+        id: "disp_stalled_run",
+        source: { kind: "project", projectId, threadId, messageId },
+        botId,
+        botName: "Ethan",
+        mode: "handoff",
+        origin: "mention",
+        summary: "长耗时回归测试",
+        status: "running",
+        depth: 1,
+        callChain: [botId],
+        createdAt: now,
+      },
+    ],
+  });
+  await screen.rerender(
+    <BotDispatchCards
+      environmentId={envId}
+      sourceKind="project"
+      messageId={messageId}
+      sourceId={threadId}
+    />,
+  );
+  expect(screen.container.querySelector('[data-bot-dispatch-stalled="true"]')).toBeNull();
+  await expect.element(screen.getByRole("status").filter({ hasText: /^执行中$/ })).toBeVisible();
+
+  // Paused bot disables both continue and retry actions on failed cards.
+  mockDirectory.mockReturnValue({
+    bots: [{ ...makeBot(botId, "Ethan"), paused: true }],
+    dispatches: [
+      {
+        id: "disp_paused_failed",
+        source: { kind: "project", projectId, threadId, messageId },
+        botId,
+        botName: "Ethan",
+        mode: "handoff",
+        origin: "mention",
+        summary: "已暂停的失败任务",
+        status: "failed",
+        failureReason: "provider_error",
+        result: "报错",
+        depth: 1,
+        callChain: [botId],
+        createdAt: now,
+      },
+    ],
+  });
+  await screen.rerender(
+    <BotDispatchCards
+      environmentId={envId}
+      sourceKind="project"
+      messageId={messageId}
+      sourceId={threadId}
+    />,
+  );
+  await expect.element(screen.getByRole("button", { name: "继续执行" })).toBeDisabled();
+  await expect.element(screen.getByRole("button", { name: "重新执行" })).toBeDisabled();
 });

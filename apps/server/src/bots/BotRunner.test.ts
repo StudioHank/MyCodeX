@@ -734,7 +734,7 @@ it.effect(
 );
 
 it.effect(
-  "extends active long turns past 15 minutes on continuous progress, aborts idle or 45-minute turns preserving partial output without fallback reruns",
+  "runs long turns past 45 minutes without max_duration abort, raises a one-shot 5-minute soft stall warning that clears on resumed activity, and supports manual stop",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -933,20 +933,25 @@ it.effect(
             });
           });
 
-        // 1. Long turn with tool activity keeps alive past 15 minutes (18 minutes total) and finishes cleanly.
+        // 1. Long turn with continuous progress runs past 45 minutes (52 minutes total) without max_duration abort.
         const longFiber = yield* bots
           .sendMessage({
             botId: created.bot.id,
             sessionId,
-            text: "跑一个 18 分钟的长任务",
+            text: "跑一个超过 45 分钟的长任务",
           })
           .pipe(Effect.forkChild);
         yield* Deferred.await(activeTurnReady[0]);
-        for (let step = 1; step <= 4; step++) {
+        for (let step = 1; step <= 13; step++) {
           yield* emitProgress("long", `阶段 ${step} 进展`, step === 1);
-          yield* TestClock.adjust(Duration.millis(4 * 60_000 + 30_000));
+          yield* TestClock.adjust(Duration.minutes(4));
         }
-        yield* emitProgress("long", "18 分钟长任务全部完成");
+        const liveBeforeFinish = (yield* bots.list).bots
+          .find((b) => b.id === created.bot.id)
+          ?.sessions?.find((s) => s.id === sessionId)
+          ?.messages.find((m) => m.status === "running");
+        assert.isUndefined(liveBeforeFinish?.stalledSince);
+        yield* emitProgress("long", "52 分钟长任务全部完成");
         yield* PubSub.publish(pubsub, {
           type: "turn.terminal",
           driver,
@@ -960,51 +965,99 @@ it.effect(
         const longRes = yield* Fiber.join(longFiber);
         const longMsg = longRes.bot.sessions?.find((s) => s.id === sessionId)?.messages.at(-1);
         assert.strictEqual(longMsg?.status, "completed");
-        assert.strictEqual(longMsg?.text, "18 分钟长任务全部完成");
+        assert.strictEqual(longMsg?.text, "52 分钟长任务全部完成");
+        assert.isUndefined(longMsg?.stalledSince);
 
-        // 2. Idle turn (5 minutes of silence) aborts with idle_timeout, keeps partial text & turnItem, never reruns fallback.
-        const idleFiber = yield* bots
+        // 2. 5 minutes of silence raises a one-shot soft stall warning without aborting, and clears automatically when output resumes.
+        const stalledFiber = yield* bots
           .sendMessage({
             botId: created.bot.id,
             sessionId,
-            text: "触发无进展超时",
+            text: "触发 5 分钟软提醒后恢复",
           })
           .pipe(Effect.forkChild);
         yield* Deferred.await(activeTurnReady[1]);
         yield* emitProgress("idle", "已经写完前两步", true);
         yield* TestClock.adjust(Duration.minutes(5));
-        const idleRes = yield* Fiber.join(idleFiber);
-        const idleMsg = idleRes.bot.sessions?.find((s) => s.id === sessionId)?.messages.at(-1);
-        assert.strictEqual(idleMsg?.status, "failed");
-        assert.strictEqual(idleMsg?.failureReason, "idle_timeout");
-        assert.include(idleMsg?.text ?? "", "已经写完前两步");
-        assert.include(idleMsg?.text ?? "", "执行长时间无进展，已中止");
-        assert.strictEqual(idleMsg?.turnItems?.[0]?.status, "failed");
+        yield* Effect.yieldNow;
+        assert.strictEqual(stalledFiber.pollUnsafe(), undefined);
+        const liveStalled = (yield* bots.list).bots
+          .find((b) => b.id === created.bot.id)
+          ?.sessions?.find((s) => s.id === sessionId)
+          ?.messages.find((m) => m.status === "running");
+        assert.isDefined(liveStalled?.stalledSince);
+        assert.strictEqual(interruptedTurns.length, 0);
         assert.isFalse(startedPrompts.some((p) => p.model === "gpt-fallback"));
-        assert.include(interruptedTurns, ProviderTurnId.make("pturn:timeout:2"));
 
-        // 3. Max-duration turn (45 minutes of continuous progress) aborts with max_duration and never reruns fallback.
-        const maxFiber = yield* bots
+        // Staying silent past 10 minutes must NOT auto-abort or mutate stalledSince.
+        const firstStalledSince = liveStalled?.stalledSince;
+        yield* TestClock.adjust(Duration.minutes(5));
+        yield* Effect.yieldNow;
+        assert.strictEqual(stalledFiber.pollUnsafe(), undefined);
+        const stillStalled = (yield* bots.list).bots
+          .find((b) => b.id === created.bot.id)
+          ?.sessions?.find((s) => s.id === sessionId)
+          ?.messages.find((m) => m.status === "running");
+        assert.strictEqual(stillStalled?.stalledSince, firstStalledSince);
+
+        // Resuming activity clears stalledSince and finishes cleanly.
+        yield* emitProgress("idle", "测试恢复输出并完成", false);
+        yield* Effect.yieldNow;
+        const resumedLive = (yield* bots.list).bots
+          .find((b) => b.id === created.bot.id)
+          ?.sessions?.find((s) => s.id === sessionId)
+          ?.messages.find((m) => m.status === "running");
+        assert.isUndefined(resumedLive?.stalledSince);
+        yield* PubSub.publish(pubsub, {
+          type: "turn.terminal",
+          driver,
+          providerThreadId,
+          providerTurnId: ProviderTurnId.make("pturn:timeout:2"),
+          runOrdinal: 1 as never,
+          status: "completed",
+          failure: null,
+          threadDisposition: "reusable",
+        });
+        const resumedRes = yield* Fiber.join(stalledFiber);
+        const resumedMsg = resumedRes.bot.sessions
+          ?.find((s) => s.id === sessionId)
+          ?.messages.at(-1);
+        assert.strictEqual(resumedMsg?.status, "completed");
+        assert.strictEqual(resumedMsg?.text, "测试恢复输出并完成");
+        assert.isUndefined(resumedMsg?.stalledSince);
+
+        // 3. While stalled, manual interrupt cleanly stops the turn and clears stalledSince.
+        const manualStopFiber = yield* bots
           .sendMessage({
             botId: created.bot.id,
             sessionId,
-            text: "触发 45 分钟总时长上限",
+            text: "疑似卡住后手动中止",
           })
           .pipe(Effect.forkChild);
         yield* Deferred.await(activeTurnReady[2]);
-        for (let step = 1; step <= 11; step++) {
-          yield* emitProgress("max", `第 ${step} 轮持续输出`, step === 1);
-          yield* TestClock.adjust(Duration.minutes(4));
-        }
-        yield* TestClock.adjust(Duration.minutes(1));
-        const maxRes = yield* Fiber.join(maxFiber);
-        const maxMsg = maxRes.bot.sessions?.find((s) => s.id === sessionId)?.messages.at(-1);
-        assert.strictEqual(maxMsg?.status, "failed");
-        assert.strictEqual(maxMsg?.failureReason, "max_duration");
-        assert.include(maxMsg?.text ?? "", "第 11 轮持续输出");
-        assert.include(maxMsg?.text ?? "", "已达到单轮最长执行时间（45 分钟）");
-        assert.isFalse(startedPrompts.some((p) => p.model === "gpt-fallback"));
+        yield* emitProgress("stop", "卡住前的部分进展", true);
+        yield* TestClock.adjust(Duration.minutes(5));
+        yield* Effect.yieldNow;
+        const liveBeforeStop = (yield* bots.list).bots
+          .find((b) => b.id === created.bot.id)
+          ?.sessions?.find((s) => s.id === sessionId)
+          ?.messages.find((m) => m.status === "running");
+        assert.isDefined(liveBeforeStop?.stalledSince);
+
+        const interruptRes = yield* bots.interruptSession({
+          botId: created.bot.id,
+          sessionId,
+        });
+        assert.isTrue(interruptRes.interrupted);
+        const stoppedRes = yield* Fiber.join(manualStopFiber);
+        const stoppedMsg = stoppedRes.bot.sessions
+          ?.find((s) => s.id === sessionId)
+          ?.messages.at(-1);
+        assert.strictEqual(stoppedMsg?.status, "interrupted");
+        assert.include(stoppedMsg?.text ?? "", "卡住前的部分进展");
+        assert.isUndefined(stoppedMsg?.stalledSince);
         assert.include(interruptedTurns, ProviderTurnId.make("pturn:timeout:3"));
+        assert.isFalse(startedPrompts.some((p) => p.model === "gpt-fallback"));
 
         yield* bots.remove({ id: created.bot.id });
       }).pipe(Effect.provide(appLayer));
@@ -3754,6 +3807,10 @@ it.effect(
 
         yield* TestClock.adjust(Duration.minutes(10));
         assert.strictEqual(answerFiber.pollUnsafe(), undefined);
+        assert.isFalse(
+          acpActivities.some((entry) => entry.kind === "stalled_changed"),
+          "waiting for user input must pause the 5-minute stall timer",
+        );
 
         const accepted = yield* acpController!.respondToUserInput!({
           requestId: RuntimeRequestId.make("req:antigravity:answer_then_idle"),
@@ -3763,10 +3820,16 @@ it.effect(
         assert.deepStrictEqual(acp.responses.at(-1)?.answers, { q1: "a" });
         assert.isTrue(acpActivities.some((entry) => entry.kind === "pending_user_input_cleared"));
 
-        // After answering, silence of 5 minutes must resume idle_timeout.
-        yield* TestClock.adjust(Duration.minutes(6));
-        const timedOut = yield* Fiber.join(answerFiber);
-        assert.strictEqual((timedOut as { failureReason?: string }).failureReason, "idle_timeout");
+        // After answering, silence of 5 minutes triggers a one-shot soft stall warning without auto-abort.
+        yield* TestClock.adjust(Duration.minutes(5));
+        yield* Effect.yieldNow;
+        assert.strictEqual(answerFiber.pollUnsafe(), undefined);
+        const stallEvents = acpActivities.filter((entry) => entry.kind === "stalled_changed");
+        assert.strictEqual(stallEvents.length, 1);
+        yield* acpController!.interrupt();
+        yield* TestClock.adjust(Duration.seconds(6));
+        const interruptedAfterStall = yield* Fiber.join(answerFiber);
+        assert.strictEqual((interruptedAfterStall as { status?: string }).status, "interrupted");
 
         // 2. Dismiss (no answers) works on ACP and clears pending_user_input.
         acp.setMode("dismiss");
@@ -4168,6 +4231,213 @@ it.effect(
         });
         yield* bots.triggerReflection({ botId: created.bot.id });
         assert.isTrue(textGenCalled);
+
+        yield* bots.remove({ id: created.bot.id });
+      }).pipe(Effect.provide(appLayer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "textGenerator path emits one-shot 5-minute soft stall warning without aborting, clears on completion, and injects continuation context for dispatch continue",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-bot-runner-tg-stall-" });
+      const textGenId = ProviderInstanceId.make("tg-stall");
+      const serverConfigLayer = ServerConfig.layerTest(baseDir, baseDir).pipe(
+        Layer.provide(NodeServices.layer),
+      );
+      const botServiceLayer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
+        Layer.provideMerge(serverConfigLayer),
+        Layer.provideMerge(NodeCrypto.layer),
+        Layer.provideMerge(NodeServices.layer),
+      );
+      const settingsLayer = ServerSettings.layerTest({
+        textGenerators: {
+          [textGenId]: {
+            enabled: true,
+            kind: "openaiCompatible",
+            baseUrl: "https://example.invalid/v1",
+            apiKey: SecretReference.make({
+              provider: SecretProviderId.make("env"),
+              reference: "TEST_KEY_STALL",
+            }),
+          },
+        },
+      });
+      const promptStarted = yield* Deferred.make<void>();
+      const gate = yield* Deferred.make<string>();
+      const capturedPrompts: string[] = [];
+      let callCount = 0;
+      const textGeneratorsLayer = Layer.mock(TextGenerators.TextGenerators)({
+        generatePrompt: (input) =>
+          Effect.gen(function* () {
+            capturedPrompts.push(input.prompt);
+            callCount += 1;
+            if (callCount === 1) {
+              yield* Deferred.succeed(promptStarted, undefined);
+              return yield* Deferred.await(gate);
+            }
+            return "接续收尾完成";
+          }),
+      });
+      const providerLayer = Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+        listInstances: Effect.succeed([]),
+        getInstance: () => Effect.undefined,
+      });
+      const appLayer = BotRunner.layer.pipe(
+        Layer.provideMerge(BotToolRelay.layer.pipe(Layer.provide(botServiceLayer))),
+        Layer.provideMerge(botServiceLayer),
+        Layer.provideMerge(providerLayer),
+        Layer.provideMerge(textGeneratorsLayer),
+        Layer.provideMerge(settingsLayer),
+        Layer.provideMerge(McpProviderSessions.layer),
+        Layer.provideMerge(NodeServices.layer),
+      );
+
+      yield* Effect.gen(function* () {
+        const runner = yield* BotRunner;
+        const bots = yield* BotService;
+        const created = yield* bots.upsert({
+          name: "TextGenWorker",
+          soul: "负责长耗时文本生成与接续。",
+          primaryModel: `${textGenId}::gpt-4o`,
+        });
+        const session = created.bot.sessions![0]!;
+        const stallTransitions: Array<string | undefined> = [];
+
+        const runFiber = yield* runner
+          .executeTurn({
+            bot: created.bot,
+            sessionId: session.id,
+            session,
+            userText: "执行超长生成",
+            sender: BOT_OWNER_SENDER,
+            replyMessageId: "tg-stall-1",
+            onActivity: (activity) =>
+              Effect.sync(() => {
+                if (activity.kind === "stalled_changed") {
+                  stallTransitions.push(activity.stalledSince);
+                }
+              }),
+          })
+          .pipe(Effect.forkChild);
+
+        // Wait until generatePrompt is active and the watchdog fiber has scheduled its 5m sleep.
+        yield* Deferred.await(promptStarted);
+        yield* Effect.yieldNow;
+
+        // 6 minutes without output raises exactly one stall warning without aborting.
+        yield* TestClock.adjust(Duration.minutes(6));
+        yield* Effect.yieldNow;
+        assert.strictEqual(runFiber.pollUnsafe(), undefined);
+        assert.strictEqual(stallTransitions.length, 1);
+        assert.isDefined(stallTransitions[0]);
+
+        // Even after 50 minutes total, textGenerator is still NOT aborted by max_duration.
+        yield* TestClock.adjust(Duration.minutes(45));
+        yield* Effect.yieldNow;
+        assert.strictEqual(runFiber.pollUnsafe(), undefined);
+        assert.strictEqual(stallTransitions.length, 1);
+
+        // Resolving the response clears stalled state and completes cleanly.
+        yield* Deferred.succeed(gate, "长耗时生成顺利完成");
+        const outcome = yield* Fiber.join(runFiber);
+        assert.strictEqual((outcome as { status?: string }).status, "completed");
+        assert.strictEqual((outcome as { text?: string }).text, "长耗时生成顺利完成");
+        assert.strictEqual(stallTransitions.length, 2);
+        assert.isUndefined(stallTransitions[1]);
+
+        // Dispatch continue vs retry prompt differentiation.
+        const nowIso = DateTime.formatIso(yield* DateTime.now);
+        const nowDt = yield* DateTime.now;
+        const baseCard = {
+          id: "disp-continue-prompt",
+          source: {
+            kind: "project" as const,
+            projectId: ProjectId.make("proj_cont"),
+            threadId: ThreadId.make("thread_cont"),
+            messageId: MessageId.make("msg_cont"),
+          },
+          botId: created.bot.id,
+          botName: created.bot.name,
+          mode: "handoff" as const,
+          summary: "修复脚本并跑单测",
+          request: "修复脚本并跑单测",
+          status: "running" as const,
+          previousAttempts: [
+            {
+              status: "cancelled" as const,
+              result: "已修改脚本 A，尚未跑单测",
+              turnItems: [
+                {
+                  id: TurnItemId.make("ti-cont-1"),
+                  threadId: ThreadId.make("thread_cont"),
+                  runId: RunId.make("run_cont"),
+                  nodeId: null,
+                  providerThreadId: null,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 1,
+                  status: "completed" as const,
+                  title: "shell",
+                  startedAt: nowDt,
+                  completedAt: nowDt,
+                  updatedAt: nowDt,
+                  type: "command_execution" as const,
+                  input: "vp test run foo.test.ts",
+                },
+              ],
+              settledAt: nowIso,
+            },
+          ],
+          depth: 1,
+          callChain: [created.bot.id],
+          createdAt: nowIso,
+        };
+        const context = makeBotContextPack({
+          source: baseCard.source,
+          title: "接续测试",
+          messages: [],
+        });
+
+        yield* runner.executeTurn({
+          bot: created.bot,
+          userText: baseCard.request,
+          sender: BOT_OWNER_SENDER,
+          replyMessageId: "tg-cont-1",
+          dispatch: {
+            card: baseCard,
+            context,
+            confirmedDepth: 0,
+            budget: { remaining: 5 },
+            resumeMode: "continue",
+          },
+        });
+        const continuePrompt = capturedPrompts.at(-1) ?? "";
+        assert.include(continuePrompt, "## 继续执行上下文");
+        assert.include(continuePrompt, "已修改脚本 A，尚未跑单测");
+        assert.include(continuePrompt, "vp test run foo.test.ts");
+        assert.include(continuePrompt, "不要推倒重来");
+
+        yield* runner.executeTurn({
+          bot: created.bot,
+          userText: baseCard.request,
+          sender: BOT_OWNER_SENDER,
+          replyMessageId: "tg-retry-1",
+          dispatch: {
+            card: baseCard,
+            context,
+            confirmedDepth: 0,
+            budget: { remaining: 5 },
+            resumeMode: "retry",
+          },
+        });
+        const retryPrompt = capturedPrompts.at(-1) ?? "";
+        assert.include(retryPrompt, "## 重新执行提醒");
+        assert.notInclude(retryPrompt, "## 继续执行上下文");
 
         yield* bots.remove({ id: created.bot.id });
       }).pipe(Effect.provide(appLayer));

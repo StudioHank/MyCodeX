@@ -2690,3 +2690,79 @@ it("renders interactive question card above composer for running bot replies and
       },
     });
 });
+
+it("shows soft stall warning banner on stalled direct running reply with manual stop and clears it on resumed output", async () => {
+  mockInterruptSession.mockClear();
+  const ts = IsoDateTime.make("2026-12-30T02:00:00.000Z");
+  const stalledAt = IsoDateTime.make("2026-12-30T02:05:00.000Z");
+  const stalledMessage: BotChatMessage = {
+    id: "msg_running_stalled",
+    role: "bot",
+    sender: "Alam",
+    text: "已跑完第一批检查",
+    status: "running",
+    stalledSince: stalledAt,
+    startedAt: ts,
+    createdAt: ts,
+  };
+  const session = makeTestSession("sess_stalled_ui", "主对话", 0, [
+    {
+      id: "msg_user_stalled",
+      role: "user",
+      sender: "我 (主人)",
+      text: "跑完整回归",
+      createdAt: ts,
+    },
+    stalledMessage,
+  ]);
+  mockDirectory.mockReturnValue({
+    bots: [{ ...makeBot(session.messages), name: "Alam", sessions: [session] }],
+    dispatches: [],
+  });
+
+  using _scope = createProfileScope({ canArchive: true });
+  await page.viewport(1280, 720);
+
+  await using screen = await render(
+    <SidebarProvider>
+      <BotWorkspacePanel botId={BOT_ID} environmentId={ENV_ID} sessionId={session.id} />
+    </SidebarProvider>,
+  );
+
+  const banner = screen.container.querySelector('[data-bot-message-stalled="true"]');
+  expect(banner).not.toBeNull();
+  expect(banner?.textContent).toContain("疑似卡住");
+  expect(banner?.textContent).toContain("超过 5 分钟无新进展");
+
+  await screen.getByRole("button", { name: "手动中止" }).click();
+  await expect
+    .poll(() => mockInterruptSession)
+    .toHaveBeenCalledWith({
+      environmentId: ENV_ID,
+      input: { botId: BOT_ID, sessionId: session.id },
+    });
+
+  // Clearing stalledSince hides the warning banner immediately.
+  const resumedSession = makeTestSession("sess_stalled_ui", "主对话", 0, [
+    session.messages[0]!,
+    {
+      id: "msg_running_stalled",
+      role: "bot",
+      sender: "Alam",
+      text: "已跑完第一批检查，继续输出第二批结果",
+      status: "running",
+      startedAt: ts,
+      createdAt: ts,
+    },
+  ]);
+  mockDirectory.mockReturnValue({
+    bots: [{ ...makeBot(resumedSession.messages), name: "Alam", sessions: [resumedSession] }],
+    dispatches: [],
+  });
+  await screen.rerender(
+    <SidebarProvider>
+      <BotWorkspacePanel botId={BOT_ID} environmentId={ENV_ID} sessionId={session.id} />
+    </SidebarProvider>,
+  );
+  expect(screen.container.querySelector('[data-bot-message-stalled="true"]')).toBeNull();
+});

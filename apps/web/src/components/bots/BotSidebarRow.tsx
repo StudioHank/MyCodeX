@@ -2,6 +2,7 @@ import type { BotDispatchRequest, BotRecord, BotSession, ProjectId } from "@t3to
 import { deriveBotSidebarStatus } from "@t3tools/shared/botWorkStatus";
 import { useGT, useMessages } from "gt-react";
 import {
+  AlertTriangleIcon,
   ArchiveIcon,
   CheckIcon,
   ChevronDownIcon,
@@ -48,6 +49,7 @@ import {
   botCollaborationLabels,
   getBotConversationArchiveBlockReason,
   isBotConversationRunning,
+  isBotConversationStalled,
   matchesBotConversationQuery,
   partitionBotSidebarConversations,
   selectBotBatchArchivableConversations,
@@ -61,6 +63,7 @@ type QueuedTaskInfo = { readonly queueAheadCount?: number | undefined };
 type ConversationPrimaryStatus =
   | { readonly kind: "needs_confirmation" }
   | { readonly kind: "failed" }
+  | { readonly kind: "stalled" }
   | { readonly kind: "running" }
   | { readonly kind: "queued"; readonly tasks: readonly QueuedTaskInfo[] }
   | { readonly kind: "paused" }
@@ -117,6 +120,7 @@ function resolveConversationStatus(
     entry.kind === "collaboration"
       ? entry.latest.status === "failed"
       : isDirectConversationFailed(entry);
+  const stalled = isBotConversationStalled(entry);
   const running = isBotConversationRunning(entry);
 
   // An in-flight retry clears older failures, while a newer failed latest item overrides running.
@@ -124,19 +128,22 @@ function resolveConversationStatus(
     ? { kind: "needs_confirmation" }
     : failed
       ? { kind: "failed" }
-      : running
-        ? { kind: "running" }
-        : activeQueued.length > 0
-          ? { kind: "queued", tasks: activeQueued }
-          : isConversationPaused(entry, options.botPaused)
-            ? { kind: "paused" }
-            : options.unread
-              ? { kind: "unread" }
-              : null;
+      : stalled
+        ? { kind: "stalled" }
+        : running
+          ? { kind: "running" }
+          : activeQueued.length > 0
+            ? { kind: "queued", tasks: activeQueued }
+            : isConversationPaused(entry, options.botPaused)
+              ? { kind: "paused" }
+              : options.unread
+                ? { kind: "unread" }
+                : null;
 
   return {
     primary,
-    runningQueuedTasks: primary?.kind === "running" ? activeQueued : [],
+    runningQueuedTasks:
+      primary?.kind === "running" || primary?.kind === "stalled" ? activeQueued : [],
   };
 }
 
@@ -176,6 +183,24 @@ function ConversationStatusIcon({ status }: { status: ConversationPrimaryStatus 
               className="grid size-3.5 shrink-0 place-items-center text-destructive"
             >
               <CircleAlertIcon aria-hidden className="size-3.5" strokeWidth={1.9} />
+            </span>
+          }
+        />
+      );
+    }
+    case "stalled": {
+      const label = gt("疑似卡住（超过 5 分钟无新进展）");
+      return (
+        <SharedTooltipTrigger
+          label={label}
+          render={
+            <span
+              role="img"
+              aria-label={label}
+              data-conversation-status="stalled"
+              className="grid size-3.5 shrink-0 place-items-center text-warning"
+            >
+              <AlertTriangleIcon aria-hidden className="size-3.5" strokeWidth={1.9} />
             </span>
           }
         />
@@ -399,7 +424,6 @@ export function BotSidebarRow({
   pinned = false,
   unreadCount = 0,
   unreadConversationIds,
-  unreadCountsByConversationId,
   groups = [],
   currentGroupId = null,
   onTogglePin,
@@ -436,7 +460,6 @@ export function BotSidebarRow({
   pinned?: boolean;
   unreadCount?: number;
   unreadConversationIds?: ReadonlySet<string>;
-  unreadCountsByConversationId?: ReadonlyMap<string, number>;
   groups?: readonly BotSidebarGroup[];
   currentGroupId?: string | null;
   onTogglePin?: () => void;
@@ -477,14 +500,17 @@ export function BotSidebarRow({
     projects,
   });
   const needsConfirmation = sidebarStatus.kind === "needs_confirmation";
+  const isStalled = sidebarStatus.kind === "running" && sidebarStatus.stalled === true;
   const status =
     sidebarStatus.kind === "needs_confirmation"
       ? "needs_confirmation"
-      : sidebarStatus.kind === "running"
-        ? "running"
-        : bot.paused
-          ? "paused"
-          : null;
+      : isStalled
+        ? "stalled"
+        : sidebarStatus.kind === "running"
+          ? "running"
+          : bot.paused
+            ? "paused"
+            : null;
   const relativeTime = (timestamp: string) => formatRelativeTimeLabel(timestamp, undefined, m);
 
   const previewText = sidebarStatus.text;
@@ -532,15 +558,6 @@ export function BotSidebarRow({
       })
     : [];
   const displayedActiveEntries = searchActive ? matchedActiveEntries : visibleEntries;
-  let visibleUnreadSubCount = 0;
-  for (const entry of displayedActiveEntries) {
-    if (unreadCountsByConversationId) {
-      visibleUnreadSubCount += unreadCountsByConversationId.get(entry.id) ?? 0;
-    } else if (unreadConversationIds?.has(entry.id)) {
-      visibleUnreadSubCount += 1;
-    }
-  }
-  const displayUnreadCount = Math.max(0, unreadCount - visibleUnreadSubCount);
   const displayedArchivedEntries = searchActive ? matchedArchivedEntries : archivedConversations;
   const showArchivedInline =
     (searchActive && matchedArchivedEntries.length > 0) ||
@@ -674,9 +691,11 @@ export function BotSidebarRow({
               <span
                 className={cn(
                   "flex min-w-0 flex-1 items-center gap-1",
-                  displayUnreadCount > 0
-                    ? "font-medium text-sidebar-foreground"
-                    : "text-sidebar-muted-foreground",
+                  isStalled
+                    ? "font-medium text-warning"
+                    : unreadCount > 0
+                      ? "font-medium text-sidebar-foreground"
+                      : "text-sidebar-muted-foreground",
                 )}
               >
                 {pinned && !needsConfirmation ? (
@@ -687,14 +706,14 @@ export function BotSidebarRow({
                 ) : null}
                 <span className="truncate">{previewText}</span>
               </span>
-              {displayUnreadCount > 0 ? (
+              {unreadCount > 0 ? (
                 <span
                   role="img"
-                  aria-label={gt("{count} 条未读", { count: displayUnreadCount })}
+                  aria-label={gt("{count} 条未读", { count: unreadCount })}
                   data-row-unread="true"
                   className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-success-solid px-1 text-3xs leading-none font-bold text-success-solid-foreground tabular-nums"
                 >
-                  {displayUnreadCount > 99 ? "99+" : displayUnreadCount}
+                  {unreadCount > 99 ? "99+" : unreadCount}
                 </span>
               ) : null}
             </span>

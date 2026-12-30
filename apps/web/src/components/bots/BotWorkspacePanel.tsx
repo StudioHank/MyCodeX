@@ -27,6 +27,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
+  AlertTriangleIcon,
   ArchiveIcon,
   AtSignIcon,
   BotIcon,
@@ -439,6 +440,8 @@ function BotTimelineMessageRow({
   onRetryMessage,
   retryDisabled = false,
   retryDisabledReason = null,
+  onStopMessage,
+  stopDisabled = false,
   growthNotices,
   rowRef,
 }: {
@@ -463,6 +466,8 @@ function BotTimelineMessageRow({
   readonly onRetryMessage?: (() => void) | undefined;
   readonly retryDisabled?: boolean;
   readonly retryDisabledReason?: string | null;
+  readonly onStopMessage?: (() => void) | undefined;
+  readonly stopDisabled?: boolean;
   readonly growthNotices: ReactNode;
   readonly rowRef?: ((node: HTMLDivElement | null) => (() => void) | void) | undefined;
 }) {
@@ -471,6 +476,7 @@ function BotTimelineMessageRow({
   const isSystem = msg.role === "system";
   const isInterrupted = !isUser && !isSystem && msg.status === "interrupted";
   const isFailed = !isUser && !isSystem && msg.status === "failed";
+  const isStalled = !isUser && !isSystem && msg.status === "running" && Boolean(msg.stalledSince);
   const failedLabel =
     msg.failureReason === "server_restart"
       ? gt("服务在执行期间重启")
@@ -647,6 +653,32 @@ function BotTimelineMessageRow({
                       )}
                     </button>
                   </div>
+                </div>
+              ) : null}
+              {isStalled ? (
+                <div
+                  role="status"
+                  data-bot-message-stalled="true"
+                  className="flex w-fit max-w-[min(88%,620px)] flex-wrap items-center gap-2 rounded-2xl border border-warning/35 bg-warning/10 px-3 py-2 text-xs text-foreground"
+                >
+                  <AlertTriangleIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
+                  <span className="inline-flex shrink-0 items-center rounded-full bg-warning/20 px-2 py-0.5 text-2xs font-medium text-warning select-none">
+                    {gt("疑似卡住")}
+                  </span>
+                  <span className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
+                    {gt("超过 5 分钟无新进展，可继续等待或手动中止。")}
+                  </span>
+                  {onStopMessage ? (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={stopDisabled}
+                      onClick={onStopMessage}
+                      className="shrink-0"
+                    >
+                      {gt("手动中止")}
+                    </Button>
+                  ) : null}
                 </div>
               ) : null}
               {isInterrupted ? (
@@ -939,7 +971,9 @@ export function BotWorkspacePanel({
       (!isMainChatSelected && activeSession !== undefined));
 
   const isRouteSideSession = Boolean(
-    sessionId && sessionId !== mainSessionId && sideSessions.some((entry) => entry.id === sessionId),
+    sessionId &&
+    sessionId !== mainSessionId &&
+    sideSessions.some((entry) => entry.id === sessionId),
   );
   // oxlint-disable-next-line mxcode/no-unreasoned-state-sync -- reopen a closed side tab only when the route navigates to a different active side session
   useEffect(() => {
@@ -1248,8 +1282,8 @@ export function BotWorkspacePanel({
     .map((item) => `${item.id}:${item.held ? 1 : 0}:${item.updatedAt ?? item.createdAt}`)
     .join(",");
   const scrollActivitySignature = collaboration
-    ? `${collaboration.dispatches.length}:${collaboration.dispatches.at(-1)?.streamingText?.length ?? 0}:${collaboration.dispatches.at(-1)?.turnItems?.length ?? 0}`
-    : `${visibleMessages.length}:${latestTimelineMessage?.id ?? ""}:${latestTimelineMessage?.text.length ?? 0}:${latestTimelineMessage?.turnItems?.length ?? 0}:${latestTimelineMessage?.status ?? ""}:${isSubmittingCurrentSession ? 1 : 0}:${queuedActivitySignature}`;
+    ? `${collaboration.dispatches.length}:${collaboration.dispatches.at(-1)?.streamingText?.length ?? 0}:${collaboration.dispatches.at(-1)?.turnItems?.length ?? 0}:${collaboration.dispatches.at(-1)?.stalledSince ?? ""}`
+    : `${visibleMessages.length}:${latestTimelineMessage?.id ?? ""}:${latestTimelineMessage?.text.length ?? 0}:${latestTimelineMessage?.turnItems?.length ?? 0}:${latestTimelineMessage?.status ?? ""}:${latestTimelineMessage?.stalledSince ?? ""}:${isSubmittingCurrentSession ? 1 : 0}:${queuedActivitySignature}`;
   // oxlint-disable-next-line mxcode/no-unreasoned-state-sync -- restores prepend reading anchor before paint or follows live tail on conversation switch / near-bottom updates
   useLayoutEffect(() => {
     const el = timelineScrollRef.current;
@@ -2999,6 +3033,12 @@ export function BotWorkspacePanel({
                             }
                             retryDisabled={isRetryDisabled}
                             retryDisabledReason={retryDisabledReason}
+                            onStopMessage={
+                              msg.status === "running" && canInterruptBotSession
+                                ? () => void interruptCurrentSession()
+                                : undefined
+                            }
+                            stopDisabled={isStoppingCurrentSession}
                             growthNotices={growthNotices(msg.id, "message")}
                             rowRef={
                               msg.role === "user"

@@ -636,7 +636,11 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
               .map((message): BotChatMessage => {
                 if (message.status !== "running") return message;
                 sessionChanged = true;
-                const { startupPhase: _startupPhase, ...rest } = message;
+                const {
+                  startupPhase: _startupPhase,
+                  stalledSince: _stalledSince,
+                  ...rest
+                } = message;
                 const settledItems = settleDispatchTurnItems(rest.turnItems, "failed", settledAt);
                 const partialText = rest.text.trim();
                 const restartNotice = "⚠️ 服务在执行期间重启，本轮回复未能完成，请重试。";
@@ -2594,10 +2598,16 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         const liveKey = seedLiveReply(bot, sessionId, replyMessageId, startedAt, afterMessageId);
         const onProgress = Effect.fn("BotService.onDirectProgress")(function* (text: string) {
           const currentLive = liveReplies.get(liveKey);
-          if (!currentLive || currentLive.message.text === text) return;
+          if (
+            !currentLive ||
+            (currentLive.message.text === text && currentLive.message.stalledSince === undefined)
+          ) {
+            return;
+          }
+          const { stalledSince: _stalledSince, ...withoutStalled } = currentLive.message;
           liveReplies.set(liveKey, {
             ...currentLive,
-            message: { ...currentLive.message, text },
+            message: { ...withoutStalled, text },
           });
           yield* publishLiveThrottled;
         });
@@ -2607,6 +2617,17 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
           const currentLive = liveReplies.get(liveKey);
           if (!currentLive) return;
           const existingMsg = currentLive.message;
+          if (activity.kind === "stalled_changed") {
+            if (existingMsg.stalledSince === activity.stalledSince) return;
+            const { stalledSince: _prevStalled, ...withoutStalled } = existingMsg;
+            const nextMsg: BotChatMessage =
+              activity.stalledSince !== undefined
+                ? { ...withoutStalled, stalledSince: activity.stalledSince }
+                : withoutStalled;
+            liveReplies.set(liveKey, { ...currentLive, message: nextMsg });
+            yield* publishNow;
+            return;
+          }
           let nextMsg: BotChatMessage;
           if (activity.kind === "provider") {
             const { startupPhase: _prevPhase, ...withoutPhase } = existingMsg;

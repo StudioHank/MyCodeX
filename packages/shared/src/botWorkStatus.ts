@@ -13,7 +13,12 @@ export type BotSidebarActivityTarget =
 
 export type BotSidebarStatus =
   | { readonly kind: "needs_confirmation"; readonly text: string }
-  | { readonly kind: "running"; readonly queuedCount: number; readonly text: string }
+  | {
+      readonly kind: "running";
+      readonly queuedCount: number;
+      readonly text: string;
+      readonly stalled?: boolean;
+    }
   | { readonly kind: "queued"; readonly queuedCount: number; readonly text: string }
   | { readonly kind: "paused"; readonly text: string }
   | { readonly kind: "idle"; readonly text: string };
@@ -96,6 +101,7 @@ function resolveDirectRunningText(trigger: BotChatMessage | undefined): string {
 interface BotRunningCandidate {
   readonly timestampMs: number;
   readonly text: string;
+  readonly stalled: boolean;
   readonly target: BotSidebarActivityTarget;
 }
 
@@ -116,6 +122,7 @@ function collectRunningDirectCandidates(bot: BotRecord): BotRunningCandidate[] {
       candidates.push({
         timestampMs: parseTimestampMs(message.startedAt ?? message.createdAt),
         text: resolveDirectRunningText(findTriggerMessage(session.messages, index)),
+        stalled: Boolean(message.stalledSince),
         target: { kind: "direct", sessionId: session.id },
       });
     }
@@ -153,6 +160,7 @@ function collectBotActivity(input: {
     running.push({
       timestampMs: dispatchTimestampMs(dispatch),
       text: resolveDispatchRunningText(dispatch, directory, projects),
+      stalled: Boolean(dispatch.stalledSince),
       target: {
         kind: "collaboration",
         collaborationId: botCollaborationKey(dispatch.source),
@@ -199,11 +207,19 @@ export function deriveBotSidebarStatus(input: {
 
   if (running.length > 0) {
     const queuedCount = activeQueuedDispatches.length;
-    return {
-      kind: "running",
-      queuedCount,
-      text: formatWithQueueTail(running[0]!.text, queuedCount),
-    };
+    const activeCandidate = running.find((entry) => entry.stalled) ?? running[0]!;
+    return activeCandidate.stalled
+      ? {
+          kind: "running",
+          queuedCount,
+          stalled: true,
+          text: formatWithQueueTail("疑似卡住（超过 5 分钟无新进展）", queuedCount),
+        }
+      : {
+          kind: "running",
+          queuedCount,
+          text: formatWithQueueTail(activeCandidate.text, queuedCount),
+        };
   }
 
   if (activeQueuedDispatches.length > 0) {
