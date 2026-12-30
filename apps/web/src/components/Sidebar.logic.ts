@@ -675,6 +675,7 @@ type ThreadStatusInput = Pick<
   | "runtime"
   | "connectionPhase"
   | "remoteWorking"
+  | "botDispatch"
 > & {
   lastVisitedAt?: string | null | undefined;
   pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"] | undefined;
@@ -792,7 +793,36 @@ export function resolveThreadLastVisitedAt(
   return serverLastVisitedAt ?? undefined;
 }
 
+function parseDispatchMs(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function hasUnseenBotDispatchCompletion(thread: ThreadStatusInput): boolean {
+  const completedAt = parseDispatchMs(thread.botDispatch?.latestCompletedAt);
+  if (completedAt === null || !thread.lastVisitedAt) return false;
+  const lastVisitedAt = parseDispatchMs(thread.lastVisitedAt);
+  if (lastVisitedAt === null) return true;
+  if (completedAt <= lastVisitedAt) return false;
+  const failedAt = parseDispatchMs(thread.botDispatch?.latestFailedAt);
+  return failedAt === null || completedAt >= failedAt;
+}
+
+function hasUnseenBotDispatchFailure(thread: ThreadStatusInput): boolean {
+  const failedAt = parseDispatchMs(thread.botDispatch?.latestFailedAt);
+  if (failedAt === null || !thread.lastVisitedAt) return false;
+  const lastVisitedAt = parseDispatchMs(thread.lastVisitedAt);
+  if (lastVisitedAt === null) return true;
+  if (failedAt <= lastVisitedAt) return false;
+  const completedAt = parseDispatchMs(thread.botDispatch?.latestCompletedAt);
+  if (completedAt !== null && completedAt > failedAt) return false;
+  const runCompletedAt = parseDispatchMs(thread.latestRun?.completedAt);
+  return runCompletedAt === null || failedAt > runCompletedAt;
+}
+
 export function hasUnseenCompletion(thread: ThreadStatusInput): boolean {
+  if (hasUnseenBotDispatchCompletion(thread)) return true;
   if (!thread.latestRun?.completedAt) return false;
   if (thread.latestRun.status === "interrupted" || thread.latestRun.status === "cancelled") {
     return false;
@@ -951,15 +981,24 @@ type SidebarThreadStatusInput = Pick<
   | "blockedOnThreadWait"
   | "connectionPhase"
   | "remoteWorking"
+  | "botDispatch"
 > & {
   readonly pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"];
 };
 
 export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): SidebarThreadStatus {
-  if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
+  if (
+    thread.hasPendingApprovals ||
+    thread.pendingSubagentRequest === "approval" ||
+    thread.botDispatch?.pendingRequest === "approval"
+  ) {
     return "approval";
   }
-  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+  if (
+    thread.hasPendingUserInput ||
+    thread.pendingSubagentRequest === "user_input" ||
+    thread.botDispatch?.pendingRequest === "user_input"
+  ) {
     return "input";
   }
   // A guest is waiting on the owner; the agent's own requests come first.
@@ -968,6 +1007,7 @@ export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): Si
   }
   const connectionStatus = resolveThreadConnectionStatus(thread);
   if (connectionStatus !== null) return connectionStatus;
+  if (thread.botDispatch?.working) return "working";
   if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {
     return "waiting";
   }
@@ -995,6 +1035,7 @@ export function resolveSidebarRowStatus(
   thread: ThreadStatusInput & SidebarThreadStatusInput,
 ): SidebarThreadStatus {
   const status = resolveSidebarThreadStatus(thread);
+  if (status === "ready" && hasUnseenBotDispatchFailure(thread)) return "failed";
   // A runtime failure without a failed run has nothing to date it, so it stays.
   if (status !== "failed" || thread.latestRun?.status !== "failed") return status;
   return hasUnseenRunFailure(thread) ? status : "ready";
@@ -1308,9 +1349,11 @@ export function reduceSidebarProjectScopeMenuState(
 }
 
 export function resolveWorkingStartedAt(
-  thread: Pick<SidebarThreadSummary, "latestRun" | "runtime">,
+  thread: Pick<SidebarThreadSummary, "latestRun" | "runtime" | "botDispatch">,
 ): string | null {
-  return resolveThreadWorkingStartedAt(thread);
+  const ownStartedAt = resolveThreadWorkingStartedAt(thread);
+  if (ownStartedAt !== null) return ownStartedAt;
+  return thread.botDispatch?.working ? thread.botDispatch.startedAt : null;
 }
 
 export function resolveThreadStatusPill(input: {
@@ -1318,7 +1361,11 @@ export function resolveThreadStatusPill(input: {
 }): ThreadStatusPill | null {
   const { thread } = input;
 
-  if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
+  if (
+    thread.hasPendingApprovals ||
+    thread.pendingSubagentRequest === "approval" ||
+    thread.botDispatch?.pendingRequest === "approval"
+  ) {
     return {
       label: msg("Pending Approval"),
       colorClass: "text-amber-600 dark:text-amber-300/90",
@@ -1327,7 +1374,11 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+  if (
+    thread.hasPendingUserInput ||
+    thread.pendingSubagentRequest === "user_input" ||
+    thread.botDispatch?.pendingRequest === "user_input"
+  ) {
     return {
       label: msg("Awaiting Input"),
       colorClass: "text-indigo-600 dark:text-indigo-300/90",
@@ -1361,6 +1412,7 @@ export function resolveThreadStatusPill(input: {
   }
 
   if (
+    thread.botDispatch?.working ||
     thread.remoteWorking ||
     (thread.runtime?.status === "running" && thread.blockedOnThreadWait !== true) ||
     thread.runtime?.status === "waiting"
@@ -1395,7 +1447,7 @@ export function resolveThreadStatusPill(input: {
   if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) return waiting;
 
   // A failed run goes to the inbox even while background work holds the thread.
-  if (hasUnseenRunFailure(thread)) {
+  if (hasUnseenRunFailure(thread) || hasUnseenBotDispatchFailure(thread)) {
     return {
       label: msg("Failed"),
       colorClass: "text-red-600 dark:text-red-300/90",

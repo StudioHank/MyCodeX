@@ -440,6 +440,139 @@ export const layer: Layer.Layer<
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
 
+    const buildBotMentionHandoffPayload = (input: {
+      readonly threadId: ThreadId;
+      readonly run: OrchestrationV2Run;
+      readonly providerThreadId: OrchestrationV2ProviderThread["id"];
+      readonly messageId: OrchestrationV2Run["userMessageId"];
+      readonly request: string;
+      readonly completedCards: ReadonlyArray<BotDispatchRequest & { readonly result: string }>;
+      readonly createdAt: DateTime.Utc;
+      readonly updatedAt: DateTime.Utc;
+    }): OrchestrationV2ContextHandoff => ({
+      id: ContextHandoffId.make(`handoff:bot-mention:${input.run.id}`),
+      transferId: null,
+      threadId: input.threadId,
+      targetRunId: input.run.id,
+      fromProviderThreadIds: [],
+      toProviderThreadId: input.providerThreadId,
+      coveredRunOrdinals: { from: input.run.ordinal, to: input.run.ordinal },
+      strategy: "manual_context",
+      status: "ready",
+      summaryMessageId: input.messageId,
+      summaryText: input.completedCards
+        .map((card) => `[${card.botName}]: ${card.result.slice(0, 4_000)}`)
+        .join("\n\n"),
+      history: {
+        coverage: `Direct @Bot reply from thread ${input.threadId}, run ${input.run.ordinal}.`,
+        omittedItems: 0,
+        messages: [
+          {
+            role: "user",
+            text: input.request.slice(0, 12_000),
+            runStatus: "completed",
+            threadId: input.threadId,
+            runId: input.run.id,
+            itemId: idAllocator.derive.runSignalTurnItem({
+              runId: input.run.id,
+              signal: "bot-mention-user",
+            }),
+            providerThreadId: null,
+            status: "completed",
+            kind: "bot_mention_user",
+          },
+          ...input.completedCards.map((card, index): OrchestrationV2HistoricalMessage => ({
+            role: "assistant",
+            text: `[${card.botName}]: ${card.result.slice(0, 12_000)}`,
+            runStatus: "completed",
+            threadId: input.threadId,
+            runId: input.run.id,
+            itemId: idAllocator.derive.runSignalTurnItem({
+              runId: input.run.id,
+              signal: `bot-mention-reply-${index}`,
+            }),
+            providerThreadId: null,
+            status: "completed",
+            kind: "bot_mention_reply",
+          })),
+        ],
+      },
+      createdByProviderInstanceId: null,
+      createdAt: input.createdAt,
+      updatedAt: input.updatedAt,
+    });
+
+    if (bots?.registerProjectDispatchCompleted) {
+      const backfill = Effect.fn("ProviderTurnStartService.backfillBotMentionHandoff")(function* (
+        card: BotDispatchRequest,
+        siblingCards: ReadonlyArray<BotDispatchRequest>,
+      ) {
+        if (card.source.kind !== "project") return;
+        const { threadId, messageId } = card.source;
+        const projection = yield* projectionStore
+          .getThreadRecords(threadId, ["runs", "messages", "contextHandoffs"])
+          .pipe(
+            Effect.catchTags({
+              ProjectionStoreThreadNotFoundError: () => Effect.succeed(null),
+            }),
+          );
+        if (projection === null || projection.thread.deletedAt !== null) return;
+        const sourceRun = projection.runs.find(
+          (candidate) => candidate.userMessageId === messageId,
+        );
+        // Initial botMentionTurn writes the handoff atomically when closing its running run.
+        if (sourceRun === undefined || sourceRun.status !== "completed") return;
+        const sourceMessage = projection.messages.find((candidate) => candidate.id === messageId);
+        if (sourceMessage === undefined || sourceMessage.role !== "user") return;
+        const handoffId = ContextHandoffId.make(`handoff:bot-mention:${sourceRun.id}`);
+        const existing = projection.contextHandoffs.find((candidate) => candidate.id === handoffId);
+        const toProviderThreadId = existing?.toProviderThreadId ?? sourceRun.providerThreadId;
+        if (toProviderThreadId === null) return;
+        const completedCards = (siblingCards.length > 0 ? siblingCards : [card]).filter(
+          (candidate): candidate is BotDispatchRequest & { readonly result: string } =>
+            candidate.status === "completed" &&
+            typeof candidate.result === "string" &&
+            candidate.result.trim() !== "",
+        );
+        if (completedCards.length === 0) return;
+        const updatedAt = yield* DateTime.now;
+        const request = card.request ?? card.summary ?? sourceMessage.text;
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "context-handoff.updated",
+              threadId,
+              runId: sourceRun.id,
+              providerInstanceId: sourceRun.providerInstanceId,
+              occurredAt: updatedAt,
+              payload: buildBotMentionHandoffPayload({
+                threadId,
+                run: sourceRun,
+                providerThreadId: toProviderThreadId,
+                messageId,
+                request,
+                completedCards,
+                createdAt: existing?.createdAt ?? updatedAt,
+                updatedAt,
+              }),
+            },
+          ],
+        });
+      });
+      yield* bots.registerProjectDispatchCompleted((card, siblingCards) =>
+        backfill(card, siblingCards).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning(
+              "Failed to backfill bot-mention context handoff",
+              { dispatchId: card.id },
+              cause,
+            ),
+          ),
+        ),
+      );
+    }
+
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
       readonly threadId: ThreadId;
@@ -738,7 +871,11 @@ export const layer: Layer.Layer<
                   later.providerThreadId === run.providerThreadId &&
                   later.status === "completed" &&
                   !isSlashSourceRun(later) &&
-                  !isBotMentionSourceRun(later),
+                  !isBotMentionSourceRun(later) &&
+                  !(
+                    later.completedAt !== null &&
+                    DateTime.isGreaterThan(handoff.updatedAt, later.completedAt)
+                  ),
               );
             }
             if (!anyProviderThread && handoff.toProviderThreadId !== run.providerThreadId) {
@@ -1186,60 +1323,16 @@ export const layer: Layer.Layer<
                       runId: run.id,
                       providerInstanceId: run.providerInstanceId,
                       occurredAt: completedAt,
-                      payload: {
-                        id: ContextHandoffId.make(`handoff:bot-mention:${run.id}`),
-                        transferId: null,
+                      payload: buildBotMentionHandoffPayload({
                         threadId: projection.thread.id,
-                        targetRunId: run.id,
-                        fromProviderThreadIds: [],
-                        toProviderThreadId: providerThread.id,
-                        coveredRunOrdinals: { from: run.ordinal, to: run.ordinal },
-                        strategy: "manual_context",
-                        status: "ready",
-                        summaryMessageId: providerMessage.id,
-                        summaryText: completedCards
-                          .map((card) => `[${card.botName}]: ${card.result.slice(0, 4_000)}`)
-                          .join("\n\n"),
-                        history: {
-                          coverage: `Direct @Bot reply from thread ${projection.thread.id}, run ${run.ordinal}.`,
-                          omittedItems: 0,
-                          messages: [
-                            {
-                              role: "user",
-                              text: request.slice(0, 12_000),
-                              runStatus: "completed",
-                              threadId: projection.thread.id,
-                              runId: run.id,
-                              itemId: idAllocator.derive.runSignalTurnItem({
-                                runId: run.id,
-                                signal: "bot-mention-user",
-                              }),
-                              providerThreadId: null,
-                              status: "completed",
-                              kind: "bot_mention_user",
-                            },
-                            ...completedCards.map(
-                              (card, index): OrchestrationV2HistoricalMessage => ({
-                                role: "assistant",
-                                text: `[${card.botName}]: ${card.result.slice(0, 12_000)}`,
-                                runStatus: "completed",
-                                threadId: projection.thread.id,
-                                runId: run.id,
-                                itemId: idAllocator.derive.runSignalTurnItem({
-                                  runId: run.id,
-                                  signal: `bot-mention-reply-${index}`,
-                                }),
-                                providerThreadId: null,
-                                status: "completed",
-                                kind: "bot_mention_reply",
-                              }),
-                            ),
-                          ],
-                        },
-                        createdByProviderInstanceId: null,
+                        run,
+                        providerThreadId: providerThread.id,
+                        messageId: providerMessage.id,
+                        request,
+                        completedCards,
                         createdAt: completedAt,
                         updatedAt: completedAt,
-                      },
+                      }),
                     },
                   ];
             yield* eventSink.writeIfRunCurrent({

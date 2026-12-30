@@ -2046,3 +2046,137 @@ describe("filterSidebarV2VisibleThreads", () => {
     ).toEqual(["thread-left"]);
   });
 });
+
+describe("project bot dispatch sidebar status sync", () => {
+  const baseThread = makeThreadFixture({
+    id: ThreadId.make("thread-bot-retry"),
+    projectId: ProjectId.make("project-1"),
+    title: "Bot 协作",
+    lastVisitedAt: "2026-12-30T01:00:00.000Z",
+    latestRun: {
+      runId: RunId.make("run-1"),
+      status: "completed",
+      requestedAt: "2026-12-30T00:50:00.000Z",
+      startedAt: "2026-12-30T00:50:00.000Z",
+      completedAt: "2026-12-30T00:55:00.000Z",
+      assistantMessageId: null,
+    },
+    runtime: {
+      status: "completed",
+      activeRunId: null,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      providerName: "Codex",
+      lastError: null,
+      updatedAt: "2026-12-30T00:55:00.000Z",
+    },
+  });
+
+  it("shows working, timer, folder dot, bell running count, and window title while retrying on completed, failed, or idle threads", () => {
+    const botDispatch = {
+      working: true,
+      pendingRequest: null,
+      startedAt: "2026-12-30T01:05:00.000Z",
+      latestCompletedAt: null,
+      latestFailedAt: null,
+    };
+    const retrying = { ...baseThread, botDispatch };
+    const retryingAfterFail = {
+      ...baseThread,
+      latestRun: { ...baseThread.latestRun!, status: "failed" as const },
+      runtime: { ...baseThread.runtime!, status: "failed" as const },
+      botDispatch,
+    };
+    const retryingWithParkedIdle = {
+      ...baseThread,
+      runtime: { ...baseThread.runtime!, status: "idle" as const },
+      botDispatch,
+    };
+
+    for (const candidate of [retrying, retryingAfterFail, retryingWithParkedIdle]) {
+      expect(resolveSidebarThreadStatus(candidate)).toBe("working");
+      expect(resolveSidebarRowStatus(candidate)).toBe("working");
+      expect(resolveWindowTitleThreadStatus(candidate)).toBe("Working");
+      expect(resolveSidebarFolderDot([candidate])).toBe("working");
+      expect(resolveWorkingStartedAt(candidate)).toBe("2026-12-30T01:05:00.000Z");
+      expect(resolveThreadStatusPill({ thread: candidate })?.label).toBe("Working");
+      expect(isSidebarThreadWorking(candidate)).toBe(true);
+      const bell = selectSidebarBellThreads([candidate]);
+      expect(bell.runningCount).toBe(1);
+      expect(bell.attentionCount).toBe(0);
+    }
+  });
+
+  it("surfaces approval and user_input requests ahead of working", () => {
+    const approvalThread = {
+      ...baseThread,
+      botDispatch: {
+        working: true,
+        pendingRequest: "approval" as const,
+        startedAt: "2026-12-30T01:05:00.000Z",
+        latestCompletedAt: null,
+        latestFailedAt: null,
+      },
+    };
+    expect(resolveSidebarThreadStatus(approvalThread)).toBe("approval");
+    expect(resolveWindowTitleThreadStatus(approvalThread)).toBe("Needs approval");
+    expect(resolveSidebarFolderDot([approvalThread])).toBe("attention");
+    expect(selectSidebarBellThreads([approvalThread]).attentionCount).toBe(1);
+    expect(isSidebarThreadWorking(approvalThread)).toBe(false);
+
+    const inputThread = {
+      ...baseThread,
+      botDispatch: {
+        working: true,
+        pendingRequest: "user_input" as const,
+        startedAt: "2026-12-30T01:05:00.000Z",
+        latestCompletedAt: null,
+        latestFailedAt: null,
+      },
+    };
+    expect(resolveSidebarThreadStatus(inputThread)).toBe("input");
+    expect(resolveWindowTitleThreadStatus(inputThread)).toBe("Needs your input");
+    expect(resolveSidebarFolderDot([inputThread])).toBe("attention");
+    expect(selectSidebarBellThreads([inputThread]).attentionCount).toBe(1);
+  });
+
+  it("shows unseen completion and failure after switching away, and clears them once revisited", () => {
+    const completedWhileAway = {
+      ...baseThread,
+      lastVisitedAt: "2026-12-30T01:00:00.000Z",
+      botDispatch: {
+        working: false,
+        pendingRequest: null,
+        startedAt: null,
+        latestCompletedAt: "2026-12-30T01:10:00.000Z",
+        latestFailedAt: null,
+      },
+    };
+    expect(hasUnseenCompletion(completedWhileAway)).toBe(true);
+    expect(resolveSidebarFolderDot([completedWhileAway])).toBe("unread");
+    expect(selectSidebarBellThreads([completedWhileAway]).attentionCount).toBe(1);
+
+    const completedVisited = { ...completedWhileAway, lastVisitedAt: "2026-12-30T01:15:00.000Z" };
+    expect(hasUnseenCompletion(completedVisited)).toBe(false);
+    expect(resolveSidebarFolderDot([completedVisited])).toBeNull();
+
+    const failedWhileAway = {
+      ...baseThread,
+      lastVisitedAt: "2026-12-30T01:00:00.000Z",
+      botDispatch: {
+        working: false,
+        pendingRequest: null,
+        startedAt: null,
+        latestCompletedAt: null,
+        latestFailedAt: "2026-12-30T01:12:00.000Z",
+      },
+    };
+    expect(resolveSidebarRowStatus(failedWhileAway)).toBe("failed");
+    expect(resolveSidebarFolderDot([failedWhileAway])).toBe("failed");
+    expect(selectSidebarBellThreads([failedWhileAway]).attentionCount).toBe(1);
+    expect(resolveThreadStatusPill({ thread: failedWhileAway })?.label).toBe("Failed");
+
+    const failedVisited = { ...failedWhileAway, lastVisitedAt: "2026-12-30T01:15:00.000Z" };
+    expect(resolveSidebarRowStatus(failedVisited)).toBe("ready");
+    expect(resolveSidebarFolderDot([failedVisited])).toBeNull();
+  });
+});

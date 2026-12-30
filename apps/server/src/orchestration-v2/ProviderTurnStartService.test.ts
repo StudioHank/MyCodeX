@@ -3903,3 +3903,172 @@ effectIt.effect(
       expect(harness.projection().contextHandoffs).toEqual([]);
     }),
 );
+
+effectIt.effect(
+  "backfills bot-mention context handoff after retry completion and delivers it even past an intervening main-agent turn",
+  () =>
+    Effect.gen(function* () {
+      const botId = BotId.make("bot-daisy");
+      let registeredHandler:
+        | ((
+            card: BotDispatchRequest,
+            siblings: ReadonlyArray<BotDispatchRequest>,
+          ) => Effect.Effect<void>)
+        | undefined;
+      const mockBotService = {
+        resolveMentions: () => Effect.succeed([botId]),
+        dispatch: () => Effect.succeed([]),
+        registerProjectDispatchCompleted: (
+          handler: (
+            card: BotDispatchRequest,
+            siblings: ReadonlyArray<BotDispatchRequest>,
+          ) => Effect.Effect<void>,
+        ) =>
+          Effect.sync(() => {
+            registeredHandler = handler;
+          }),
+      } as unknown as BotService["Service"];
+
+      const harness = makeLocalCommandHarness({
+        text: "请结合刚才重试后的 Daisy 回复继续分析",
+        botService: mockBotService,
+        sideChat: { contextRun: "delivered" },
+      });
+      const base = harness.projection();
+      const followUpRun = base.runs.at(-1)!;
+      const followUpAttempt = base.attempts.at(-1)!;
+      const followUpNode = base.nodes.at(-1)!;
+      const followUpMsg = base.messages.at(-1)!;
+
+      const mentionRunId = RunId.make("run-bot-mention-retry");
+      const mentionAttemptId = RunAttemptId.make("attempt-bot-mention-retry");
+      const mentionNodeId = NodeId.make("node-bot-mention-retry");
+      const mentionMsgId = MessageId.make("msg-bot-mention-retry");
+
+      const middleRunId = RunId.make("run-middle-main");
+      const middleAttemptId = RunAttemptId.make("attempt-middle-main");
+      const middleNodeId = NodeId.make("node-middle-main");
+      const middleMsgId = MessageId.make("msg-middle-main");
+
+      const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+      const mentionCompletedAt = DateTime.makeUnsafe(nowMs - 600_000);
+      const middleCompletedAt = DateTime.makeUnsafe(nowMs - 300_000);
+      const retryCompletedAt = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
+
+      harness.setProjection({
+        ...base,
+        thread: {
+          ...base.thread,
+          title: "数据治理",
+          deletedAt: null,
+          lineage: {
+            parentThreadId: null,
+            relationshipToParent: null,
+            rootThreadId: base.thread.id,
+          },
+        },
+        runs: [
+          {
+            ...followUpRun,
+            id: mentionRunId,
+            ordinal: 1,
+            status: "completed",
+            userMessageId: mentionMsgId,
+            rootNodeId: mentionNodeId,
+            activeAttemptId: mentionAttemptId,
+            completedAt: mentionCompletedAt,
+          },
+          {
+            ...followUpRun,
+            id: middleRunId,
+            ordinal: 2,
+            status: "completed",
+            userMessageId: middleMsgId,
+            rootNodeId: middleNodeId,
+            activeAttemptId: middleAttemptId,
+            completedAt: middleCompletedAt,
+          },
+          { ...followUpRun, ordinal: 3 },
+        ],
+        attempts: [
+          { ...followUpAttempt, id: mentionAttemptId, runId: mentionRunId, status: "completed" },
+          { ...followUpAttempt, id: middleAttemptId, runId: middleRunId, status: "completed" },
+          followUpAttempt,
+        ],
+        nodes: [
+          { ...followUpNode, id: mentionNodeId, runId: mentionRunId, status: "completed" },
+          { ...followUpNode, id: middleNodeId, runId: middleRunId, status: "completed" },
+          followUpNode,
+        ],
+        messages: [
+          {
+            ...followUpMsg,
+            id: mentionMsgId,
+            runId: mentionRunId,
+            text: "@Daisy 请核查口径",
+            context: {
+              version: 1,
+              records: [],
+              botMentions: [{ botId, token: "bmn_valid" }],
+            },
+          },
+          {
+            ...followUpMsg,
+            id: middleMsgId,
+            runId: middleRunId,
+            text: "中间主代理问题",
+          },
+          followUpMsg,
+        ],
+        contextHandoffs: [],
+      });
+
+      const retriedCard: BotDispatchRequest = {
+        id: "dispatch-daisy-retry",
+        source: {
+          kind: "project",
+          threadId: base.thread.id,
+          projectId: base.thread.projectId,
+          messageId: mentionMsgId,
+        },
+        botId,
+        botName: "Daisy",
+        mode: "ask",
+        origin: "mention",
+        summary: "请核查口径",
+        request: "请核查口径",
+        status: "completed",
+        result: "重试后的最新结论：营销口径已对齐主数据 V3",
+        depth: 1,
+        callChain: [botId],
+        createdAt: "2026-12-30T01:00:00.000Z" as BotDispatchRequest["createdAt"],
+        updatedAt: retryCompletedAt as BotDispatchRequest["updatedAt"],
+        previousAttempts: [
+          {
+            status: "failed",
+            result: "超时",
+            settledAt: "2026-12-30T01:01:00.000Z" as BotDispatchRequest["createdAt"],
+          },
+        ],
+      };
+      yield* Effect.gen(function* () {
+        const turnStart = yield* ProviderTurnStart.ProviderTurnStartServiceV2;
+        expect(registeredHandler).toBeDefined();
+        yield* registeredHandler!(retriedCard, [retriedCard]);
+
+        expect(harness.projection().contextHandoffs).toHaveLength(1);
+        expect(harness.projection().contextHandoffs[0]?.id).toBe(
+          `handoff:bot-mention:${mentionRunId}`,
+        );
+        expect(harness.projection().contextHandoffs[0]?.summaryText).toContain(
+          "重试后的最新结论：营销口径已对齐主数据 V3",
+        );
+
+        // Next main-agent turn must receive the backfilled reply inline even though run #2 completed before retry.
+        yield* turnStart.start({ threadId: base.thread.id, runId: followUpRun.id });
+      }).pipe(Effect.provide(harness.layer));
+      const deliveredText = harness.startTurn.mock.calls[0]?.[0].message.text ?? "";
+      expect(deliveredText).toContain("重试后的最新结论：营销口径已对齐主数据 V3");
+      expect(harness.projection().contextHandoffs[0]?.delivery?.status).toBe("inline");
+    }),
+);

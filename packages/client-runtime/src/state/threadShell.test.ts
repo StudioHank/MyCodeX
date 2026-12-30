@@ -1,5 +1,8 @@
 import {
+  type BotDispatchRequest,
+  BotId,
   EnvironmentId,
+  MessageId,
   ProjectId,
   RunId,
   RuntimeRequestId,
@@ -23,6 +26,7 @@ import {
   createEnvironmentThreadShellAtoms,
   movedThreadCopyKeys,
   resolveListedAncestorThreadRef,
+  summarizeProjectBotDispatches,
 } from "./threadShell.ts";
 
 const environmentId = EnvironmentId.make("environment-v2");
@@ -881,5 +885,220 @@ describe("resolveListedAncestorThreadRef", () => {
     expect(rowOf(task.id, environmentId, [parent, task])).toEqual(
       ref(remoteEnvironmentId, parent.id),
     );
+  });
+});
+
+function makeProjectDispatch(
+  overrides: Partial<BotDispatchRequest> & {
+    readonly id: string;
+    readonly threadId: ThreadId;
+    readonly status: BotDispatchRequest["status"];
+  },
+): BotDispatchRequest {
+  const { id, threadId, status, ...rest } = overrides;
+  return {
+    id,
+    source: {
+      kind: "project",
+      environmentId,
+      projectId: v2ThreadShell.projectId,
+      threadId,
+      messageId: MessageId.make(`msg-${id}`),
+    } as BotDispatchRequest["source"],
+    botId: BotId.make("bot-daisy"),
+    botName: "Daisy",
+    mode: "ask",
+    origin: "mention",
+    summary: "检查状态",
+    status,
+    depth: 1,
+    callChain: [BotId.make("bot-daisy")],
+    createdAt: "2026-12-30T01:00:00.000Z" as BotDispatchRequest["createdAt"],
+    ...rest,
+  };
+}
+
+describe("summarizeProjectBotDispatches", () => {
+  it("tracks active, queued, held-restart, confirmation, input, concurrent, and terminal dispatches", () => {
+    const threadA = v2ThreadShell.id;
+    const threadB = ThreadId.make("thread-b");
+
+    // Running retry + unheld queued dispatch keep working with earliest active start time.
+    const running = makeProjectDispatch({
+      id: "d-1",
+      threadId: threadA,
+      status: "running",
+      startedAt: "2026-12-30T01:05:00.000Z" as BotDispatchRequest["startedAt"],
+    });
+    const queued = makeProjectDispatch({
+      id: "d-2",
+      threadId: threadA,
+      status: "queued",
+      createdAt: "2026-12-30T01:06:00.000Z" as BotDispatchRequest["createdAt"],
+    });
+    const first = summarizeProjectBotDispatches([running, queued]);
+    expect(first.get(threadA)).toEqual({
+      working: true,
+      pendingRequest: null,
+      startedAt: "2026-12-30T01:05:00.000Z",
+      latestCompletedAt: null,
+      latestFailedAt: null,
+    });
+
+    // Pending user input and needs_confirmation surface by priority.
+    const withInput = {
+      ...running,
+      pendingUserInputs: [
+        {
+          requestId: RuntimeRequestId.make("req-1"),
+          questions: [],
+        },
+      ] as unknown as BotDispatchRequest["pendingUserInputs"],
+    };
+    expect(summarizeProjectBotDispatches([withInput]).get(threadA)?.pendingRequest).toBe(
+      "user_input",
+    );
+    const needsConfirm = makeProjectDispatch({
+      id: "d-3",
+      threadId: threadA,
+      status: "needs_confirmation",
+    });
+    expect(
+      summarizeProjectBotDispatches([withInput, needsConfirm]).get(threadA)?.pendingRequest,
+    ).toBe("approval");
+
+    // Restart-held queued card asks for attention instead of spinning as working.
+    const heldRestart = makeProjectDispatch({
+      id: "d-4",
+      threadId: threadB,
+      status: "queued",
+      held: true,
+      heldReason: "server_restart",
+    });
+    expect(summarizeProjectBotDispatches([heldRestart]).get(threadB)).toEqual({
+      working: false,
+      pendingRequest: "approval",
+      startedAt: null,
+      latestCompletedAt: null,
+      latestFailedAt: null,
+    });
+
+    // Resuming the held card flips it back to working.
+    const resumed = makeProjectDispatch({
+      id: "d-4",
+      threadId: threadB,
+      status: "queued",
+    });
+    expect(summarizeProjectBotDispatches([resumed]).get(threadB)?.working).toBe(true);
+    expect(summarizeProjectBotDispatches([resumed]).get(threadB)?.pendingRequest).toBeNull();
+
+    // Settled terminal timestamps: completed/failed tracked for top-level cards; cancelled, nested, wakeOnSettle, archived ignored.
+    const completed = makeProjectDispatch({
+      id: "d-5",
+      threadId: threadA,
+      status: "completed",
+      updatedAt: "2026-12-30T01:10:00.000Z" as BotDispatchRequest["updatedAt"],
+    });
+    const failed = makeProjectDispatch({
+      id: "d-6",
+      threadId: threadA,
+      status: "failed",
+      updatedAt: "2026-12-30T01:12:00.000Z" as BotDispatchRequest["updatedAt"],
+    });
+    const cancelled = makeProjectDispatch({
+      id: "d-7",
+      threadId: threadA,
+      status: "cancelled",
+      updatedAt: "2026-12-30T01:20:00.000Z" as BotDispatchRequest["updatedAt"],
+    });
+    const nested = makeProjectDispatch({
+      id: "d-8",
+      threadId: threadA,
+      status: "completed",
+      depth: 2,
+      updatedAt: "2026-12-30T01:25:00.000Z" as BotDispatchRequest["updatedAt"],
+    });
+    const archived = makeProjectDispatch({
+      id: "d-9",
+      threadId: threadA,
+      status: "running",
+      archivedAt: "2026-12-30T01:30:00.000Z" as BotDispatchRequest["archivedAt"],
+    });
+    expect(
+      summarizeProjectBotDispatches([completed, failed, cancelled, nested, archived]).get(threadA),
+    ).toEqual({
+      working: false,
+      pendingRequest: null,
+      startedAt: null,
+      latestCompletedAt: "2026-12-30T01:10:00.000Z",
+      latestFailedAt: "2026-12-30T01:12:00.000Z",
+    });
+  });
+
+  it("propagates bot dispatch transitions through quietThreadShellAtom and ignores streaming-only updates", () => {
+    const connectionPhaseAtom = Atom.family((_environmentId: EnvironmentId) =>
+      Atom.make<EnvironmentConnectionPhase>("connected"),
+    );
+    const snapshotAtom = Atom.family((_environmentId: EnvironmentId) =>
+      Atom.make<OrchestrationV2ShellSnapshot | null>(v2ShellSnapshot),
+    );
+    const dispatchesAtom = Atom.make<ReadonlyArray<BotDispatchRequest>>([]);
+    const projectBotDispatchesAtom = Atom.family((_environmentId: EnvironmentId) =>
+      Atom.make((get) => summarizeProjectBotDispatches(get(dispatchesAtom))),
+    );
+    const catalogValueAtom = Atom.make({
+      isReady: true,
+      entries: new Map([
+        [
+          environmentId,
+          {
+            target: new PrimaryConnectionTarget({
+              environmentId,
+              label: "Environment",
+              httpBaseUrl: "https://example.test",
+              wsBaseUrl: "wss://example.test",
+            }),
+            profile: Option.none(),
+            enabled: true,
+          },
+        ],
+      ]),
+    });
+    const registry = AtomRegistry.make();
+    const threads = createEnvironmentThreadShellAtoms({
+      catalogValueAtom,
+      snapshotAtom,
+      connectionPhaseAtom,
+      hiddenThreadTagsAtom: () => Atom.make(null),
+      projectBotDispatchesAtom,
+    });
+    const shellAtom = threads.quietThreadShellAtom({
+      environmentId,
+      threadId: v2ThreadShell.id,
+    });
+
+    const idleShell = registry.get(shellAtom);
+    expect(idleShell?.botDispatch ?? null).toBeNull();
+
+    const runningCard = makeProjectDispatch({
+      id: "d-stream",
+      threadId: v2ThreadShell.id,
+      status: "running",
+      startedAt: "2026-12-30T01:05:00.000Z" as BotDispatchRequest["startedAt"],
+      streamingText: "part 1",
+    });
+    registry.set(dispatchesAtom, [runningCard]);
+    const workingShell = registry.get(shellAtom);
+    expect(workingShell?.botDispatch?.working).toBe(true);
+    expect(workingShell?.botDispatch?.startedAt).toBe("2026-12-30T01:05:00.000Z");
+
+    // Streaming text update must keep the exact same shell reference (no sidebar rerender).
+    registry.set(dispatchesAtom, [{ ...runningCard, streamingText: "part 2" }]);
+    expect(registry.get(shellAtom)).toBe(workingShell);
+
+    // Cancelling clears working immediately.
+    registry.set(dispatchesAtom, [{ ...runningCard, status: "cancelled" }]);
+    const cancelledShell = registry.get(shellAtom);
+    expect(cancelledShell?.botDispatch ?? null).toBeNull();
   });
 });

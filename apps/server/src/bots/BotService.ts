@@ -428,6 +428,12 @@ export interface BotServiceShape {
     readonly turnItems?: ReadonlyArray<OrchestrationV2TurnItem>;
   }) => Effect.Effect<BotRecord, BotError>;
   readonly registerTurnExecutor: (executor: BotTurnExecutor) => Effect.Effect<void>;
+  readonly registerProjectDispatchCompleted?: (
+    handler: (
+      card: BotDispatchRequest,
+      siblingCards: ReadonlyArray<BotDispatchRequest>,
+    ) => Effect.Effect<void>,
+  ) => Effect.Effect<void>;
 }
 
 function sortSessionsByRecent(sessions: ReadonlyArray<BotSession>): BotSession[] {
@@ -781,6 +787,12 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
 
       let registeredExecutor: BotTurnExecutor | null = null;
       let reflectionRunner: BotReflectionRunner | undefined;
+      let projectDispatchCompletedHandler:
+        | ((
+            card: BotDispatchRequest,
+            siblingCards: ReadonlyArray<BotDispatchRequest>,
+          ) => Effect.Effect<void>)
+        | undefined;
       const lastProjection = new Map<BotId, StoredBotRecord>();
 
       let lastLiveBroadcastAt = -LIVE_BROADCAST_INTERVAL_MS;
@@ -2073,6 +2085,13 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
           registeredExecutor = executor;
         });
 
+      const registerProjectDispatchCompleted: NonNullable<
+        BotServiceShape["registerProjectDispatchCompleted"]
+      > = (handler) =>
+        Effect.sync(() => {
+          projectDispatchCompletedHandler = handler;
+        });
+
       const resolveMentions: BotServiceShape["resolveMentions"] = Effect.fn(
         "BotService.resolveMentions",
       )(function* (mentions) {
@@ -2253,6 +2272,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
               }),
             );
 
+      let listDispatches: (() => ReadonlyArray<BotDispatchRequest>) | undefined;
       const collaboration = yield* makeBotDispatch({
         store,
         savedEntries: loadedStorage.dispatches,
@@ -2263,7 +2283,42 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         resumeBot: (id) => setPaused({ id, paused: false }),
         notify: publishNow,
         notifyLive: publishLiveThrottled,
-        onCompleted: (card) => reflectionRunner?.notify({ botId: card.botId }) ?? Effect.void,
+        onCompleted: (card) => {
+          const source = card.source;
+          return Effect.all(
+            [
+              reflectionRunner?.notify({ botId: card.botId }) ?? Effect.void,
+              projectDispatchCompletedHandler &&
+              card.status === "completed" &&
+              source.kind === "project" &&
+              card.origin === "mention" &&
+              card.parentId === undefined &&
+              typeof card.result === "string" &&
+              card.result.trim() !== ""
+                ? projectDispatchCompletedHandler(
+                    card,
+                    (listDispatches?.() ?? [card]).filter(
+                      (entry) =>
+                        entry.source.kind === "project" &&
+                        entry.source.threadId === source.threadId &&
+                        entry.source.messageId === source.messageId &&
+                        entry.origin === "mention" &&
+                        entry.parentId === undefined,
+                    ),
+                  ).pipe(
+                    Effect.catchCause((cause) =>
+                      Effect.logWarning(
+                        "Failed to backfill project bot mention context handoff",
+                        { dispatchId: card.id },
+                        cause,
+                      ),
+                    ),
+                  )
+                : Effect.void,
+            ],
+            { discard: true },
+          );
+        },
         onSettled: (card) =>
           card.parentId === undefined &&
           card.origin === "tool" &&
@@ -2322,6 +2377,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
           return reply;
         }),
       });
+      listDispatches = collaboration.list;
 
       // Reconcile persisted per-bot queue with recovered bots and dispatch cards on startup.
       {
@@ -4925,6 +4981,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
         deleteKnowledge,
         recordMessage,
         registerTurnExecutor,
+        registerProjectDispatchCompleted,
       } satisfies BotServiceShape;
     }),
   );

@@ -137,10 +137,12 @@ export function threadRuntimeIsActive(runtime: ThreadStructureRuntime | null | u
 export function resolveThreadConnectionStatus(
   thread: Pick<EnvironmentThreadShell, "connectionPhase" | "runtime"> & {
     readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
+    readonly botDispatch?: ProjectBotDispatchSummary | null | undefined;
   },
 ): "connecting" | "reconnecting" | "offline" | null {
   if (
     !threadRuntimeIsActive(thread.runtime) &&
+    thread.botDispatch?.working !== true &&
     !(
       thread.runtime?.status === "idle" &&
       backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
@@ -181,11 +183,26 @@ function threadRunStatusIsActive(status: ThreadRuntimeSummary["status"]): boolea
   );
 }
 
+export interface ProjectBotDispatchSummary {
+  /** Whether any non-archived dispatch for this thread is currently running or unheld queued. */
+  readonly working: boolean;
+  /** Highest-priority blocking request from active dispatches (confirmation/restart-hold > user input). */
+  readonly pendingRequest: PendingSubagentRequest | null;
+  /** Earliest valid start time among currently working dispatches. */
+  readonly startedAt: string | null;
+  /** Latest completion time among top-level user-notifying dispatches. */
+  readonly latestCompletedAt: string | null;
+  /** Latest failure time among top-level user-notifying dispatches. */
+  readonly latestFailedAt: string | null;
+}
+
 export interface EnvironmentThreadShell {
   readonly environmentId: EnvironmentId;
   readonly connectionPhase?: EnvironmentConnectionPhase | undefined;
   /** A task it delegated to a linked environment is at work while it has no state of its own. */
   readonly remoteWorking?: boolean | undefined;
+  /** Aggregated status of non-archived Bot collaboration dispatches sourced from this thread. */
+  readonly botDispatch?: ProjectBotDispatchSummary | null | undefined;
   readonly id: ThreadId;
   readonly projectId: ProjectId;
   readonly title: string;

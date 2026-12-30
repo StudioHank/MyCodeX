@@ -1,6 +1,7 @@
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import type {
+  BotDispatchRequest,
   EnvironmentId,
   OrchestrationV2ShellSnapshot,
   ProjectId,
@@ -16,7 +17,11 @@ import {
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 
-import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
+import type {
+  EnvironmentThreadShell,
+  PendingSubagentRequest,
+  ProjectBotDispatchSummary,
+} from "./models.ts";
 import { delegatedChildIsWorking, presentThreadShell, threadRuntimeIsActive } from "./models.ts";
 import { hiddenThreadKeys, NO_HIDDEN_THREADS } from "./threadTagFilter.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
@@ -43,6 +48,148 @@ const EMPTY_THREAD_REFS_BY_PROJECT: ReadonlyMap<
   ProjectId,
   ReadonlyArray<ScopedThreadRef>
 > = new Map();
+const EMPTY_PROJECT_BOT_DISPATCHES: ReadonlyMap<ThreadId, ProjectBotDispatchSummary> = new Map();
+
+function parseValidTimestamp(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function isUserNotifyingProjectDispatch(dispatch: BotDispatchRequest): boolean {
+  if (dispatch.parentId !== undefined || dispatch.depth > 1) return false;
+  return dispatch.origin === "mention" || dispatch.wakeOnSettle !== true;
+}
+
+function sameProjectBotDispatchSummary(
+  a: ProjectBotDispatchSummary | null | undefined,
+  b: ProjectBotDispatchSummary | null | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.working === b.working &&
+    a.pendingRequest === b.pendingRequest &&
+    a.startedAt === b.startedAt &&
+    a.latestCompletedAt === b.latestCompletedAt &&
+    a.latestFailedAt === b.latestFailedAt
+  );
+}
+
+export function sameProjectBotDispatchMap(
+  a: ReadonlyMap<ThreadId, ProjectBotDispatchSummary>,
+  b: ReadonlyMap<ThreadId, ProjectBotDispatchSummary>,
+): boolean {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const [threadId, summary] of a) {
+    if (!sameProjectBotDispatchSummary(summary, b.get(threadId))) return false;
+  }
+  return true;
+}
+
+export function summarizeProjectBotDispatches(
+  dispatches: ReadonlyArray<BotDispatchRequest>,
+): ReadonlyMap<ThreadId, ProjectBotDispatchSummary> {
+  if (dispatches.length === 0) return EMPTY_PROJECT_BOT_DISPATCHES;
+  const accumulators = new Map<
+    ThreadId,
+    {
+      working: boolean;
+      pendingRequest: PendingSubagentRequest | null;
+      startedAt: string | null;
+      startedAtMs: number;
+      latestCompletedAt: string | null;
+      latestCompletedAtMs: number;
+      latestFailedAt: string | null;
+      latestFailedAtMs: number;
+    }
+  >();
+  const ensure = (threadId: ThreadId) => {
+    let entry = accumulators.get(threadId);
+    if (!entry) {
+      entry = {
+        working: false,
+        pendingRequest: null,
+        startedAt: null,
+        startedAtMs: Number.POSITIVE_INFINITY,
+        latestCompletedAt: null,
+        latestCompletedAtMs: Number.NEGATIVE_INFINITY,
+        latestFailedAt: null,
+        latestFailedAtMs: Number.NEGATIVE_INFINITY,
+      };
+      accumulators.set(threadId, entry);
+    }
+    return entry;
+  };
+  for (const dispatch of dispatches) {
+    if (dispatch.source.kind !== "project" || dispatch.archivedAt) continue;
+    const threadId = dispatch.source.threadId;
+    if (dispatch.status === "needs_confirmation") {
+      ensure(threadId).pendingRequest = "approval";
+      continue;
+    }
+    if (dispatch.status === "running") {
+      const entry = ensure(threadId);
+      entry.working = true;
+      if ((dispatch.pendingUserInputs?.length ?? 0) > 0 && entry.pendingRequest === null) {
+        entry.pendingRequest = "user_input";
+      }
+      const candidate = dispatch.startedAt ?? dispatch.updatedAt ?? dispatch.createdAt;
+      const ms = parseValidTimestamp(candidate);
+      if (ms !== null && ms < entry.startedAtMs) {
+        entry.startedAtMs = ms;
+        entry.startedAt = candidate;
+      }
+      continue;
+    }
+    if (dispatch.status === "queued") {
+      if (dispatch.held === true) {
+        if (dispatch.heldReason === "server_restart") {
+          ensure(threadId).pendingRequest = "approval";
+        }
+        continue;
+      }
+      const entry = ensure(threadId);
+      entry.working = true;
+      const candidate = dispatch.startedAt ?? dispatch.updatedAt ?? dispatch.createdAt;
+      const ms = parseValidTimestamp(candidate);
+      if (ms !== null && ms < entry.startedAtMs) {
+        entry.startedAtMs = ms;
+        entry.startedAt = candidate;
+      }
+      continue;
+    }
+    if (
+      (dispatch.status === "completed" || dispatch.status === "failed") &&
+      isUserNotifyingProjectDispatch(dispatch)
+    ) {
+      const candidate = dispatch.updatedAt ?? dispatch.createdAt;
+      const ms = parseValidTimestamp(candidate);
+      if (ms === null) continue;
+      const entry = ensure(threadId);
+      if (dispatch.status === "completed" && ms > entry.latestCompletedAtMs) {
+        entry.latestCompletedAtMs = ms;
+        entry.latestCompletedAt = candidate;
+      } else if (dispatch.status === "failed" && ms > entry.latestFailedAtMs) {
+        entry.latestFailedAtMs = ms;
+        entry.latestFailedAt = candidate;
+      }
+    }
+  }
+  if (accumulators.size === 0) return EMPTY_PROJECT_BOT_DISPATCHES;
+  const result = new Map<ThreadId, ProjectBotDispatchSummary>();
+  for (const [threadId, entry] of accumulators) {
+    result.set(threadId, {
+      working: entry.working,
+      pendingRequest: entry.pendingRequest,
+      startedAt: entry.working ? entry.startedAt : null,
+      latestCompletedAt: entry.latestCompletedAt,
+      latestFailedAt: entry.latestFailedAt,
+    });
+  }
+  return result;
+}
 
 // An async question outlives the subagent's run, but once that run ends the
 // parent is no longer waiting on the answer, so it stops counting as input.
@@ -273,6 +420,7 @@ function sameApartFromStreaming(
     previous.connectionPhase !== next.connectionPhase ||
     previous.pendingSubagentRequest !== next.pendingSubagentRequest ||
     previous.remoteWorking !== next.remoteWorking ||
+    !sameProjectBotDispatchSummary(previous.botDispatch, next.botDispatch) ||
     !threadRuntimeIsActive(next.runtime)
   ) {
     return false;
@@ -307,7 +455,14 @@ export function createEnvironmentThreadShellAtoms(input: {
   readonly hiddenThreadTagsAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<ReadonlyArray<string> | null>;
+  /** Optional aggregated project Bot dispatch status per environment, keeping sidebar rows free of per-row subscriptions. */
+  readonly projectBotDispatchesAtom?: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<ReadonlyMap<ThreadId, ProjectBotDispatchSummary>>;
 }) {
+  const emptyBotDispatchesAtom = Atom.make(EMPTY_PROJECT_BOT_DISPATCHES);
+  const botDispatchesOf = (environmentId: EnvironmentId) =>
+    input.projectBotDispatchesAtom?.(environmentId) ?? emptyBotDispatchesAtom;
   // Point reads and aggregate lists share values without keeping an atom alive
   // for every listed thread. Replaced source objects can be collected.
   const scopedThreads = new WeakMap<
@@ -320,6 +475,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     subagentRequests: ReadonlyMap<ThreadId, PendingSubagentRequest>,
     connectionPhase: EnvironmentConnectionPhase | undefined,
     remoteWork?: ReadonlySet<string>,
+    botDispatches?: ReadonlyMap<ThreadId, ProjectBotDispatchSummary>,
   ) => {
     let byEnvironment = scopedThreads.get(thread);
     if (byEnvironment === undefined) {
@@ -328,7 +484,12 @@ export function createEnvironmentThreadShellAtoms(input: {
     }
     const request = subagentRequests.get(thread.id) ?? null;
     const remote = remoteWork?.has(threadKey({ environmentId, threadId: thread.id })) === true;
-    const key = `${environmentId}:${request ?? ""}:${connectionPhase ?? ""}:${remote}`;
+    const botDispatch = botDispatches?.get(thread.id) ?? null;
+    const botKey =
+      botDispatch === null
+        ? ""
+        : `${botDispatch.working ? 1 : 0}:${botDispatch.pendingRequest ?? ""}:${botDispatch.startedAt ?? ""}:${botDispatch.latestCompletedAt ?? ""}:${botDispatch.latestFailedAt ?? ""}`;
+    const key = `${environmentId}:${request ?? ""}:${connectionPhase ?? ""}:${remote}:${botKey}`;
     let value = byEnvironment.get(key);
     if (value === undefined) {
       const shell = presentThreadShell(environmentId, thread, request);
@@ -337,7 +498,12 @@ export function createEnvironmentThreadShellAtoms(input: {
         threadRuntimeIsActive(shell.runtime) ||
         shell.runtime?.status === "idle" ||
         shell.runtime?.status === "failed";
-      value = { ...shell, connectionPhase, remoteWorking: remote && !ownState };
+      value = {
+        ...shell,
+        connectionPhase,
+        remoteWorking: remote && !ownState,
+        ...(botDispatch === null ? {} : { botDispatch }),
+      };
       byEnvironment.set(key, value);
     }
     return value;
@@ -562,6 +728,7 @@ export function createEnvironmentThreadShellAtoms(input: {
             get(pendingSubagentRequestsAtom(ref.environmentId)),
             get(input.connectionPhaseAtom(ref.environmentId)),
             get(remoteWorkAtom),
+            get(botDispatchesOf(ref.environmentId)),
           );
     }).pipe(Atom.withLabel(`environment-thread-shell:${key}`));
   });
@@ -718,6 +885,7 @@ export function createEnvironmentThreadShellAtoms(input: {
         const threads = get(environmentThreadIndexAtom(projectRef.environmentId));
         const subagentRequests = get(pendingSubagentRequestsAtom(projectRef.environmentId));
         const connectionPhase = get(input.connectionPhaseAtom(projectRef.environmentId));
+        const botDispatches = get(botDispatchesOf(projectRef.environmentId));
         for (const ref of refs) {
           const key = threadKey(ref);
           if (seen.has(key)) {
@@ -727,7 +895,14 @@ export function createEnvironmentThreadShellAtoms(input: {
           const thread = threads.get(ref.threadId);
           if (thread !== undefined) {
             next.push(
-              scopedThread(ref.environmentId, thread, subagentRequests, connectionPhase, remote),
+              scopedThread(
+                ref.environmentId,
+                thread,
+                subagentRequests,
+                connectionPhase,
+                remote,
+                botDispatches,
+              ),
             );
           }
         }
@@ -760,8 +935,18 @@ export function createEnvironmentThreadShellAtoms(input: {
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       const subagentRequests = get(pendingSubagentRequestsAtom(environmentId));
       const connectionPhase = get(input.connectionPhaseAtom(environmentId));
+      const botDispatches = get(botDispatchesOf(environmentId));
       for (const thread of get(environmentThreadsAtom(environmentId))) {
-        next.push(scopedThread(environmentId, thread, subagentRequests, connectionPhase, remote));
+        next.push(
+          scopedThread(
+            environmentId,
+            thread,
+            subagentRequests,
+            connectionPhase,
+            remote,
+            botDispatches,
+          ),
+        );
       }
     }
     if (arrayElementsEqual(previousThreadShells, next)) {
@@ -877,6 +1062,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       const subagentRequests = get(pendingSubagentRequestsAtom(environmentId));
       const connectionPhase = get(input.connectionPhaseAtom(environmentId));
+      const botDispatches = get(botDispatchesOf(environmentId));
       for (const thread of get(environmentThreadsAtom(environmentId))) {
         if (
           thread.archivedAt !== null ||
@@ -885,7 +1071,16 @@ export function createEnvironmentThreadShellAtoms(input: {
         ) {
           continue;
         }
-        next.push(scopedThread(environmentId, thread, subagentRequests, connectionPhase, remote));
+        next.push(
+          scopedThread(
+            environmentId,
+            thread,
+            subagentRequests,
+            connectionPhase,
+            remote,
+            botDispatches,
+          ),
+        );
       }
     }
     const movedCopies = movedThreadCopyKeys(next);

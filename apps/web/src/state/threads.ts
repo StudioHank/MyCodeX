@@ -11,7 +11,10 @@ import {
   createOlderSettledThreadAtoms,
   createThreadEnvironmentAtoms,
   createThreadFamilyAtoms,
+  sameProjectBotDispatchMap,
+  summarizeProjectBotDispatches,
 } from "@t3tools/client-runtime/state/threads";
+import type { ProjectBotDispatchSummary } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -41,11 +44,28 @@ export const environmentThreadStateAtom = environmentThreads.stateAtom;
 export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
   environmentThreads.stateAtom,
 );
+const EMPTY_PROJECT_BOT_DISPATCHES: ReadonlyMap<ThreadId, ProjectBotDispatchSummary> = new Map();
+const projectBotDispatchesAtom = Atom.family((environmentId: EnvironmentId) => {
+  let previous = EMPTY_PROJECT_BOT_DISPATCHES;
+  return Atom.make((get): ReadonlyMap<ThreadId, ProjectBotDispatchSummary> => {
+    const result = get(serverEnvironment.botsLive({ environmentId, input: {} }));
+    if (!AsyncResult.isSuccess(result)) {
+      previous = EMPTY_PROJECT_BOT_DISPATCHES;
+      return previous;
+    }
+    const next = summarizeProjectBotDispatches(result.value.dispatches ?? []);
+    if (sameProjectBotDispatchMap(previous, next)) return previous;
+    previous = next;
+    return next;
+  }).pipe(Atom.withLabel(`web-project-bot-dispatches:${environmentId}`));
+});
+
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   snapshotAtom: threadEnvironment.snapshotAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
+  projectBotDispatchesAtom,
 });
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
