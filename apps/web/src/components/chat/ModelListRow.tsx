@@ -1,3 +1,4 @@
+import type { ModelSpeedSupport } from "@t3tools/client-runtime/model-traits";
 import { type ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -9,6 +10,7 @@ import { Badge } from "../ui/badge";
 import { Kbd } from "../ui/kbd";
 import { cn } from "~/lib/utils";
 import { modelPickerModelKey } from "./modelPickerKeys";
+import { FastBolt } from "./EffortGlyph";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -30,6 +32,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
   /** Marks this instance apart from another of the same provider. */
   showInstanceBadge: boolean;
   showNewBadge?: boolean;
+  speedSupport?: ModelSpeedSupport | undefined;
   unavailable?: boolean;
   jumpLabel?: string | null;
   disabledReason?: string | null;
@@ -103,6 +106,29 @@ export const ModelListRow = memo(function ModelListRow(props: {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        {props.speedSupport ? (
+          <SharedTooltipTrigger
+            render={
+              <span
+                data-model-speed-support={props.speedSupport}
+                className="inline-flex shrink-0 items-center text-muted-foreground/80 group-hover:text-foreground/80 group-data-highlighted:text-foreground"
+              />
+            }
+            label={
+              props.speedSupport === "ultrafast"
+                ? gt("Supports Fast and Ultrafast")
+                : gt("Supports Fast mode")
+            }
+            align="center"
+          >
+            <FastBolt ultra={props.speedSupport === "ultrafast"} />
+            <span className="sr-only">
+              {props.speedSupport === "ultrafast"
+                ? gt(", supports Fast and Ultrafast")
+                : gt(", supports Fast mode")}
+            </span>
+          </SharedTooltipTrigger>
+        ) : null}
         <SharedTooltipTrigger
           render={
             <Button

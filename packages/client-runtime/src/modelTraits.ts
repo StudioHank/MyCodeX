@@ -107,6 +107,38 @@ export function getTraitSelectChange(
   };
 }
 
+export type ModelSpeedSupport = "fast" | "ultrafast";
+
+export function resolveSpeedTierLabel(value: unknown): "Fast" | "Ultrafast" | null {
+  if (value === "ultrafast") return "Ultrafast";
+  if (value === "fast" || value === "priority") return "Fast";
+  return null;
+}
+
+export function getModelSpeedSupport(
+  descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
+): ModelSpeedSupport | null {
+  if (!descriptors || descriptors.length === 0) return null;
+  let supportsFast = false;
+  for (const descriptor of descriptors) {
+    if (descriptor.id === "fastMode" && descriptor.type === "boolean") {
+      supportsFast = true;
+      continue;
+    }
+    if (descriptor.id === "serviceTier" && descriptor.type === "select") {
+      for (const option of descriptor.options) {
+        if (option.id === "ultrafast" || option.label === "Ultrafast") {
+          return "ultrafast";
+        }
+        if (option.id === "fast" || option.id === "priority" || option.label === "Fast") {
+          supportsFast = true;
+        }
+      }
+    }
+  }
+  return supportsFast ? "fast" : null;
+}
+
 export function buildTraitsTriggerDisplay(
   input: {
     descriptors: ReadonlyArray<ProviderOptionDescriptor>;
@@ -143,8 +175,12 @@ export function buildTraitsTriggerDisplay(
     }
     if (descriptor.id === "serviceTier" && descriptor.type === "select") {
       const currentValue = getProviderOptionCurrentValue(descriptor);
-      const fastTier = descriptor.options.find(({ label }) => label === "Fast");
-      const ultrafastTier = descriptor.options.find(({ label }) => label === "Ultrafast");
+      const fastTier = descriptor.options.find(
+        ({ id, label }) => label === "Fast" || id === "fast" || id === "priority",
+      );
+      const ultrafastTier = descriptor.options.find(
+        ({ id, label }) => label === "Ultrafast" || id === "ultrafast",
+      );
       if (
         ((fastTier || ultrafastTier) && currentValue === "default") ||
         (fastTier && currentValue === fastTier.id) ||

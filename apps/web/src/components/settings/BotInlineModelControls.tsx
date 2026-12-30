@@ -25,7 +25,12 @@ import {
 import { useEnvironmentProviders } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { buildBotModelSlot, summarizeBotModelOptions } from "../bots/botModelOptions";
+import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
+import {
+  areModelOptionsEqual,
+  buildBotModelSlot,
+  summarizeBotModelOptions,
+} from "../bots/botModelOptions";
 import { summarizeBotRunningWork } from "../bots/PauseBotConfirmDialog";
 import { ComposerEffortColumn, ComposerPickerFooter } from "../chat/ComposerModelEffort";
 import { FastBolt } from "../chat/EffortGlyph";
@@ -53,21 +58,6 @@ interface OptimisticSlotState extends SlotSnapshot {
   readonly seq: number;
   readonly baseRaw: string | null;
   readonly baseOptions: ReadonlyArray<ProviderOptionSelection> | undefined;
-}
-
-function areModelOptionsEqual(
-  left: ReadonlyArray<ProviderOptionSelection> | undefined,
-  right: ReadonlyArray<ProviderOptionSelection> | undefined,
-): boolean {
-  const a = left ?? [];
-  const b = right ?? [];
-  if (a.length !== b.length) return false;
-  for (let index = 0; index < a.length; index += 1) {
-    if (a[index]?.id !== b[index]?.id || a[index]?.value !== b[index]?.value) {
-      return false;
-    }
-  }
-  return true;
 }
 
 /** Matches only an explicit instance prefix or an exact model slug/name so unknown refs never inherit the first provider's icon. */
@@ -239,6 +229,7 @@ function BotInlineModelChip({
   const tooltipText = [
     matchedEntry ? `${matchedEntry.displayName} · ${modelDisplay}` : modelDisplay,
     summary.effortLabel ? `(${summary.effortLabel})` : null,
+    summary.speedLabel ? responseSpeedLabel(summary.speedLabel, messages) : null,
     hasRunningWork ? gt("修改后将在下次回复或新任务生效") : null,
   ]
     .filter(Boolean)
@@ -352,7 +343,12 @@ function BotInlineModelChip({
         touchBackdrop
       >
         {entries.length > 0 ? (
-          <DockedPickerContext value={{ modelLabel: activeRaw ? effortHeaderModelLabel : "" }}>
+          <DockedPickerContext
+            value={{
+              modelLabel: activeRaw ? effortHeaderModelLabel : "",
+              chatGptSharing: usesChatGptSharing(matchedEntry?.snapshot),
+            }}
+          >
             <div className="flex max-h-(--available-height) flex-col">
               <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
                 <ModelPickerContent

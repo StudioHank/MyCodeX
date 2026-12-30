@@ -1,4 +1,4 @@
-import { isReasoningControl } from "@t3tools/client-runtime/model-traits";
+import { isReasoningControl, resolveSpeedTierLabel } from "@t3tools/client-runtime/model-traits";
 import type {
   ProviderInstanceId,
   ProviderOptionSelection,
@@ -18,6 +18,21 @@ import type { TraitsSelectionInput } from "../chat/TraitsPicker";
 type InstanceEntries = ReturnType<typeof providerInstanceEntriesFor>;
 
 const FALLBACK_REASONING_IDS = new Set(["reasoningEffort", "effort", "variant", "thinking"]);
+
+export function areModelOptionsEqual(
+  left: ReadonlyArray<ProviderOptionSelection> | undefined,
+  right: ReadonlyArray<ProviderOptionSelection> | undefined,
+): boolean {
+  const a = left ?? [];
+  const b = right ?? [];
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index]?.id !== b[index]?.id || a[index]?.value !== b[index]?.value) {
+      return false;
+    }
+  }
+  return true;
+}
 
 export function buildBotModelSlot(input: {
   readonly instanceId: ProviderInstanceId;
@@ -107,8 +122,7 @@ export function summarizeBotModelOptions(input: {
     }
     const serviceTier = options.find((item) => item.id === "serviceTier");
     if (serviceTier) {
-      if (serviceTier.value === "ultrafast") speedLabel = "Ultrafast";
-      else if (serviceTier.value === "fast") speedLabel = "Fast";
+      speedLabel = resolveSpeedTierLabel(serviceTier.value);
     } else if (options.some((item) => item.id === "fastMode" && item.value === true)) {
       speedLabel = "Fast";
     }
@@ -117,8 +131,7 @@ export function summarizeBotModelOptions(input: {
 
   for (const selection of options) {
     if (selection.id === "serviceTier") {
-      if (selection.value === "ultrafast") speedLabel = "Ultrafast";
-      else if (selection.value === "fast") speedLabel = "Fast";
+      speedLabel = resolveSpeedTierLabel(selection.value);
       continue;
     }
     if (selection.id === "fastMode") {

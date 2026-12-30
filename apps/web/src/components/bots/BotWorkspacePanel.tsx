@@ -147,6 +147,7 @@ import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 
+import { areModelOptionsEqual } from "./botModelOptions";
 import { BotAvatar, BotUserAvatar } from "./BotAvatar";
 import {
   BotComposerAttachmentStrip,
@@ -817,6 +818,9 @@ export function BotWorkspacePanel({
     setPaused,
   });
   const upsertBot = useAtomCommand(serverEnvironment.upsertBot);
+  const upsertBotInlineModel = useAtomCommand(serverEnvironment.upsertBot, {
+    reportFailure: false,
+  });
   const clearEvolvedSoul = useAtomCommand(serverEnvironment.clearBotEvolvedSoul);
   const deleteBot = useAtomCommand(serverEnvironment.deleteBot);
   const createAttachmentAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
@@ -856,6 +860,14 @@ export function BotWorkspacePanel({
   const [submittingStartedAt, setSubmittingStartedAt] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const [pendingModelLabel, setPendingModelLabel] = useState<string | null>(null);
+  const [optimisticPrimary, setOptimisticPrimary] = useState<{
+    readonly requestId: string;
+    readonly botId: BotId;
+    readonly baseRaw: string;
+    readonly baseOptions: ReadonlyArray<ProviderOptionSelection> | undefined;
+    readonly raw: string;
+    readonly options: ReadonlyArray<ProviderOptionSelection> | undefined;
+  } | null>(null);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1488,7 +1500,16 @@ export function BotWorkspacePanel({
 
   const effectiveServerSettings = settings ?? DEFAULT_SERVER_SETTINGS;
   const modelEntries = providerInstanceEntriesFor(providers, effectiveServerSettings, null);
-  const currentPrimaryRef = decodeModelRef(bot.primaryModel, modelEntries);
+  const useOptimisticPrimary =
+    optimisticPrimary !== null &&
+    optimisticPrimary.botId === bot.id &&
+    optimisticPrimary.baseRaw === bot.primaryModel &&
+    areModelOptionsEqual(optimisticPrimary.baseOptions, bot.primaryModelOptions);
+  const effectivePrimaryModel = useOptimisticPrimary ? optimisticPrimary.raw : bot.primaryModel;
+  const effectivePrimaryModelOptionsRaw = useOptimisticPrimary
+    ? optimisticPrimary.options
+    : bot.primaryModelOptions;
+  const currentPrimaryRef = decodeModelRef(effectivePrimaryModel, modelEntries);
   const primaryModelOptions = getCustomModelOptionsByInstance(
     unifiedSettings,
     providers,
@@ -2197,23 +2218,66 @@ export function BotWorkspacePanel({
     return result._tag === "Success";
   };
 
+  const persistInlinePrimaryModel = async (
+    nextRaw: string,
+    nextOptions: ReadonlyArray<ProviderOptionSelection> | undefined,
+    pendingLabel: string | null,
+  ) => {
+    const requestId = randomUUID();
+    setOptimisticPrimary({
+      requestId,
+      botId: bot.id,
+      baseRaw: bot.primaryModel,
+      baseOptions: bot.primaryModelOptions,
+      raw: nextRaw,
+      options: nextOptions,
+    });
+    if (pendingLabel !== null) {
+      setPendingModelLabel(pendingLabel);
+    }
+
+    const normalizedOptions = nextOptions && nextOptions.length > 0 ? nextOptions : null;
+    const result = await upsertBotInlineModel({
+      environmentId: primaryEnvironmentId,
+      input: buildBotUpsertInput(bot, {
+        primaryModel: nextRaw,
+        primaryModelOptions: normalizedOptions,
+      }),
+    });
+
+    if (result._tag === "Success") return;
+
+    setOptimisticPrimary((prev) => (prev?.requestId === requestId ? null : prev));
+    if (pendingLabel !== null) {
+      setPendingModelLabel((prev) => (prev === pendingLabel ? null : prev));
+    }
+    const detail = errorDisplayMessage(squashAtomCommandFailure(result), messages);
+    toastManager.add({
+      type: "error",
+      title: gt("模型保存失败，已恢复原设置"),
+      description: detail || gt("请检查环境连接后重试。"),
+    });
+  };
+
   const handleInlinePrimaryModelChange = async (
     instanceId: Parameters<typeof encodeModelRef>[0],
     model: string,
   ) => {
     const nextRef = encodeModelRef(instanceId, model);
-    if (!nextRef || nextRef === bot.primaryModel) return;
-    if (isSessionBusy || isRunningDispatch) {
-      setPendingModelLabel(model);
-    }
-    await handleUpdateBot(buildBotUpsertInput(bot, { primaryModel: nextRef }));
+    if (!nextRef || nextRef === effectivePrimaryModel) return;
+    await persistInlinePrimaryModel(
+      nextRef,
+      undefined,
+      isSessionBusy || isRunningDispatch ? model : null,
+    );
   };
 
   const handleInlinePrimaryModelOptionsChange = async (
     nextOptions: ReadonlyArray<ProviderOptionSelection> | undefined,
   ) => {
-    const normalized = nextOptions && nextOptions.length > 0 ? nextOptions : null;
-    await handleUpdateBot(buildBotUpsertInput(bot, { primaryModelOptions: normalized }));
+    const normalized = nextOptions && nextOptions.length > 0 ? nextOptions : undefined;
+    if (areModelOptionsEqual(normalized, effectivePrimaryModelOptionsRaw)) return;
+    await persistInlinePrimaryModel(effectivePrimaryModel, normalized, null);
   };
 
   const activeModelEntry =
@@ -2227,8 +2291,8 @@ export function BotWorkspacePanel({
       )
     : null;
   const effectivePrimaryModelOptions = activeModelCaps
-    ? withImplicitFastModeDefault(activeModelCaps, bot.primaryModelOptions)
-    : bot.primaryModelOptions;
+    ? withImplicitFastModeDefault(activeModelCaps, effectivePrimaryModelOptionsRaw)
+    : effectivePrimaryModelOptionsRaw;
   const botTraitsInput: TraitsSelectionInput | null = activeModelEntry
     ? {
         provider: activeModelEntry.driverKind,

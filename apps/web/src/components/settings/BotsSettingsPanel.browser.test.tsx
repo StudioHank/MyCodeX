@@ -625,4 +625,89 @@ describe("BotsSettingsPanel", () => {
     await expect.element(page.getByRole("heading", { name: "编辑数字员工 Bot" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: /GPT-6\.3 Astra.*High/ })).toBeVisible();
   });
+
+  it("shows lightning bolt and speed tier in tooltip for priority serviceTier and explains unsupported Fast in footer", async () => {
+    const now = "2026-12-30T00:00:00.000Z";
+    const providers: ServerProvider[] = [
+      {
+        instanceId: ProviderInstanceId.make("codex"),
+        driver: ProviderDriverKind.make("codex"),
+        enabled: true,
+        installed: true,
+        version: "1.0.0",
+        status: "ready",
+        auth: { status: "authenticated" },
+        checkedAt: now,
+        slashCommands: [],
+        skills: [],
+        models: [
+          {
+            slug: "gpt-priority",
+            name: "GPT Priority",
+            isCustom: false,
+            capabilities: {
+              optionDescriptors: [
+                {
+                  id: "reasoningEffort",
+                  label: "Reasoning",
+                  type: "select",
+                  options: [{ id: "high", label: "High", isDefault: true }],
+                },
+                {
+                  id: "serviceTier",
+                  label: "Service Tier",
+                  type: "select",
+                  options: [
+                    { id: "default", label: "Standard" },
+                    { id: "priority", label: "Fast" },
+                  ],
+                },
+              ],
+            },
+          },
+          {
+            slug: "gpt-plain",
+            name: "GPT Plain",
+            isCustom: false,
+            capabilities: { optionDescriptors: [] },
+          },
+        ],
+      },
+    ];
+    const bot = makeBot({
+      id: "prio",
+      name: "PriorityBot",
+      paused: false,
+      primaryModel: "codex::gpt-priority",
+      primaryModelOptions: [
+        { id: "reasoningEffort", value: "high" },
+        { id: "serviceTier", value: "priority" },
+      ],
+    });
+    const registry = setup([bot], { providers });
+
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <ToastProvider>
+          <BotsSettingsPanel />
+        </ToastProvider>
+      </RegistryContext.Provider>,
+    );
+
+    const chip = screen.container.querySelector<HTMLButtonElement>(
+      '[data-bot-model-chip="primary"]',
+    )!;
+    expect(chip.querySelector("svg.lucide-zap")).not.toBeNull();
+    expect(chip.getAttribute("aria-label")).toContain("Fast");
+
+    await userEvent.hover(chip.querySelector("span.truncate")!);
+    await vi.waitFor(() => {
+      const popup = document.querySelector('[data-slot="tooltip-popup"]');
+      expect(popup?.textContent).toContain("Fast");
+    });
+
+    await userEvent.click(chip);
+    await userEvent.click(page.getByRole("option", { name: /GPT Plain/ }));
+    await expect.element(page.getByText(/当前模型不支持加速|Fast not supported/)).toBeVisible();
+  });
 });

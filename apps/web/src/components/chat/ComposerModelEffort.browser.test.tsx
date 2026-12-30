@@ -18,6 +18,7 @@ import {
   describeComposerEffort,
 } from "./ComposerModelEffort";
 import type { TraitsSelectionInput } from "./TraitsPicker";
+import { DockedPickerContext } from "./ProviderModelPicker";
 
 // Shaped like Devin over ACP: its session mode comes first, and its reasoning id is its own.
 const models: ReadonlyArray<ServerProviderModel> = [
@@ -218,7 +219,7 @@ it("localizes Codex model controls in Simplified Chinese", async () => {
   await expect.element(page.getByRole("menuitemradio", { name: "标准" })).toBeVisible();
 });
 
-it("omits permissions menu when runtime props are absent and renders nothing without speed controls", async () => {
+it("omits permissions menu when runtime props are absent and explains unavailable speed controls", async () => {
   const speedTraits: TraitsSelectionInput = {
     provider: ProviderDriverKind.make("codex"),
     model: "gpt-fast",
@@ -282,5 +283,14 @@ it("omits permissions menu when runtime props are absent and renders nothing wit
       <ComposerPickerFooter traits={effortOnlyTraits} />
     </GTProvider>,
   );
-  expect(screen.container.textContent).toBe("");
+  await expect.element(screen.getByText("Fast not supported by this model")).toBeVisible();
+
+  await screen.rerender(
+    <GTProvider locale="en" translations={{}}>
+      <DockedPickerContext value={{ modelLabel: "GPT Effort", chatGptSharing: true }}>
+        <ComposerPickerFooter traits={effortOnlyTraits} />
+      </DockedPickerContext>
+    </GTProvider>,
+  );
+  await expect.element(screen.getByText("Fast unavailable with ChatGPT plan")).toBeVisible();
 });

@@ -244,6 +244,129 @@ it("lists a model reported twice by one provider once, with contiguous jump shor
   );
 });
 
+it("marks models supporting Fast or Ultrafast in the list and hides marks under ChatGPT plan sharing", async () => {
+  const directCodexId = ProviderInstanceId.make("codex-direct");
+  const managedCodexId = ProviderInstanceId.make("codex-managed");
+  const directModels = [
+    {
+      slug: "gpt-priority",
+      name: "GPT Priority",
+      isCustom: false,
+      capabilities: {
+        optionDescriptors: [
+          {
+            id: "serviceTier",
+            label: "Service Tier",
+            type: "select" as const,
+            options: [
+              { id: "default", label: "Standard" },
+              { id: "priority", label: "Fast" },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      slug: "gpt-ultra",
+      name: "GPT Ultra",
+      isCustom: false,
+      capabilities: {
+        optionDescriptors: [
+          {
+            id: "serviceTier",
+            label: "Service Tier",
+            type: "select" as const,
+            options: [
+              { id: "default", label: "Standard" },
+              { id: "fast", label: "Fast" },
+              { id: "ultrafast", label: "Ultrafast" },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      slug: "gpt-plain",
+      name: "GPT Plain",
+      isCustom: false,
+      capabilities: { optionDescriptors: [] },
+    },
+  ];
+  const entries = deriveProviderInstanceEntries([
+    {
+      instanceId: directCodexId,
+      driver: ProviderDriverKind.make("codex"),
+      displayName: "Codex Direct",
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: directModels,
+      slashCommands: [],
+      skills: [],
+    },
+    {
+      instanceId: managedCodexId,
+      driver: ProviderDriverKind.make("codex"),
+      displayName: "Codex Shared",
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated", subscriptionSharing: true },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: directModels,
+      slashCommands: [],
+      skills: [],
+    },
+  ]);
+  const options = new Map(entries.map((entry) => [entry.instanceId, entry.models]));
+
+  await using screen = await render(
+    <ProviderModelPicker
+      environmentId={null}
+      activeInstanceId={directCodexId}
+      model="gpt-plain"
+      lockedProvider={null}
+      instanceEntries={entries}
+      modelOptionsByInstance={options}
+      triggerAriaLabel="Choose model"
+      onInstanceModelChange={() => {}}
+    />,
+  );
+  await screen.getByRole("button", { name: "Choose model" }).click();
+  await expect.element(page.getByRole("option", { name: /GPT Priority/ })).toBeVisible();
+  expect(
+    page
+      .getByRole("option", { name: /GPT Priority/ })
+      .element()
+      .querySelector("[data-model-speed-support]"),
+  ).toHaveAttribute("data-model-speed-support", "fast");
+  expect(
+    page
+      .getByRole("option", { name: /GPT Ultra/ })
+      .element()
+      .querySelector("[data-model-speed-support]"),
+  ).toHaveAttribute("data-model-speed-support", "ultrafast");
+  expect(
+    page
+      .getByRole("option", { name: /GPT Plain/ })
+      .element()
+      .querySelector("[data-model-speed-support]"),
+  ).toBeNull();
+
+  await page.getByRole("button", { name: "Codex Shared", exact: true }).click();
+  await expect.element(page.getByRole("option", { name: /GPT Priority/ })).toBeVisible();
+  expect(
+    page
+      .getByRole("option", { name: /GPT Priority/ })
+      .element()
+      .querySelector("[data-model-speed-support]"),
+  ).toBeNull();
+});
+
 it("opens on the active provider when every favorite belongs to a disabled provider", async () => {
   const entries = deriveProviderInstanceEntries(
     ["Codex", "Claude"].map((name) => ({

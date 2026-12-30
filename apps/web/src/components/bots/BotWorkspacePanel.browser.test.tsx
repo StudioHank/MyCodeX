@@ -1,6 +1,7 @@
 import {
   BotId,
   BotSessionId,
+  DEFAULT_SERVER_SETTINGS,
   DEFAULT_UNIFIED_SETTINGS,
   EnvironmentId,
   IsoDateTime,
@@ -63,6 +64,7 @@ const mockDeleteSession = vi.fn(async () => ({ _tag: "Success" as const, value: 
 const mockSetConversationArchived = vi.fn(async () => ({ _tag: "Success" as const, value: {} }));
 const mockNavigate = vi.fn();
 const mockProviders = vi.fn<() => ReadonlyArray<ServerProvider>>(() => []);
+let mockServerSettings: typeof DEFAULT_SERVER_SETTINGS | undefined;
 let mockCanArchive = true;
 let mockFollowUpBehavior: "queue" | "steer" = "steer";
 
@@ -130,6 +132,10 @@ vi.mock("../../state/server", async (importOriginal) => {
         ...actual.serverEnvironment.setBotConversationArchived,
         permissionAtom: () => (mockCanArchive ? allow : deny),
       },
+      settingsValueAtom: (envId: EnvironmentId) =>
+        mockServerSettings
+          ? Atom.make(mockServerSettings)
+          : actual.serverEnvironment.settingsValueAtom(envId),
     },
   };
 });
@@ -725,7 +731,178 @@ it("toggles Fast speed in the Bot composer footer without permissions menu and c
     </SidebarProvider>,
   );
   await expect.element(page.getByRole("radio", { name: "Fast" })).not.toBeInTheDocument();
-  expect(document.querySelector("svg.lucide-zap")).toBeNull();
+  await expect.element(page.getByText("Fast not supported by this model")).toBeVisible();
+  expect(
+    screen
+      .getByRole("button", { name: /GPT Plain/ })
+      .element()
+      .querySelector("svg.lucide-zap"),
+  ).toBeNull();
+});
+
+it("optimistically updates effort and Fast bar in Bot chat picker before upsert resolves and rolls back on failure", async () => {
+  const heliumId = ProviderInstanceId.make("antigravity");
+  const codexId = ProviderInstanceId.make("codex-direct");
+  const sharedCodexId = ProviderInstanceId.make("codex-shared");
+  const now = "2026-12-30T00:00:00.000Z";
+  const gptModels = [
+    {
+      slug: "gpt-5.4",
+      name: "GPT-5.4",
+      isCustom: false,
+      capabilities: {
+        optionDescriptors: [
+          {
+            id: "reasoningEffort",
+            label: "Reasoning",
+            type: "select" as const,
+            options: [
+              { id: "medium", label: "Medium", isDefault: true },
+              { id: "high", label: "High" },
+            ],
+          },
+          {
+            id: "serviceTier",
+            label: "Service Tier",
+            type: "select" as const,
+            currentValue: "default",
+            options: [
+              { id: "default", label: "Standard" },
+              { id: "priority", label: "Fast" },
+            ],
+          },
+        ],
+      },
+    },
+  ];
+  mockProviders.mockReturnValue([
+    {
+      instanceId: heliumId,
+      driver: ProviderDriverKind.make("antigravity"),
+      displayName: "Antigravity",
+      enabled: true,
+      installed: true,
+      version: "1.0.0",
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: now,
+      slashCommands: [],
+      skills: [],
+      models: [
+        {
+          slug: "gemini-helium",
+          name: "Helium",
+          isCustom: false,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "effort",
+                label: "Effort",
+                type: "select",
+                options: [{ id: "high", label: "High", isDefault: true }],
+              },
+            ],
+          },
+        },
+      ],
+    },
+    {
+      instanceId: codexId,
+      driver: ProviderDriverKind.make("codex"),
+      displayName: "Codex Direct",
+      enabled: true,
+      installed: true,
+      version: "1.0.0",
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: now,
+      slashCommands: [],
+      skills: [],
+      models: gptModels,
+    },
+    {
+      instanceId: sharedCodexId,
+      driver: ProviderDriverKind.make("codex"),
+      displayName: "Codex Shared",
+      enabled: true,
+      installed: true,
+      version: "1.0.0",
+      status: "ready",
+      auth: { status: "authenticated", subscriptionSharing: true },
+      checkedAt: now,
+      slashCommands: [],
+      skills: [],
+      models: [
+        {
+          ...gptModels[0]!,
+          capabilities: {
+            optionDescriptors: gptModels[0]!.capabilities.optionDescriptors.filter(
+              (d) => d.id !== "serviceTier",
+            ),
+          },
+        },
+      ],
+    },
+  ]);
+
+  let resolveUpsert!: (value: { _tag: "Failure"; cause: Cause.Cause<Error> }) => void;
+  mockUpsertBot.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveUpsert = resolve;
+      }) as never,
+  );
+
+  const baseBot = {
+    ...makeBot([]),
+    primaryModel: `${heliumId}::gemini-helium`,
+    primaryModelOptions: [{ id: "effort", value: "high" }],
+  };
+  mockServerSettings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    providerInstances: {
+      [codexId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+      [sharedCodexId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+    },
+  };
+  await using _resetSettings = {
+    [Symbol.dispose]() {
+      mockServerSettings = undefined;
+    },
+  };
+  mockDirectory.mockReturnValue({ bots: [baseBot], dispatches: [] });
+
+  await using screen = await render(
+    <SidebarProvider>
+      <BotWorkspacePanel botId={BOT_ID} environmentId={ENV_ID} sessionId={SESSION_ID} />
+    </SidebarProvider>,
+  );
+
+  await userEvent.click(screen.getByRole("button", { name: /Helium/ }));
+  await expect.element(page.getByText("Fast not supported by this model")).toBeVisible();
+
+  await userEvent.click(page.getByRole("button", { name: "Codex Direct", exact: true }));
+  const gptOption = page.getByRole("option", { name: /GPT-5\.4/ });
+  await expect.element(gptOption).toBeVisible();
+  expect(gptOption.element().querySelector("[data-model-speed-support]")).toHaveAttribute(
+    "data-model-speed-support",
+    "fast",
+  );
+
+  // Switch while upsert RPC is still pending: UI switches to GPT-5.4 & Fast bar immediately.
+  await userEvent.click(gptOption);
+  await expect.element(page.getByRole("radio", { name: "Fast" })).toBeVisible();
+  await expect.element(page.getByRole("radio", { name: /Medium/ })).toBeVisible();
+
+  // Fail the RPC: UI rolls back to Helium and unsupported speed hint.
+  resolveUpsert({ _tag: "Failure", cause: Cause.fail(new Error("RPC failed")) });
+  await expect.element(page.getByText("Fast not supported by this model")).toBeVisible();
+  await expect.element(page.getByRole("radio", { name: "Fast" })).not.toBeInTheDocument();
+
+  // Switch to managed ChatGPT sharing Codex: footer differentiates the reason clearly.
+  await userEvent.click(page.getByRole("button", { name: "Codex Shared", exact: true }));
+  await userEvent.click(page.getByRole("option", { name: /GPT-5\.4/ }));
+  await expect.element(page.getByText("Fast unavailable with ChatGPT plan")).toBeVisible();
 });
 
 function makeTurnMessages(turnCount: number, prefix = "轮次"): BotChatMessage[] {

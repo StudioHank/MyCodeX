@@ -8,6 +8,8 @@ import {
   type ResolvedKeybindingsConfig,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
+import { getModelSpeedSupport, type ModelSpeedSupport } from "@t3tools/client-runtime/model-traits";
+import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
 import { resolveSelectableModel } from "@t3tools/shared/model";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -82,6 +84,7 @@ type ModelPickerItem = {
   shortName?: string;
   subProvider?: string;
   badge?: "new";
+  speedSupport?: ModelSpeedSupport | undefined;
   instanceId: ProviderInstanceId;
   driverKind: ProviderDriverKind;
   instanceDisplayName: string;
@@ -595,6 +598,16 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       if (!entry) {
         continue;
       }
+      const chatGptSharing = usesChatGptSharing(entry.snapshot);
+      const speedSupportBySlug = new Map<string, ModelSpeedSupport | null>();
+      if (!chatGptSharing) {
+        for (const entryModel of entry.models) {
+          speedSupportBySlug.set(
+            entryModel.slug,
+            getModelSpeedSupport(entryModel.capabilities?.optionDescriptors),
+          );
+        }
+      }
       for (const model of models) {
         const key = modelPickerModelKey(instanceId, model.slug);
         if (
@@ -615,6 +628,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           ...(model.shortName ? { shortName: model.shortName } : {}),
           ...(model.subProvider ? { subProvider: model.subProvider } : {}),
           ...(model.badge ? { badge: model.badge } : {}),
+          ...(!chatGptSharing && speedSupportBySlug.get(model.slug)
+            ? { speedSupport: speedSupportBySlug.get(model.slug)! }
+            : {}),
           ...(model.isLegacy ? { isLegacy: true } : {}),
           ...(model.isUnavailable ? { isUnavailable: true } : {}),
           instanceId,
@@ -1233,6 +1249,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     favoriteStarOnHover={selectedInstanceId === "favorites" && !isSearching}
                     showInstanceBadge={badgedInstanceIds.has(model.instanceId)}
                     showNewBadge={model.badge === "new"}
+                    speedSupport={model.speedSupport}
                     unavailable={model.isUnavailable === true}
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                     disabledReason={disabledReason}

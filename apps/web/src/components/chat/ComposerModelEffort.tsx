@@ -735,34 +735,82 @@ function PermissionsMenu(props: {
   );
 }
 
-/** The model picker's footer: speed stays one click away, permissions sit one menu deeper. */
+/** The model picker's footer: speed stays one click away (or says why not), permissions sit one menu deeper. */
 export function ComposerPickerFooter(props: {
   traits: TraitsSelectionInput | null;
   runtimeMode?: RuntimeMode;
   runtimeModeOptions?: ReadonlyArray<RuntimeModeOption>;
   onRuntimeModeChange?: (mode: RuntimeMode) => void;
 }) {
+  const gt = useGT();
   const messages = useMessages();
+  const picker = use(DockedPickerContext);
   const visibility = props.traits
     ? getTraitsSectionVisibility({ ...props.traits, resolve: messages })
     : null;
   const speed = visibility
     ? splitSpeed(visibility.selectDescriptors, visibility.booleanDescriptors)
     : null;
-  const hasTraitFooterControls = Boolean(
+  const hasSpeedControl = Boolean(
     visibility &&
     !visibility.modelIsUnavailable &&
     speed &&
-    (speed.speedSelect || speed.fastToggle || speed.ultracodeToggle),
+    (speed.speedSelect || speed.fastToggle),
   );
+  const hasUltracodeControl = Boolean(
+    visibility && !visibility.modelIsUnavailable && speed?.ultracodeToggle,
+  );
+  const hasModelSelected = Boolean(props.traits && props.traits.model);
+  const unavailableSpeedLabel =
+    !hasSpeedControl && hasModelSelected
+      ? picker.chatGptSharing
+        ? gt("Fast unavailable with ChatGPT plan")
+        : visibility?.modelIsUnavailable
+          ? gt("Fast unavailable for this model")
+          : gt("Fast not supported by this model")
+      : null;
+  const unavailableSpeedTooltip =
+    unavailableSpeedLabel && picker.chatGptSharing
+      ? gt(
+          "Fast and Ultrafast are unavailable with this ChatGPT connection. Use an existing Codex CLI login for speed options your account supports.",
+        )
+      : null;
   const hasPermissionsMenu = Boolean(
     props.runtimeMode && props.runtimeModeOptions && props.onRuntimeModeChange,
   );
-  if (!hasTraitFooterControls && !hasPermissionsMenu) return null;
+  if (!hasSpeedControl && !hasUltracodeControl && !unavailableSpeedLabel && !hasPermissionsMenu) {
+    return null;
+  }
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-border/70 bg-muted/40 px-3 py-2">
-      {props.traits ? <SpeedControl traits={props.traits} /> : null}
-      {props.traits ? <UltracodeControl traits={props.traits} /> : null}
+      {props.traits && hasSpeedControl ? <SpeedControl traits={props.traits} /> : null}
+      {unavailableSpeedLabel ? (
+        unavailableSpeedTooltip ? (
+          <SharedTooltipTrigger
+            render={
+              <span
+                tabIndex={0}
+                data-composer-speed-unavailable="chatgpt-plan"
+                className="rounded-sm text-muted-foreground text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              />
+            }
+            label={unavailableSpeedTooltip}
+            side="top"
+          >
+            {unavailableSpeedLabel}
+          </SharedTooltipTrigger>
+        ) : (
+          <span
+            data-composer-speed-unavailable={
+              visibility?.modelIsUnavailable ? "unavailable" : "unsupported"
+            }
+            className="text-muted-foreground text-xs"
+          >
+            {unavailableSpeedLabel}
+          </span>
+        )
+      ) : null}
+      {props.traits && hasUltracodeControl ? <UltracodeControl traits={props.traits} /> : null}
       {props.runtimeMode && props.runtimeModeOptions && props.onRuntimeModeChange ? (
         <PermissionsMenu
           runtimeMode={props.runtimeMode}

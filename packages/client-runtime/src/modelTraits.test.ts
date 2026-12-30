@@ -1,7 +1,12 @@
 import type { ProviderOptionDescriptor } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildTraitsTriggerDisplay, getDescriptorStringValue } from "./modelTraits.ts";
+import {
+  buildTraitsTriggerDisplay,
+  getDescriptorStringValue,
+  getModelSpeedSupport,
+  resolveSpeedTierLabel,
+} from "./modelTraits.ts";
 
 describe("buildTraitsTriggerDisplay", () => {
   it.each([
@@ -31,5 +36,70 @@ describe("buildTraitsTriggerDisplay", () => {
       }).label,
     ).toBe(input.label);
     expect(getDescriptorStringValue(descriptor)).toBe(input.value);
+  });
+
+  it("maps priority serviceTier to Fast speedLabel", () => {
+    const result = buildTraitsTriggerDisplay({
+      descriptors: [
+        {
+          id: "serviceTier",
+          label: "Service Tier",
+          type: "select",
+          currentValue: "priority",
+          options: [
+            { id: "default", label: "Standard" },
+            { id: "priority", label: "Priority" },
+          ],
+        },
+      ],
+      primarySelectDescriptorId: "serviceTier",
+      ultrathinkPromptControlled: false,
+    });
+    expect(result.speedLabel).toBe("Fast");
+  });
+});
+
+describe("speed helpers", () => {
+  it("resolves speed tier labels including priority alias", () => {
+    expect(resolveSpeedTierLabel("fast")).toBe("Fast");
+    expect(resolveSpeedTierLabel("priority")).toBe("Fast");
+    expect(resolveSpeedTierLabel("ultrafast")).toBe("Ultrafast");
+    expect(resolveSpeedTierLabel("default")).toBeNull();
+    expect(resolveSpeedTierLabel(undefined)).toBeNull();
+  });
+
+  it("detects model speed support from option descriptors", () => {
+    expect(getModelSpeedSupport(undefined)).toBeNull();
+    expect(getModelSpeedSupport([])).toBeNull();
+    expect(getModelSpeedSupport([{ id: "fastMode", label: "Fast Mode", type: "boolean" }])).toBe(
+      "fast",
+    );
+    expect(
+      getModelSpeedSupport([
+        {
+          id: "serviceTier",
+          label: "Service Tier",
+          type: "select",
+          options: [
+            { id: "default", label: "Standard" },
+            { id: "priority", label: "Priority" },
+          ],
+        },
+      ]),
+    ).toBe("fast");
+    expect(
+      getModelSpeedSupport([
+        {
+          id: "serviceTier",
+          label: "Service Tier",
+          type: "select",
+          options: [
+            { id: "default", label: "Standard" },
+            { id: "fast", label: "Fast" },
+            { id: "ultrafast", label: "Ultrafast" },
+          ],
+        },
+      ]),
+    ).toBe("ultrafast");
   });
 });
