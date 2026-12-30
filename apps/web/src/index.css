@@ -632,7 +632,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 }
 
 @utility visible-animate-spin-compositor {
-  /* Rotate the SVG itself via transform so Chromium composites the animation off the main thread. */
+  /* Apply to an HTML wrapper (e.g. <span>), not directly to <svg>: animating <svg> triggers per-frame main-thread style/pre-paint ticks in Chromium even when compositeFailed=0. */
   transform-origin: center;
   animation: visible-spin-transform 1s linear infinite;
   animation-play-state: var(--visible-animation-state, paused);

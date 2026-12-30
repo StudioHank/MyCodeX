@@ -1332,7 +1332,11 @@ it("spins the running status icon only while visible and clears animation across
 
   const renderCollab = (
     status: BotDispatchRequest["status"],
-    options?: { readonly unread?: boolean; readonly selectedId?: string },
+    options?: {
+      readonly unread?: boolean;
+      readonly selectedId?: string;
+      readonly extraSummary?: string;
+    },
   ) => {
     const dispatches = [makeCollab(status)];
     const bot = makeBot([main]);
@@ -1341,7 +1345,7 @@ it("spins the running status icon only while visible and clears animation across
       <ul>
         <BotSidebarRow
           bot={bot}
-          summary="摘要"
+          summary={options?.extraSummary ?? "摘要"}
           latestAt={ts}
           dispatches={dispatches}
           conversations={botConversationList([main], dispatches)}
@@ -1360,16 +1364,18 @@ it("spins the running status icon only while visible and clears animation across
   const assertNoResidualSpin = (row: Element) => {
     expect(row.querySelector('[data-conversation-status="running"]')).toBeNull();
     expect(row.querySelector('[role="img"] [role="status"]')).toBeNull();
-    for (const svg of row.querySelectorAll("svg")) {
-      expect(svg.classList.contains("motion-safe:visible-animate-spin")).toBe(false);
-      expect(svg.classList.contains("motion-safe:visible-animate-spin-compositor")).toBe(false);
-      expect(svg.style.getPropertyValue("--visible-animation-state")).not.toBe("running");
-      expect(svg.style.getPropertyValue("--visible-animation-will-change")).not.toBe("transform");
-      expect(getComputedStyle(svg).animationName).not.toBe("visible-spin-transform");
-      for (const shape of svg.querySelectorAll("path, g")) {
-        expect(getComputedStyle(shape).animationName).not.toBe("visible-spin");
-        expect(getComputedStyle(shape).animationName).not.toBe("visible-spin-transform");
+    for (const node of row.querySelectorAll("span, svg, path, g")) {
+      expect(node.classList.contains("motion-safe:visible-animate-spin")).toBe(false);
+      expect(node.classList.contains("motion-safe:visible-animate-spin-compositor")).toBe(false);
+      if (node instanceof HTMLElement || node instanceof SVGElement) {
+        expect(node.style.getPropertyValue("--visible-animation-state")).not.toBe("running");
+        expect(node.style.getPropertyValue("--visible-animation-will-change")).not.toBe(
+          "transform",
+        );
       }
+      const computed = getComputedStyle(node);
+      expect(computed.animationName).not.toBe("visible-spin");
+      expect(computed.animationName).not.toBe("visible-spin-transform");
     }
   };
 
@@ -1380,23 +1386,37 @@ it("spins the running status icon only while visible and clears animation across
     expect(icon?.getAttribute("aria-label")).toBe("正在执行");
     expect(icon?.className).toContain("text-info");
     expect(icon?.querySelector('[role="status"]')).toBeNull();
-    const svg = icon?.querySelector("svg");
+    // Keep the tooltip anchor span stationary; rotate an inner HTML span so Chromium stays off the main thread.
+    expect(getComputedStyle(icon!).animationName).toBe("none");
+    const spinLayer = icon?.querySelector(":scope > span");
+    expect(spinLayer).toBeInstanceOf(HTMLSpanElement);
+    expect(spinLayer?.getAttribute("aria-hidden")).toBe("true");
+    expect(spinLayer?.classList.contains("motion-safe:visible-animate-spin-compositor")).toBe(true);
+    expect(spinLayer?.classList.contains("motion-safe:visible-animate-spin")).toBe(false);
+    await vi.waitFor(() => {
+      expect((spinLayer as HTMLElement).style.getPropertyValue("--visible-animation-state")).toBe(
+        "running",
+      );
+      expect(
+        (spinLayer as HTMLElement).style.getPropertyValue("--visible-animation-will-change"),
+      ).toBe("transform");
+    });
+    const spinStyle = getComputedStyle(spinLayer!);
+    expect(spinStyle.animationName).toBe("visible-spin-transform");
+    expect(spinStyle.animationPlayState).toBe("running");
+    expect(spinStyle.willChange).toBe("transform");
+    expect(spinStyle.transformOrigin).toBe(
+      `${parseFloat(spinStyle.width) / 2}px ${parseFloat(spinStyle.height) / 2}px`,
+    );
+    const svg = spinLayer?.querySelector("svg");
     expect(svg).not.toBeNull();
     expect(svg?.getAttribute("stroke-width")).toBe("1.9");
     expect(svg?.classList.contains("size-3.5")).toBe(true);
-    expect(svg?.classList.contains("motion-safe:visible-animate-spin-compositor")).toBe(true);
+    expect(svg?.classList.contains("motion-safe:visible-animate-spin-compositor")).toBe(false);
     expect(svg?.classList.contains("motion-safe:visible-animate-spin")).toBe(false);
-    await vi.waitFor(() => {
-      expect(svg?.style.getPropertyValue("--visible-animation-state")).toBe("running");
-      expect(svg?.style.getPropertyValue("--visible-animation-will-change")).toBe("transform");
-    });
-    const svgStyle = getComputedStyle(svg!);
-    expect(svgStyle.animationName).toBe("visible-spin-transform");
-    expect(svgStyle.animationPlayState).toBe("running");
-    expect(svgStyle.willChange).toBe("transform");
-    expect(svgStyle.transformOrigin).toBe(
-      `${parseFloat(svgStyle.width) / 2}px ${parseFloat(svgStyle.height) / 2}px`,
-    );
+    expect(svg?.style.getPropertyValue("--visible-animation-state")).toBe("");
+    expect(svg?.style.getPropertyValue("--visible-animation-will-change")).toBe("");
+    expect(getComputedStyle(svg!).animationName).toBe("none");
     const path = svg?.querySelector("path");
     expect(path).not.toBeNull();
     expect(getComputedStyle(path!).animationName).toBe("none");
@@ -1408,6 +1428,21 @@ it("spins the running status icon only while visible and clears animation across
   await userEvent.click(screen.getByRole("button", { name: "对话列表 · Alam" }));
   const row = screen.getByRole("button", { name: /动画状态回归/ }).element();
   const runningIcon = await assertRunningSpin(row);
+  const spinLayer = runningIcon.querySelector(":scope > span") as HTMLElement;
+  const initialAnim = spinLayer.getAnimations()[0];
+  expect(initialAnim).toBeDefined();
+  const initialStartTime = initialAnim?.startTime;
+
+  // Repeated parent re-renders (e.g. 10Hz botsLive streaming updates) must keep the same DOM node and animation timeline.
+  for (let tick = 1; tick <= 5; tick += 1) {
+    await screen.rerender(renderCollab("running", { extraSummary: `流式刷新 #${tick}` }));
+  }
+  const afterRerenderLayer = screen
+    .getByRole("button", { name: /动画状态回归/ })
+    .element()
+    .querySelector('[data-conversation-status="running"] > span') as HTMLElement;
+  expect(afterRerenderLayer).toBe(spinLayer);
+  expect(afterRerenderLayer.getAnimations()[0]?.startTime).toBe(initialStartTime);
 
   await userEvent.hover(runningIcon);
   await vi.waitFor(() => {
@@ -1452,6 +1487,107 @@ it("spins the running status icon only while visible and clears animation across
   const idleRow = screen.getByRole("button", { name: /动画状态回归/ }).element();
   expect(idleRow.querySelector("[data-conversation-status]")).toBeNull();
   assertNoResidualSpin(idleRow);
+});
+
+it("pauses the running status spin layer when scrolled out of view or backgrounded, and resumes when visible again", async () => {
+  const ts = IsoDateTime.make("2026-12-29T09:30:00.000Z");
+  const main = makeSession("sess_main", "主对话", 0);
+  const dispatches: BotDispatchRequest[] = [
+    {
+      id: "disp_spin_vis",
+      source: {
+        kind: "project",
+        projectId: ProjectId.make("proj_1"),
+        threadId: ThreadId.make("thread_spin_vis"),
+        messageId: "msg_spin_vis" as never,
+      },
+      botId: BOT_ID,
+      botName: "Alam",
+      mode: "ask",
+      sourceTitle: "可见性暂停回归",
+      summary: "可见性暂停回归",
+      status: "running",
+      depth: 1,
+      callChain: [BOT_ID],
+      createdAt: ts,
+      updatedAt: ts,
+    },
+  ];
+  const bot = makeBot([main]);
+
+  await using screen = await render(
+    <div data-testid="spin-scroll-viewport" className="h-32 overflow-auto">
+      <ul>
+        <BotSidebarRow
+          bot={bot}
+          summary="摘要"
+          latestAt={ts}
+          dispatches={dispatches}
+          conversations={botConversationList([main], dispatches)}
+          directory={[bot]}
+          projects={new Map([[ProjectId.make("proj_1"), "MX Code"]])}
+          selectedId={undefined}
+          onOpenConversation={vi.fn()}
+          active={false}
+          onOpen={vi.fn()}
+        />
+      </ul>
+      <div className="h-96" />
+    </div>,
+  );
+
+  await userEvent.hover(screen.container.querySelector("li > div > button")!);
+  await userEvent.click(screen.getByRole("button", { name: "对话列表 · Alam" }));
+  const row = screen.getByRole("button", { name: /可见性暂停回归/ }).element();
+  const spinLayer = row.querySelector('[data-conversation-status="running"] > span') as HTMLElement;
+  expect(spinLayer).toBeInstanceOf(HTMLSpanElement);
+
+  await vi.waitFor(() => {
+    expect(spinLayer.style.getPropertyValue("--visible-animation-state")).toBe("running");
+    expect(spinLayer.style.getPropertyValue("--visible-animation-will-change")).toBe("transform");
+  });
+
+  // Scroll the running row completely above the scroll viewport.
+  const scrollBox = screen.container.querySelector(
+    '[data-testid="spin-scroll-viewport"]',
+  ) as HTMLElement;
+  scrollBox.scrollTop = 300;
+  await vi.waitFor(() => {
+    expect(spinLayer.style.getPropertyValue("--visible-animation-state")).toBe("paused");
+    expect(spinLayer.style.getPropertyValue("--visible-animation-will-change")).toBe("auto");
+    expect(getComputedStyle(spinLayer).animationPlayState).toBe("paused");
+  });
+
+  scrollBox.scrollTop = 0;
+  await vi.waitFor(() => {
+    expect(spinLayer.style.getPropertyValue("--visible-animation-state")).toBe("running");
+    expect(spinLayer.style.getPropertyValue("--visible-animation-will-change")).toBe("transform");
+  });
+
+  // Backgrounding the tab must pause the animation and release will-change.
+  const originalVisibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => "hidden",
+  });
+  try {
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.waitFor(() => {
+      expect(spinLayer.style.getPropertyValue("--visible-animation-state")).toBe("paused");
+      expect(spinLayer.style.getPropertyValue("--visible-animation-will-change")).toBe("auto");
+    });
+  } finally {
+    if (originalVisibility) {
+      Object.defineProperty(document, "visibilityState", originalVisibility);
+    } else {
+      delete (document as { visibilityState?: DocumentVisibilityState }).visibilityState;
+    }
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+  await vi.waitFor(() => {
+    expect(spinLayer.style.getPropertyValue("--visible-animation-state")).toBe("running");
+    expect(spinLayer.style.getPropertyValue("--visible-animation-will-change")).toBe("transform");
+  });
 });
 
 it("aligns timestamps flush right, places high-contrast unread badge on summary row, keeps total unread count alongside visible sub-unreads, and fits narrow sidebars", async () => {

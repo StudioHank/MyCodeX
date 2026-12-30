@@ -218,12 +218,13 @@ function ConversationStatusIcon({ status }: { status: ConversationPrimaryStatus 
               data-conversation-status="running"
               className="grid size-3.5 shrink-0 place-items-center text-info"
             >
-              <LoaderCircleIcon
+              <span
                 aria-hidden
                 ref={observeVisibleAnimation}
-                className="size-3.5 motion-safe:visible-animate-spin-compositor"
-                strokeWidth={1.9}
-              />
+                className="grid size-3.5 shrink-0 place-items-center motion-safe:visible-animate-spin-compositor"
+              >
+                <LoaderCircleIcon aria-hidden className="size-3.5" strokeWidth={1.9} />
+              </span>
             </span>
           }
         />
