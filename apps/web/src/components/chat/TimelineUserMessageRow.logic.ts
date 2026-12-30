@@ -4,6 +4,9 @@ import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { asKnownContextRecord } from "~/lib/composerContextRecords";
 
+export const BUBBLE_CHIP_CLASS_NAME =
+  "[--context-chip-message-ink:var(--user-message-chip-ink,var(--context-chip-message))]";
+
 export function userMessageFileLabel(
   file: Pick<ChatFileAttachment, "name" | "source">,
   resolve: MessageResolver = m,
