@@ -262,9 +262,22 @@ it("keeps empty topbar space draggable while each interactive control opts out i
   expect(getAppRegion(archiveButton)).toBe("no-drag");
   expect(getAppRegion(newChatButton)).toBe("no-drag");
 
-  // Active tab uses soft background fill with no hard ring/border or shadow.
-  expect(getComputedStyle(tabPill).boxShadow).toBe("none");
-  expect(getComputedStyle(tabPill).borderTopWidth).toBe("0px");
+  // Active tab uses connected styling: canvas background, 2px top accent border, no bottom border or shadow.
+  const chatStage = header!.nextElementSibling as HTMLElement;
+  const tabPillStyle = getComputedStyle(tabPill);
+  expect(tabPillStyle.boxShadow).toBe("none");
+  expect(tabPillStyle.borderTopWidth).toBe("2px");
+  expect(tabPillStyle.borderBottomWidth).toBe("0px");
+  expect(tabPillStyle.borderLeftWidth).toBe("1px");
+  expect(tabPillStyle.borderRightWidth).toBe("1px");
+  expect(tabPillStyle.backgroundColor).toBe(
+    getComputedStyle(header!.parentElement!).backgroundColor,
+  );
+  expect(tabPillStyle.backgroundColor).not.toBe(getComputedStyle(header!).backgroundColor);
+  expect(tabPill.getBoundingClientRect().bottom).toBeGreaterThanOrEqual(
+    header!.getBoundingClientRect().bottom - 0.5,
+  );
+  expect(chatStage).not.toBeNull();
 
   // Double-clicking a tab enters inline rename, whose wrapper & input are both no-drag and submit cleanly.
   await userEvent.dblClick(tabButton);
@@ -286,6 +299,7 @@ it("keeps empty topbar space draggable while each interactive control opts out i
   const mainTabButton = screen.getByRole("button", { name: "主对话" }).element();
   expect(getAppRegion(mainTabButton)).toBe("no-drag");
   expect(getComputedStyle(mainTabButton).boxShadow).toBe("none");
+  expect(getComputedStyle(mainTabButton).borderTopColor).toBe("rgba(0, 0, 0, 0)");
   expect(
     Boolean(mainTabButton.compareDocumentPosition(tabPill) & Node.DOCUMENT_POSITION_FOLLOWING),
   ).toBe(true);
@@ -328,6 +342,10 @@ it("hides main tab when only the main chat exists and places borderless new chat
 
   expect(screen.container.querySelector('button[aria-current="page"]')).toBeNull();
   expect(screen.container.querySelector('button[aria-label="全部对话、协作与归档"]')).toBeNull();
+  const header = screen.container.querySelector("header")!;
+  expect(getComputedStyle(header).backgroundColor).toBe(
+    getComputedStyle(header.parentElement!).backgroundColor,
+  );
   const avatarButton = screen.getByRole("button", { name: /Alam/ }).element();
   const newChatButton = screen.getByRole("button", { name: "新对话" }).element();
   expect(getAppRegion(newChatButton)).toBe("no-drag");
@@ -407,9 +425,13 @@ it("keeps overflowed tabs scrollable, clickable, and renamable while topbar gaps
     const archivedText = screen.getByText("已归档旧对话").element();
     expect(getAppRegion(archivedText.parentElement!)).toBe("no-drag");
 
-    // Horizontal scroll works and tabs remain clickable & renamable.
+    // Horizontal scroll works and tabs strip stays flush across the header bottom divider without clipping.
     tabsStrip.scrollLeft = 200;
     expect(tabsStrip.scrollLeft).toBeGreaterThan(0);
+    expect(tabsStrip.getBoundingClientRect().bottom).toBeGreaterThanOrEqual(
+      header.getBoundingClientRect().bottom - 0.5,
+    );
+    expect(getComputedStyle(tabsStrip).paddingBottom).toBe("0px");
 
     const olderVisibleTabBtn = screen
       .getByRole("button", { name: "长标签标题讨论问题_2" })
@@ -502,5 +524,87 @@ it("keeps empty-state and bot-creation studio topbars draggable on blank space i
 
     const backButton = studioScreen.getByRole("button", { name: "返回对话" }).element();
     expect(getAppRegion(backButton)).toBe("no-drag");
+  }
+});
+
+it("applies connected active tab styling with 2px brand top border for main and side tabs in light and dark themes", async () => {
+  await page.viewport(1280, 720);
+  const main = makeSession("sess_main", "主对话", 0);
+  const side = makeSession("sess_side_1", "支线方案评审", 10);
+  mockDirectory.mockReturnValue({
+    bots: [makeBot([main, side])],
+    dispatches: [],
+  });
+
+  const previousDark = document.documentElement.classList.contains("dark");
+  try {
+    for (const isDark of [false, true]) {
+      document.documentElement.classList.toggle("dark", isDark);
+
+      {
+        await using mainActive = await render(
+          <SidebarProvider>
+            <BotWorkspacePanel botId={BOT_ID} environmentId={ENV_ID} sessionId={MAIN_SESSION_ID} />
+          </SidebarProvider>,
+        );
+        const header = mainActive.container.querySelector("header")!;
+        const stageBg = getComputedStyle(header.parentElement!).backgroundColor;
+        const headerBg = getComputedStyle(header).backgroundColor;
+        expect(headerBg).not.toBe(stageBg);
+
+        const mainTab = mainActive.getByRole("button", { name: "主对话" }).element();
+        const sideTab = mainActive
+          .getByRole("button", { name: "支线方案评审" })
+          .element().parentElement!;
+        const mainStyle = getComputedStyle(mainTab);
+        const sideStyle = getComputedStyle(sideTab);
+
+        expect(mainTab.getAttribute("aria-current")).toBe("page");
+        expect(mainStyle.backgroundColor).toBe(stageBg);
+        expect(mainStyle.borderTopWidth).toBe("2px");
+        expect(mainStyle.borderTopColor).not.toBe("rgba(0, 0, 0, 0)");
+        expect(mainStyle.borderBottomWidth).toBe("0px");
+        expect(mainTab.getBoundingClientRect().bottom).toBeGreaterThanOrEqual(
+          header.getBoundingClientRect().bottom - 0.5,
+        );
+
+        expect(sideStyle.borderTopColor).toBe("rgba(0, 0, 0, 0)");
+        expect(sideStyle.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+      }
+
+      {
+        await using sideActive = await render(
+          <SidebarProvider>
+            <BotWorkspacePanel
+              botId={BOT_ID}
+              environmentId={ENV_ID}
+              sessionId={BotSessionId.make("sess_side_1")}
+            />
+          </SidebarProvider>,
+        );
+        const header = sideActive.container.querySelector("header")!;
+        const stageBg = getComputedStyle(header.parentElement!).backgroundColor;
+
+        const mainTab = sideActive.getByRole("button", { name: "主对话" }).element();
+        const sideTab = sideActive
+          .getByRole("button", { name: "支线方案评审" })
+          .element().parentElement!;
+        const mainStyle = getComputedStyle(mainTab);
+        const sideStyle = getComputedStyle(sideTab);
+
+        expect(mainStyle.borderTopColor).toBe("rgba(0, 0, 0, 0)");
+        expect(mainStyle.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+
+        expect(sideStyle.backgroundColor).toBe(stageBg);
+        expect(sideStyle.borderTopWidth).toBe("2px");
+        expect(sideStyle.borderTopColor).not.toBe("rgba(0, 0, 0, 0)");
+        expect(sideStyle.borderBottomWidth).toBe("0px");
+        expect(sideTab.getBoundingClientRect().bottom).toBeGreaterThanOrEqual(
+          header.getBoundingClientRect().bottom - 0.5,
+        );
+      }
+    }
+  } finally {
+    document.documentElement.classList.toggle("dark", previousDark);
   }
 });

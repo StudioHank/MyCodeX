@@ -2527,9 +2527,17 @@ export function BotWorkspacePanel({
         {/* Prototype 50px Conversation Header */}
         <WorkspacePageHeader
           electron={isElectron}
-          className="h-12.5 justify-between gap-2.5 border-b border-border/70 bg-background px-3.5"
+          className={cn(
+            "h-12.5 justify-between gap-2.5 border-b border-border/70 px-3.5",
+            hasVisibleHeaderTabs ? "bg-accent dark:bg-card" : "bg-background",
+          )}
         >
-          <div className="flex min-w-0 flex-1 items-center gap-1">
+          <div
+            className={cn(
+              "flex min-w-0 flex-1 gap-1",
+              hasVisibleHeaderTabs ? "-mb-px items-end self-end" : "items-center",
+            )}
+          >
             {/* header-bot-tab: Inspector Toggle */}
             <SharedTooltipTrigger
               render={
@@ -2537,7 +2545,10 @@ export function BotWorkspacePanel({
                   type="button"
                   aria-expanded={drawerOpen}
                   onClick={() => setDrawerOpen((prev) => !prev)}
-                  className="flex h-8.5 max-w-60 min-w-0 shrink-0 cursor-pointer items-center gap-2 pr-2.5 pl-1.5 text-left hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  className={cn(
+                    "flex h-8.5 max-w-60 min-w-0 shrink-0 cursor-pointer items-center gap-2 pr-2.5 pl-1.5 text-left hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                    hasVisibleHeaderTabs && "mb-1",
+                  )}
                 />
               }
               label={drawerOpen ? <T>收起右侧 Bot 配置</T> : <T>打开右侧 Bot 配置</T>}
@@ -2556,21 +2567,27 @@ export function BotWorkspacePanel({
               ) : null}
             </SharedTooltipTrigger>
 
-            <span aria-hidden className="mx-1 h-4.5 w-px shrink-0 bg-border/80" />
+            <span
+              aria-hidden
+              className={cn(
+                "mx-1 h-4.5 w-px shrink-0 bg-border/80",
+                hasVisibleHeaderTabs && "mb-3",
+              )}
+            />
 
             {/* Side Thread Tabs Strip (on-demand main tab + capped recent side threads + active collab/archived) */}
             {hasVisibleHeaderTabs ? (
-              <div className="flex min-w-0 items-center gap-1 overflow-x-auto py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div className="flex min-w-0 items-end gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {showMainTab && mainSessionId ? (
                   <button
                     type="button"
                     aria-current={isMainChatSelected ? "page" : undefined}
                     onClick={() => selectConversation({ sessionId: mainSessionId })}
                     className={cn(
-                      "flex h-7.5 shrink-0 cursor-pointer items-center rounded-lg px-2.5 text-xs whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag]",
+                      "flex h-10.5 shrink-0 cursor-pointer items-center rounded-t-lg border-x border-t-2 px-3 text-xs whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag]",
                       isMainChatSelected
-                        ? "bg-muted font-medium text-foreground"
-                        : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                        ? "relative z-10 border-x-border/70 border-t-primary bg-background font-semibold text-foreground"
+                        : "border-x-transparent border-t-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground",
                     )}
                   >
                     {gt("主对话")}
@@ -2586,7 +2603,7 @@ export function BotWorkspacePanel({
                     return (
                       <div
                         key={session.id}
-                        className="flex h-7.5 shrink-0 items-center rounded-lg border border-ring bg-card px-2 [-webkit-app-region:no-drag]"
+                        className="flex h-10.5 shrink-0 items-center rounded-t-lg border-x border-t-2 border-x-ring border-t-ring bg-background px-2.5 [-webkit-app-region:no-drag]"
                       >
                         <input
                           ref={focusRenameInput}
@@ -2615,10 +2632,10 @@ export function BotWorkspacePanel({
                       key={session.id}
                       onContextMenu={(event) => handleSideTabContextMenu(event, session)}
                       className={cn(
-                        "group/tab flex h-7.5 max-w-42 shrink-0 items-center gap-1.5 rounded-lg pr-1.5 pl-2.5 text-xs transition-colors [-webkit-app-region:no-drag]",
+                        "group/tab flex h-10.5 max-w-42 shrink-0 items-center gap-1.5 rounded-t-lg border-x border-t-2 pr-1.5 pl-3 text-xs transition-colors [-webkit-app-region:no-drag]",
                         isSelected
-                          ? "bg-muted font-medium text-foreground"
-                          : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                          ? "relative z-10 border-x-border/70 border-t-primary bg-background font-semibold text-foreground"
+                          : "border-x-transparent border-t-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground",
                       )}
                     >
                       <button
@@ -2667,9 +2684,10 @@ export function BotWorkspacePanel({
                                   });
                                 }}
                                 className={cn(
-                                  "grid size-4 shrink-0 place-items-center rounded-sm text-muted-foreground transition-opacity hover:bg-foreground/10 hover:text-foreground disabled:pointer-events-none disabled:opacity-35",
-                                  !isSelected &&
-                                    "pointer-fine:opacity-0 pointer-fine:group-hover/tab:opacity-100 pointer-fine:group-focus-within/tab:opacity-100",
+                                  "grid size-4 shrink-0 place-items-center rounded-sm transition-opacity hover:bg-foreground/10 hover:text-foreground disabled:pointer-events-none disabled:opacity-35",
+                                  isSelected
+                                    ? "text-foreground/60"
+                                    : "text-muted-foreground pointer-fine:opacity-0 pointer-fine:group-hover/tab:opacity-100 pointer-fine:group-focus-within/tab:opacity-100",
                                 )}
                               >
                                 <XIcon className="size-3" />
@@ -2685,7 +2703,7 @@ export function BotWorkspacePanel({
                   <div
                     key={collaboration.id}
                     ref={revealCollaborationTab}
-                    className="flex h-7.5 max-w-[min(100%,11rem)] shrink-0 items-center gap-1.5 rounded-lg border border-dashed border-border bg-muted pr-1.5 pl-2.5 text-xs font-medium text-foreground [-webkit-app-region:no-drag] max-sm:gap-1 max-sm:px-1"
+                    className="relative z-10 flex h-10.5 max-w-[min(100%,11rem)] shrink-0 items-center gap-1.5 rounded-t-lg border-x border-t-2 border-dashed border-x-border/80 border-t-primary bg-background pr-1.5 pl-2.5 text-xs font-semibold text-foreground [-webkit-app-region:no-drag] max-sm:gap-1 max-sm:px-1"
                   >
                     <span className="shrink-0 rounded-sm bg-foreground/10 px-1 py-0.5 text-2xs font-medium whitespace-nowrap">
                       {gt("协作")}
@@ -2698,7 +2716,7 @@ export function BotWorkspacePanel({
                         type="button"
                         aria-label={gt("关闭协作标签")}
                         onClick={() => selectConversation({ sessionId: mainSessionId })}
-                        className="grid size-4 shrink-0 cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+                        className="grid size-4 shrink-0 cursor-pointer place-items-center rounded-sm text-foreground/60 hover:bg-foreground/10 hover:text-foreground"
                       >
                         <XIcon className="size-3" />
                       </button>
@@ -2707,7 +2725,7 @@ export function BotWorkspacePanel({
                 ) : null}
 
                 {activeSession?.archivedAt ? (
-                  <div className="flex h-7.5 shrink-0 items-center gap-1 rounded-lg bg-muted px-2.5 text-xs font-medium text-muted-foreground [-webkit-app-region:no-drag]">
+                  <div className="relative z-10 flex h-10.5 shrink-0 items-center gap-1 rounded-t-lg border-x border-t-2 border-x-border/70 border-t-primary bg-background px-3 text-xs font-semibold text-muted-foreground [-webkit-app-region:no-drag]">
                     <ArchiveIcon className="size-3 shrink-0" />
                     <span className="max-w-32 truncate">{activeSession.title}</span>
                   </div>
@@ -2722,7 +2740,10 @@ export function BotWorkspacePanel({
                   disabled={sessionBusy}
                   aria-label={gt("新对话")}
                   onClick={() => void handleCreateSession()}
-                  className="flex h-7.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-45 [-webkit-app-region:no-drag]"
+                  className={cn(
+                    "flex h-7.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-45 [-webkit-app-region:no-drag]",
+                    hasVisibleHeaderTabs && "mb-1.5",
+                  )}
                 />
               }
               label={<T>新对话</T>}
