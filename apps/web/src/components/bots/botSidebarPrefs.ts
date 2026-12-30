@@ -26,12 +26,18 @@ export interface BotSidebarGroup {
   readonly botIds: readonly string[];
 }
 
+export interface BotTopSideTabsPref {
+  readonly hiddenIds: readonly string[];
+  readonly retainedIds?: readonly string[] | undefined;
+}
+
 export interface BotSidebarPrefs {
   readonly pinnedIds: readonly string[];
   readonly groups: readonly BotSidebarGroup[];
   readonly collapsedGroupIds: readonly string[];
   readonly lastReadAtByBotId: Readonly<Record<string, string>>;
   readonly lastConversationByKey: Readonly<Record<string, BotLastConversationRef>>;
+  readonly topSideTabsByKey: Readonly<Record<string, BotTopSideTabsPref>>;
   readonly unreadFlagIds: readonly string[];
   readonly filterMode: "all" | "unread";
   readonly baselineIso: string;
@@ -45,6 +51,7 @@ const DEFAULT_PREFS: BotSidebarPrefs = {
   collapsedGroupIds: [],
   lastReadAtByBotId: {},
   lastConversationByKey: {},
+  topSideTabsByKey: {},
   unreadFlagIds: [],
   filterMode: "all",
   baselineIso: new Date().toISOString(),
@@ -108,6 +115,21 @@ function normalizePrefs(parsed: unknown): BotSidebarPrefs {
       }
     }
   }
+  const topSideTabsByKey: Record<string, BotTopSideTabsPref> = {};
+  if (obj.topSideTabsByKey && typeof obj.topSideTabsByKey === "object") {
+    for (const [key, val] of Object.entries(obj.topSideTabsByKey)) {
+      if (!val || typeof val !== "object") continue;
+      const entry = val as Record<string, unknown>;
+      const hiddenIds = Array.isArray(entry.hiddenIds)
+        ? entry.hiddenIds.filter((v): v is string => typeof v === "string" && v.length > 0)
+        : [];
+      const retainedIds = Array.isArray(entry.retainedIds)
+        ? entry.retainedIds.filter((v): v is string => typeof v === "string" && v.length > 0)
+        : undefined;
+      topSideTabsByKey[key] =
+        retainedIds !== undefined ? { hiddenIds, retainedIds } : { hiddenIds };
+    }
+  }
   const unreadFlagIds = Array.isArray(obj.unreadFlagIds)
     ? obj.unreadFlagIds.filter((v): v is string => typeof v === "string")
     : [];
@@ -121,6 +143,7 @@ function normalizePrefs(parsed: unknown): BotSidebarPrefs {
     collapsedGroupIds,
     lastReadAtByBotId,
     lastConversationByKey,
+    topSideTabsByKey,
     unreadFlagIds,
     filterMode,
     baselineIso,
@@ -284,6 +307,78 @@ export function markBotRead(botId: string, timestamp?: string, conversationId?: 
 
 function botConversationMemoryKey(environmentId: string, botId: string): string {
   return `${environmentId}:${botId}`;
+}
+
+function arraysEqual(a: readonly string[] | undefined, b: readonly string[] | undefined) {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index] !== b[index]) return false;
+  }
+  return true;
+}
+
+export function setBotTopSideTabsClosed(
+  environmentId: string,
+  botId: string,
+  closedIds: readonly string[],
+  retainedIds: readonly string[],
+) {
+  if (closedIds.length === 0) return;
+  const key = botConversationMemoryKey(environmentId, botId);
+  writePrefs((prev) => {
+    const current = prev.topSideTabsByKey[key];
+    const nextHidden = Array.from(new Set([...(current?.hiddenIds ?? []), ...closedIds]));
+    const hiddenSet = new Set(nextHidden);
+    const nextRetained = Array.from(new Set(retainedIds)).filter((id) => !hiddenSet.has(id));
+    if (
+      current &&
+      arraysEqual(current.hiddenIds, nextHidden) &&
+      arraysEqual(current.retainedIds, nextRetained)
+    ) {
+      return prev;
+    }
+    return {
+      ...prev,
+      topSideTabsByKey: {
+        ...prev.topSideTabsByKey,
+        [key]: { hiddenIds: nextHidden, retainedIds: nextRetained },
+      },
+    };
+  });
+}
+
+export function reopenBotTopSideTab(environmentId: string, botId: string, sessionId: string) {
+  const storage = getStorage();
+  if (!storage?.getItem(STORAGE_KEY)) return;
+  const key = botConversationMemoryKey(environmentId, botId);
+  writePrefs((prev) => {
+    const current = prev.topSideTabsByKey[key];
+    if (!current) return prev;
+    const nextHidden = current.hiddenIds.filter((id) => id !== sessionId);
+    const nextRetained =
+      current.retainedIds !== undefined
+        ? current.retainedIds.includes(sessionId)
+          ? current.retainedIds
+          : [...current.retainedIds, sessionId]
+        : undefined;
+    if (
+      arraysEqual(current.hiddenIds, nextHidden) &&
+      arraysEqual(current.retainedIds, nextRetained)
+    ) {
+      return prev;
+    }
+    return {
+      ...prev,
+      topSideTabsByKey: {
+        ...prev.topSideTabsByKey,
+        [key]:
+          nextRetained !== undefined
+            ? { hiddenIds: nextHidden, retainedIds: nextRetained }
+            : { hiddenIds: nextHidden },
+      },
+    };
+  });
 }
 
 export function setBotLastConversation(

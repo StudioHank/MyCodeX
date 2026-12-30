@@ -42,6 +42,7 @@ import {
   unlockNotificationAudio,
 } from "../threadNotifications";
 import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
+import { reopenBotTopSideTab } from "./bots/botSidebarPrefs";
 import {
   createBotNotificationGate,
   isBotCollaborationArchived,
@@ -290,6 +291,7 @@ export function startThreadNotifications(
 
   const navigateForBotEvent = (event: BotNotificationEvent) => {
     if (event.kind === "direct") {
+      reopenBotTopSideTab(event.environmentId, event.botId, event.sessionId);
       void router.navigate({
         to: "/bots/$botId",
         params: { botId: event.botId },

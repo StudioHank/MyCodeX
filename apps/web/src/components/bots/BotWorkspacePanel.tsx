@@ -1,3 +1,4 @@
+import type { ContextMenuItem } from "@t3tools/contracts";
 import {
   DEFAULT_SERVER_SETTINGS,
   type BotChatMessage,
@@ -58,7 +59,9 @@ import type { ComposerFileAttachment, ComposerImageAttachment } from "../../comp
 import { composerRequiresModifier, type ComposerSubmissionIntent } from "../../composer-logic";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { isElectron } from "../../env";
+import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { readLocalApi } from "../../localApi";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useTheme } from "../../hooks/useTheme";
@@ -170,12 +173,15 @@ import {
   deriveBotCollaborationMinimapItems,
   deriveBotDirectMinimapItems,
   getBotConversationArchiveBlockReason,
+  getBotTopSideTabCloseDisabledState,
   isBotSessionEmpty,
+  planBotTopSideTabClose,
   selectBotTopSideSessions,
   sliceBotTimelineWindow,
   syncBotHistoryWindowState,
   type BotConversation,
   type BotHistoryWindowState,
+  type BotTopSideTabCloseAction,
 } from "./botConversations";
 import {
   botMentionsAsText,
@@ -185,7 +191,13 @@ import {
   useBotDirectory,
 } from "./botMentions";
 import { PauseBotConfirmDialog, usePauseBotAction } from "./PauseBotConfirmDialog";
-import { markBotRead, setBotLastConversation } from "./botSidebarPrefs";
+import {
+  markBotRead,
+  reopenBotTopSideTab,
+  setBotLastConversation,
+  setBotTopSideTabsClosed,
+  useBotSidebarPrefs,
+} from "./botSidebarPrefs";
 import { resolveBotGreeting, resolveBotStarterPrompts } from "./botTemplates";
 import { botUserBubbleStyle, buildBotUpsertInput, resolveBotAccentColor } from "./botTheme";
 
@@ -827,6 +839,10 @@ export function BotWorkspacePanel({
     readonly scrollTop: number;
   } | null>(null);
   const lastScrollContextRef = useRef<string>("");
+  const lastRouteSessionRef = useRef<{
+    readonly scopeKey: string;
+    readonly sessionId: BotSessionId | undefined;
+  } | null>(null);
   const dragDepthRef = useRef(0);
   const sendingUploadIds = useRef(new Set<string>());
   const stagedRef = useRef<{
@@ -875,6 +891,10 @@ export function BotWorkspacePanel({
   );
 
   const bot = bots.find((b) => b.id === botId);
+  const sidebarPrefs = useBotSidebarPrefs();
+  const topSideTabVisibility = primaryEnvironmentId
+    ? sidebarPrefs.topSideTabsByKey[`${primaryEnvironmentId}:${botId}`]
+    : undefined;
   const botDispatches = dispatches?.filter((dispatch) => dispatch.botId === botId) ?? [];
   const defaultSessionTitle = gt("主对话");
   const sessions = bot ? botDirectSessions(bot, defaultSessionTitle) : [];
@@ -905,11 +925,39 @@ export function BotWorkspacePanel({
   const collaboration =
     selectedConversation?.kind === "collaboration" ? selectedConversation : undefined;
   const isMainChatSelected = Boolean(activeSession && activeSession.id === mainSessionId);
+  const visibleSideSessions = selectBotTopSideSessions(
+    sideSessions,
+    [activeSession?.id, renamingSessionId],
+    undefined,
+    topSideTabVisibility,
+  );
   const showMainTab =
     Boolean(mainSessionId) &&
-    (sideSessions.length > 0 ||
+    (visibleSideSessions.length > 0 ||
       collaboration !== undefined ||
-      activeSession?.archivedAt !== undefined);
+      activeSession?.archivedAt !== undefined ||
+      (!isMainChatSelected && activeSession !== undefined));
+
+  const isRouteSideSession = Boolean(
+    sessionId && sessionId !== mainSessionId && sideSessions.some((entry) => entry.id === sessionId),
+  );
+  // oxlint-disable-next-line mxcode/no-unreasoned-state-sync -- reopen a closed side tab only when the route navigates to a different active side session
+  useEffect(() => {
+    const scopeKey = `${primaryEnvironmentId ?? ""}:${botId}`;
+    const prev = lastRouteSessionRef.current;
+    lastRouteSessionRef.current = { scopeKey, sessionId };
+    if (
+      !prev ||
+      prev.scopeKey !== scopeKey ||
+      !sessionId ||
+      prev.sessionId === sessionId ||
+      !primaryEnvironmentId ||
+      !isRouteSideSession
+    ) {
+      return;
+    }
+    reopenBotTopSideTab(primaryEnvironmentId, botId, sessionId);
+  }, [primaryEnvironmentId, botId, sessionId, isRouteSideSession]);
 
   const hasBot = Boolean(bot);
   const hasDispatches = dispatches !== undefined;
@@ -1736,6 +1784,7 @@ export function BotWorkspacePanel({
       input: { botId: bot.id },
     });
     if (result._tag === "Success") {
+      reopenBotTopSideTab(primaryEnvironmentId, bot.id, result.value.sessionId);
       selectConversation({ sessionId: result.value.sessionId });
       setRenamingSessionId(null);
     }
@@ -2368,10 +2417,47 @@ export function BotWorkspacePanel({
     if (scroller) forwardWheelToTimeline(event, scroller);
   };
 
-  const visibleSideSessions = selectBotTopSideSessions(sideSessions, [
-    activeSession?.id,
-    renamingSessionId,
-  ]);
+  const handleSideTabContextMenu = (
+    event: React.MouseEvent<HTMLElement>,
+    clickedSession: BotSession,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const api = readLocalApi();
+    if (!api) return;
+
+    const snapshotSessions = [...visibleSideSessions];
+    const disabled = getBotTopSideTabCloseDisabledState(snapshotSessions, clickedSession.id);
+    const items: ContextMenuItem<BotTopSideTabCloseAction>[] = [
+      { id: "close-all", label: gt("关闭全部"), disabled: disabled["close-all"] },
+      { id: "close-others", label: gt("关闭其他"), disabled: disabled["close-others"] },
+      { id: "close-left", label: gt("关闭左侧"), disabled: disabled["close-left"] },
+      { id: "close-right", label: gt("关闭右侧"), disabled: disabled["close-right"] },
+    ];
+    const position = { x: event.clientX, y: event.clientY };
+    const source = contextMenuSourceOf(event);
+
+    void api.contextMenu.show(items, position, source).then((action) => {
+      if (!action) return;
+      const plan = planBotTopSideTabClose(
+        snapshotSessions,
+        clickedSession.id,
+        activeSession?.id,
+        action,
+      );
+      if (plan.targetIds.length === 0) return;
+      setBotTopSideTabsClosed(primaryEnvironmentId, bot.id, plan.targetIds, plan.retainedIds);
+      if (renamingSessionId && plan.targetIds.includes(renamingSessionId)) {
+        setRenamingSessionId(null);
+      }
+      if (plan.closesActive) {
+        const nextSessionId = plan.fallbackSessionId ?? mainSessionId;
+        selectConversation(nextSessionId ? { sessionId: nextSessionId } : {});
+      }
+    });
+  };
+
   const hasVisibleHeaderTabs =
     Boolean(showMainTab && mainSessionId) ||
     visibleSideSessions.length > 0 ||
@@ -2493,6 +2579,7 @@ export function BotWorkspacePanel({
                   return (
                     <div
                       key={session.id}
+                      onContextMenu={(event) => handleSideTabContextMenu(event, session)}
                       className={cn(
                         "group/tab flex h-7.5 max-w-42 shrink-0 items-center gap-1.5 rounded-lg pr-1.5 pl-2.5 text-xs transition-colors [-webkit-app-region:no-drag]",
                         isSelected
@@ -2505,6 +2592,7 @@ export function BotWorkspacePanel({
                         aria-current={isSelected ? "page" : undefined}
                         onClick={() => selectConversation({ sessionId: session.id })}
                         onDoubleClick={() => handleStartRename(session)}
+                        onKeyDown={openContextMenuFromKeyboard}
                         className="truncate text-left focus-visible:outline-none"
                       >
                         {session.title}

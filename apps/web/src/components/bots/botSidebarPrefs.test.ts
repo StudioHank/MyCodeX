@@ -18,9 +18,11 @@ import {
   getBotUnreadCount,
   getBotUnreadCountsByConversationId,
   markBotRead,
+  reopenBotTopSideTab,
   resolveBotLastConversationSearch,
   resolveBotOpenConversationSearch,
   setBotLastConversation,
+  setBotTopSideTabsClosed,
   toggleBotPinned,
   toggleBotUnreadFlag,
 } from "./botSidebarPrefs";
@@ -388,6 +390,47 @@ describe("botSidebarPrefs", () => {
     expect(
       resolveBotLastConversationSearch("env_b", "bot_mem", archivedCollabList, deletedPrefs),
     ).toEqual({});
+
+    setItemSpy.mockRestore();
+  });
+
+  it("persists closed topbar side tabs per environment and bot, supports reopening, and skips no-op writes", () => {
+    const setItemSpy = vi.spyOn(globalThis.localStorage, "setItem");
+
+    // Reopening when no state exists is a no-op.
+    const beforeReopen = setItemSpy.mock.calls.length;
+    reopenBotTopSideTab("env_a", "bot_tabs", "sess_1");
+    expect(setItemSpy).toHaveBeenCalledTimes(beforeReopen);
+
+    setBotTopSideTabsClosed("env_a", "bot_tabs", ["sess_2", "sess_3"], ["sess_1"]);
+    const afterClose = JSON.parse(globalThis.localStorage.getItem("mxcode:bot-sidebar-prefs:v1")!);
+    expect(afterClose.topSideTabsByKey["env_a:bot_tabs"]).toEqual({
+      hiddenIds: ["sess_2", "sess_3"],
+      retainedIds: ["sess_1"],
+    });
+    expect(afterClose.topSideTabsByKey["env_b:bot_tabs"]).toBeUndefined();
+
+    // Closing the same IDs with identical retainedIds skips redundant writes.
+    const writesAfterClose = setItemSpy.mock.calls.length;
+    setBotTopSideTabsClosed("env_a", "bot_tabs", ["sess_2"], ["sess_1"]);
+    expect(setItemSpy).toHaveBeenCalledTimes(writesAfterClose);
+
+    reopenBotTopSideTab("env_a", "bot_tabs", "sess_2");
+    const afterReopen = JSON.parse(globalThis.localStorage.getItem("mxcode:bot-sidebar-prefs:v1")!);
+    expect(afterReopen.topSideTabsByKey["env_a:bot_tabs"]).toEqual({
+      hiddenIds: ["sess_3"],
+      retainedIds: ["sess_1", "sess_2"],
+    });
+
+    // Closing all preserves previously closed IDs and clears retainedIds.
+    setBotTopSideTabsClosed("env_a", "bot_tabs", ["sess_1", "sess_2"], []);
+    const afterCloseAll = JSON.parse(
+      globalThis.localStorage.getItem("mxcode:bot-sidebar-prefs:v1")!,
+    );
+    expect(afterCloseAll.topSideTabsByKey["env_a:bot_tabs"]).toEqual({
+      hiddenIds: ["sess_3", "sess_1", "sess_2"],
+      retainedIds: [],
+    });
 
     setItemSpy.mockRestore();
   });

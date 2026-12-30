@@ -18,10 +18,13 @@ import {
   deriveBotCollaborationMinimapItems,
   deriveBotDirectMinimapItems,
   getBotConversationArchiveBlockReason,
+  getBotTopSideTabCloseDisabledState,
+  getBotTopSideTabCloseTargets,
   isBotConversationRunning,
   isBotSessionEmpty,
   matchesBotConversationQuery,
   partitionBotSidebarConversations,
+  planBotTopSideTabClose,
   selectBotBatchArchivableConversations,
   selectBotTopSideSessions,
   sliceBotTimelineWindow,
@@ -227,6 +230,101 @@ describe("selectBotTopSideSessions", () => {
       "sess_5",
       "sess_2",
     ]);
+  });
+
+  it("prevents unshown older sessions from backfilling and preserves retained order after closing tabs", () => {
+    const sides = Array.from({ length: 8 }, (_, i) =>
+      makeSession(`sess_${i + 1}`, `支线 ${i + 1}`, i + 1, i + 10),
+    );
+    const initial = selectBotTopSideSessions(sides, [BotSessionId.make("sess_2")]);
+    expect(initial.map((s) => s.id)).toEqual(["sess_8", "sess_7", "sess_6", "sess_5", "sess_2"]);
+
+    // Closing the pinned older tab must not let unshown sess_4 backfill, and must keep order.
+    const afterClosePinned = selectBotTopSideSessions(sides, [BotSessionId.make("sess_8")], 5, {
+      hiddenIds: ["sess_2"],
+      retainedIds: ["sess_8", "sess_7", "sess_6", "sess_5"],
+    });
+    expect(afterClosePinned.map((s) => s.id)).toEqual(["sess_8", "sess_7", "sess_6", "sess_5"]);
+
+    // Closing all visible tabs leaves zero tabs even when unshown older sessions exist.
+    const afterCloseAll = selectBotTopSideSessions(sides, [undefined], 5, {
+      hiddenIds: ["sess_8", "sess_7", "sess_6", "sess_5", "sess_2"],
+      retainedIds: [],
+    });
+    expect(afterCloseAll).toEqual([]);
+
+    // Reopening a single closed tab brings back only that tab without backfilling others.
+    const afterReopenOne = selectBotTopSideSessions(sides, [BotSessionId.make("sess_7")], 5, {
+      hiddenIds: ["sess_8", "sess_6", "sess_5", "sess_2"],
+      retainedIds: ["sess_7"],
+    });
+    expect(afterReopenOne.map((s) => s.id)).toEqual(["sess_7"]);
+  });
+
+  it("computes close targets, disabled states, and active fallback from the snapshot order", () => {
+    const a = makeSession("sess_a", "A", 1, 1);
+    const b = makeSession("sess_b", "B", 2, 2);
+    const c = makeSession("sess_c", "C", 3, 3);
+    const order = [a, b, c];
+
+    expect(getBotTopSideTabCloseTargets(order, b.id, "close-all")).toEqual([a.id, b.id, c.id]);
+    expect(getBotTopSideTabCloseTargets(order, b.id, "close-others")).toEqual([a.id, c.id]);
+    expect(getBotTopSideTabCloseTargets(order, b.id, "close-left")).toEqual([a.id]);
+    expect(getBotTopSideTabCloseTargets(order, b.id, "close-right")).toEqual([c.id]);
+
+    expect(getBotTopSideTabCloseDisabledState([a], a.id)).toEqual({
+      "close-all": false,
+      "close-others": true,
+      "close-left": true,
+      "close-right": true,
+    });
+    expect(getBotTopSideTabCloseDisabledState(order, a.id)).toEqual({
+      "close-all": false,
+      "close-others": false,
+      "close-left": true,
+      "close-right": false,
+    });
+    expect(getBotTopSideTabCloseDisabledState(order, c.id)).toEqual({
+      "close-all": false,
+      "close-others": false,
+      "close-left": false,
+      "close-right": true,
+    });
+
+    // Right-clicking non-active B while on A:
+    expect(planBotTopSideTabClose(order, b.id, a.id, "close-right")).toEqual({
+      targetIds: [c.id],
+      retainedIds: [a.id, b.id],
+      closesActive: false,
+      fallbackSessionId: undefined,
+    });
+    expect(planBotTopSideTabClose(order, b.id, a.id, "close-left")).toEqual({
+      targetIds: [a.id],
+      retainedIds: [b.id, c.id],
+      closesActive: true,
+      fallbackSessionId: b.id,
+    });
+    expect(planBotTopSideTabClose(order, b.id, a.id, "close-others")).toEqual({
+      targetIds: [a.id, c.id],
+      retainedIds: [b.id],
+      closesActive: true,
+      fallbackSessionId: b.id,
+    });
+    expect(planBotTopSideTabClose(order, b.id, a.id, "close-all")).toEqual({
+      targetIds: [a.id, b.id, c.id],
+      retainedIds: [],
+      closesActive: true,
+      fallbackSessionId: undefined,
+    });
+    // Viewing main chat (not in visible side tabs) never switches pages.
+    expect(
+      planBotTopSideTabClose(order, b.id, BotSessionId.make("sess_main"), "close-all"),
+    ).toEqual({
+      targetIds: [a.id, b.id, c.id],
+      retainedIds: [],
+      closesActive: false,
+      fallbackSessionId: undefined,
+    });
   });
 });
 

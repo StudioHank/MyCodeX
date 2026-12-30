@@ -72,6 +72,7 @@ import {
   getBotUnreadCountsByConversationId,
   getBotUnreadCount,
   markBotRead,
+  reopenBotTopSideTab,
   setBotLastConversation,
   setBotSidebarFilterMode,
   toggleBotGroupCollapsed,
@@ -607,6 +608,9 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
         }
         onOpenConversation={(entry) => {
           if (!botConversationArchived(entry)) {
+            if (entry.kind === "direct") {
+              reopenBotTopSideTab(environmentId, bot.id, entry.id);
+            }
             setBotLastConversation(
               environmentId,
               bot.id,
@@ -653,6 +657,7 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
             input: { botId: bot.id },
           });
           if (result._tag === "Success") {
+            reopenBotTopSideTab(environmentId, bot.id, result.value.sessionId);
             setBotLastConversation(environmentId, bot.id, {
               kind: "direct",
               sessionId: result.value.sessionId,

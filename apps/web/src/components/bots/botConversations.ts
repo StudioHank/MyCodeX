@@ -200,6 +200,16 @@ export function isBotConversationRunning(entry: BotConversation): boolean {
     : entry.dispatches.some((dispatch) => dispatch.status === "running");
 }
 
+export function isBotConversationStalled(entry: BotConversation): boolean {
+  return entry.kind === "direct"
+    ? entry.session.messages.some(
+        (message) => message.status === "running" && Boolean(message.stalledSince),
+      )
+    : entry.dispatches.some(
+        (dispatch) => dispatch.status === "running" && Boolean(dispatch.stalledSince),
+      );
+}
+
 export type BotConversationArchiveBlockReason =
   | "main"
   | "running"
@@ -292,16 +302,31 @@ export function partitionBotSidebarConversations(
   };
 }
 
-export function selectBotTopSideSessions(
+export interface BotTopSideTabVisibility {
+  readonly hiddenIds: readonly string[];
+  // Present after a tab-close action so previously unshown older tabs do not automatically backfill.
+  readonly retainedIds?: readonly string[] | undefined;
+}
+
+export type BotTopSideTabCloseAction = "close-all" | "close-others" | "close-left" | "close-right";
+
+export interface BotTopSideTabClosePlan {
+  readonly targetIds: readonly BotSessionId[];
+  readonly retainedIds: readonly BotSessionId[];
+  readonly closesActive: boolean;
+  readonly fallbackSessionId: BotSessionId | undefined;
+}
+
+function selectBotTopSideSessionsUnfiltered(
   sideSessions: readonly BotSession[],
   pinnedIds: ReadonlyArray<BotSessionId | null | undefined>,
-  maxTabs = BOT_TOP_SIDE_TAB_LIMIT,
+  maxTabs: number,
 ): readonly BotSession[] {
   if (sideSessions.length <= maxTabs) {
     return sideSessions;
   }
 
-  const recent = sideSessions.toSorted(
+  const recent = [...sideSessions].sort(
     (a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.createdAt.localeCompare(a.createdAt),
   );
   const base = recent.slice(0, maxTabs);
@@ -326,6 +351,104 @@ export function selectBotTopSideSessions(
     .filter((session) => !seenExtra.has(session.id))
     .slice(0, Math.max(0, maxTabs - extraPinned.length));
   return [...keptRecent, ...extraPinned];
+}
+
+export function selectBotTopSideSessions(
+  sideSessions: readonly BotSession[],
+  pinnedIds: ReadonlyArray<BotSessionId | null | undefined>,
+  maxTabs = BOT_TOP_SIDE_TAB_LIMIT,
+  visibility?: BotTopSideTabVisibility,
+): readonly BotSession[] {
+  if (!visibility) {
+    return selectBotTopSideSessionsUnfiltered(sideSessions, pinnedIds, maxTabs);
+  }
+  const hiddenSet = new Set(visibility.hiddenIds);
+  const allowedSet = visibility.retainedIds ? new Set(visibility.retainedIds) : null;
+  const eligible = sideSessions.filter(
+    (session) => !hiddenSet.has(session.id) && (allowedSet === null || allowedSet.has(session.id)),
+  );
+  if (visibility.retainedIds && eligible.length <= maxTabs) {
+    const retainedOrder = new Map(visibility.retainedIds.map((id, index) => [id, index]));
+    return [...eligible].sort(
+      (a, b) =>
+        (retainedOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+        (retainedOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+    );
+  }
+  return selectBotTopSideSessionsUnfiltered(eligible, pinnedIds, maxTabs);
+}
+
+export function getBotTopSideTabCloseTargets(
+  visibleSessions: readonly BotSession[],
+  clickedSessionId: BotSessionId,
+  action: BotTopSideTabCloseAction,
+): readonly BotSessionId[] {
+  const clickedIndex = visibleSessions.findIndex((session) => session.id === clickedSessionId);
+  if (clickedIndex < 0) return [];
+  switch (action) {
+    case "close-all":
+      return visibleSessions.map((session) => session.id);
+    case "close-others":
+      return visibleSessions
+        .filter((session) => session.id !== clickedSessionId)
+        .map((session) => session.id);
+    case "close-left":
+      return visibleSessions.slice(0, clickedIndex).map((session) => session.id);
+    case "close-right":
+      return visibleSessions.slice(clickedIndex + 1).map((session) => session.id);
+  }
+}
+
+export function getBotTopSideTabCloseDisabledState(
+  visibleSessions: readonly BotSession[],
+  clickedSessionId: BotSessionId,
+): Readonly<Record<BotTopSideTabCloseAction, boolean>> {
+  return {
+    "close-all":
+      getBotTopSideTabCloseTargets(visibleSessions, clickedSessionId, "close-all").length === 0,
+    "close-others":
+      getBotTopSideTabCloseTargets(visibleSessions, clickedSessionId, "close-others").length === 0,
+    "close-left":
+      getBotTopSideTabCloseTargets(visibleSessions, clickedSessionId, "close-left").length === 0,
+    "close-right":
+      getBotTopSideTabCloseTargets(visibleSessions, clickedSessionId, "close-right").length === 0,
+  };
+}
+
+export function planBotTopSideTabClose(
+  visibleSessions: readonly BotSession[],
+  clickedSessionId: BotSessionId,
+  activeSessionId: BotSessionId | undefined,
+  action: BotTopSideTabCloseAction,
+): BotTopSideTabClosePlan {
+  const targetIds = getBotTopSideTabCloseTargets(visibleSessions, clickedSessionId, action);
+  const targetSet = new Set(targetIds);
+  const retainedSessions = visibleSessions.filter((session) => !targetSet.has(session.id));
+  const retainedIds = retainedSessions.map((session) => session.id);
+  const closesActive = activeSessionId !== undefined && targetSet.has(activeSessionId);
+
+  if (!closesActive) {
+    return { targetIds, retainedIds, closesActive: false, fallbackSessionId: undefined };
+  }
+  if (retainedSessions.length === 0) {
+    return { targetIds, retainedIds, closesActive: true, fallbackSessionId: undefined };
+  }
+  if (!targetSet.has(clickedSessionId)) {
+    return { targetIds, retainedIds, closesActive: true, fallbackSessionId: clickedSessionId };
+  }
+  const activeIndex = visibleSessions.findIndex((session) => session.id === activeSessionId);
+  const rightRetained = visibleSessions
+    .slice(activeIndex + 1)
+    .find((session) => !targetSet.has(session.id));
+  const leftRetained = visibleSessions
+    .slice(0, activeIndex)
+    .findLast((session) => !targetSet.has(session.id));
+  return {
+    targetIds,
+    retainedIds,
+    closesActive: true,
+    fallbackSessionId: rightRetained?.id ?? leftRetained?.id,
+  };
 }
 
 export function matchesBotConversationQuery(

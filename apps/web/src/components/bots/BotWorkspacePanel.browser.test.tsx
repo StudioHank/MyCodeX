@@ -1608,6 +1608,354 @@ it("splits header inspector toggle from the on-demand main tab and remembers act
     .toEqual({ kind: "direct", sessionId: "sess_main" });
 });
 
+it("shows side tab close context menu on Web, blocks native edit menu, handles non-current and snapshot order without backfill, and supports Desktop bridge", async () => {
+  using _scope = createProfileScope({ canArchive: true });
+  await page.viewport(1280, 720);
+  globalThis.localStorage.removeItem("mxcode:bot-sidebar-prefs:v1");
+  mockDeleteSession.mockClear();
+  mockSetConversationArchived.mockClear();
+  mockInterruptSession.mockClear();
+  mockNavigate.mockClear();
+
+  const ts = IsoDateTime.make("2026-12-30T01:00:00.000Z");
+  const main = makeTestSession("sess_main", "主对话", 0, []);
+  const s1 = makeTestSession("sess_s1", "支线一", 1, [
+    { id: "m_s1", role: "user", sender: "我", text: "一", createdAt: ts },
+  ]);
+  const s2 = makeTestSession("sess_s2", "支线二", 2, [
+    { id: "m_s2", role: "bot", sender: "Alam", text: "执行中", status: "running", createdAt: ts },
+  ]);
+  const s3 = makeTestSession("sess_s3", "支线三", 3, [
+    { id: "m_s3", role: "user", sender: "我", text: "三", createdAt: ts },
+  ]);
+
+  mockDirectory.mockReturnValue({
+    bots: [{ ...makeBot([]), sessions: [main, s1, s2, s3] }],
+    dispatches: [],
+  });
+
+  await using screen = await render(
+    <SidebarProvider>
+      <BotWorkspacePanel
+        botId={BOT_ID}
+        environmentId={ENV_ID}
+        sessionId={BotSessionId.make("sess_s1")}
+      />
+    </SidebarProvider>,
+  );
+
+  // Type a draft that must survive closing tabs.
+  const editor = screen.container.querySelector('[contenteditable="true"]') as HTMLElement | null;
+  expect(editor).not.toBeNull();
+  await userEvent.click(editor!);
+  await userEvent.keyboard("未发送草稿");
+
+  const dispatchContextMenu = (target: Element) => {
+    const rect = target.getBoundingClientRect();
+    const event = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+    });
+    target.dispatchEvent(event);
+    return event;
+  };
+
+  // Main tab does NOT open the close menu.
+  const mainTab = screen.getByRole("button", { name: "主对话" }).element();
+  const mainEvent = dispatchContextMenu(mainTab);
+  expect(mainEvent.defaultPrevented).toBe(false);
+
+  // Right-clicking leftmost side tab disables only 关闭左侧.
+  const s1Tab = screen.getByRole("button", { name: "支线一" }).element();
+  const s1Event = dispatchContextMenu(s1Tab);
+  expect(s1Event.defaultPrevented).toBe(true);
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  const leftItems = Array.from(document.querySelectorAll('[role="menu"] [role="menuitem"]'));
+  expect(leftItems.map((el) => el.textContent?.trim())).toEqual([
+    "关闭全部",
+    "关闭其他",
+    "关闭左侧",
+    "关闭右侧",
+  ]);
+  expect(leftItems.map((el) => (el as HTMLButtonElement).disabled)).toEqual([
+    false,
+    false,
+    true,
+    false,
+  ]);
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull();
+
+  // Right-click non-current 支线二 while viewing 支线一 and choose 关闭右侧 -> closes only 支线三, stays on 支线一.
+  const s2Tab = screen.getByRole("button", { name: "支线二" }).element();
+  const s2Event = dispatchContextMenu(s2Tab);
+  expect(s2Event.defaultPrevented).toBe(true);
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  await userEvent.click(page.getByRole("menuitem", { name: "关闭右侧" }));
+  await expect
+    .poll(() => screen.container.querySelector("header")?.textContent)
+    .not.toContain("支线三");
+  expect(screen.container.querySelector("header")?.textContent).toContain("支线一");
+  expect(screen.container.querySelector("header")?.textContent).toContain("支线二");
+  expect(mockNavigate).not.toHaveBeenCalled();
+  expect(mockSetConversationArchived).not.toHaveBeenCalled();
+  expect(mockDeleteSession).not.toHaveBeenCalled();
+  expect(mockInterruptSession).not.toHaveBeenCalled();
+  expect(editor?.textContent).toContain("未发送草稿");
+
+  // Reopen 支线三 through route transition (simulating sidebar reopen).
+  await screen.rerender(
+    <SidebarProvider>
+      <BotWorkspacePanel
+        botId={BOT_ID}
+        environmentId={ENV_ID}
+        sessionId={BotSessionId.make("sess_s3")}
+      />
+    </SidebarProvider>,
+  );
+  await expect
+    .poll(() => screen.container.querySelector("header")?.textContent)
+    .toContain("支线三");
+
+  // Right-click non-current 支线二 while viewing 支线三 and choose 关闭左侧 -> closes 支线一, keeps current 支线三.
+  // Then verify Desktop bridge path + snapshot ordering when live order changes while popup is open.
+  const previousDesktopBridge = window.desktopBridge;
+  let capturedItems: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly disabled?: boolean;
+  }> = [];
+  const resolveMenu = Promise.withResolvers<string | null>();
+  window.desktopBridge = {
+    ...(previousDesktopBridge ?? ({} as NonNullable<typeof window.desktopBridge>)),
+    showContextMenu: vi.fn(async (items) => {
+      capturedItems = items;
+      return resolveMenu.promise;
+    }),
+  } as NonNullable<typeof window.desktopBridge>;
+  try {
+    const s2TabDesktop = screen.getByRole("button", { name: "支线二" }).element();
+    const desktopEvent = dispatchContextMenu(s2TabDesktop);
+    expect(desktopEvent.defaultPrevented).toBe(true);
+    await expect.poll(() => capturedItems.length).toBe(4);
+    expect(capturedItems.map(({ id, label, disabled }) => ({ id, label, disabled }))).toEqual([
+      { id: "close-all", label: "关闭全部", disabled: false },
+      { id: "close-others", label: "关闭其他", disabled: false },
+      { id: "close-left", label: "关闭左侧", disabled: false },
+      { id: "close-right", label: "关闭右侧", disabled: false },
+    ]);
+
+    // Close others around non-current 支线二 -> switches active 支线三 to retained 支线二 without deleting/archiving/interrupting.
+    resolveMenu.resolve("close-others");
+    await expect
+      .poll(() => mockNavigate)
+      .toHaveBeenCalledWith({
+        to: "/bots/$botId",
+        params: { botId: BOT_ID },
+        search: { environmentId: ENV_ID, sessionId: BotSessionId.make("sess_s2") },
+      });
+    await expect
+      .poll(() => screen.container.querySelector("header")?.textContent)
+      .not.toContain("支线一");
+    expect(screen.container.querySelector("header")?.textContent).not.toContain("支线三");
+    expect(screen.container.querySelector("header")?.textContent).toContain("支线二");
+    expect(mockSetConversationArchived).not.toHaveBeenCalled();
+    expect(mockDeleteSession).not.toHaveBeenCalled();
+    expect(mockInterruptSession).not.toHaveBeenCalled();
+    expect(editor?.textContent).toContain("未发送草稿");
+  } finally {
+    if (previousDesktopBridge) {
+      window.desktopBridge = previousDesktopBridge;
+    } else {
+      delete window.desktopBridge;
+    }
+  }
+
+  // With only 支线二 remaining, only 关闭全部 is enabled; closing it switches to 主对话 cleanly.
+  await screen.rerender(
+    <SidebarProvider>
+      <BotWorkspacePanel
+        botId={BOT_ID}
+        environmentId={ENV_ID}
+        sessionId={BotSessionId.make("sess_s2")}
+      />
+    </SidebarProvider>,
+  );
+  mockNavigate.mockClear();
+  const soleTab = screen.getByRole("button", { name: "支线二" }).element();
+  dispatchContextMenu(soleTab);
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  const soleItems = Array.from(document.querySelectorAll('[role="menu"] [role="menuitem"]'));
+  expect(soleItems.map((el) => (el as HTMLButtonElement).disabled)).toEqual([
+    false,
+    true,
+    true,
+    true,
+  ]);
+  await userEvent.click(page.getByRole("menuitem", { name: "关闭全部" }));
+  await expect
+    .poll(() => mockNavigate)
+    .toHaveBeenCalledWith({
+      to: "/bots/$botId",
+      params: { botId: BOT_ID },
+      search: { environmentId: ENV_ID, sessionId: SESSION_ID },
+    });
+  await expect
+    .poll(() => screen.container.querySelector("header")?.textContent)
+    .not.toContain("支线二");
+  expect(mockSetConversationArchived).not.toHaveBeenCalled();
+  expect(mockDeleteSession).not.toHaveBeenCalled();
+  expect(mockInterruptSession).not.toHaveBeenCalled();
+  expect(editor?.textContent).toContain("未发送草稿");
+});
+
+it("does not let unshown older side tabs backfill after closing visible tabs", async () => {
+  using _scope = createProfileScope({ canArchive: true });
+  await page.viewport(1280, 720);
+  globalThis.localStorage.removeItem("mxcode:bot-sidebar-prefs:v1");
+  mockNavigate.mockClear();
+
+  const main = makeTestSession("sess_main", "主对话", 0, []);
+  const sides = Array.from({ length: 7 }, (_, i) => {
+    const num = i + 1;
+    const pad = String(num).padStart(2, "0");
+    return {
+      ...makeTestSession(`sess_cap_${num}`, `支线${num}`, num, []),
+      updatedAt: IsoDateTime.make(`2026-12-24T10:${pad}:00.000Z`),
+    };
+  });
+
+  mockDirectory.mockReturnValue({
+    bots: [{ ...makeBot([]), sessions: [main, ...sides] }],
+    dispatches: [],
+  });
+
+  // Pin oldest 支线1 as active so topbar shows [支线7, 支线6, 支线5, 支线4, 支线1]; 支线3 and 支线2 are unshown.
+  await using screen = await render(
+    <SidebarProvider>
+      <BotWorkspacePanel
+        botId={BOT_ID}
+        environmentId={ENV_ID}
+        sessionId={BotSessionId.make("sess_cap_1")}
+      />
+    </SidebarProvider>,
+  );
+
+  const headerTextBefore = screen.container.querySelector("header")?.textContent ?? "";
+  expect(headerTextBefore).toContain("支线7");
+  expect(headerTextBefore).toContain("支线1");
+  expect(headerTextBefore).not.toContain("支线3");
+  expect(headerTextBefore).not.toContain("支线2");
+
+  // Snapshot order test: close 支线1 (active pinned old tab) via 关闭全部.
+  const tab1 = screen.getByRole("button", { name: "支线1" }).element();
+  const rect = tab1.getBoundingClientRect();
+  tab1.dispatchEvent(
+    new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+    }),
+  );
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  await userEvent.click(page.getByRole("menuitem", { name: "关闭全部" }));
+  await expect
+    .poll(() => mockNavigate)
+    .toHaveBeenCalledWith({
+      to: "/bots/$botId",
+      params: { botId: BOT_ID },
+      search: { environmentId: ENV_ID, sessionId: SESSION_ID },
+    });
+
+  // Simulate router switching to 主对话: neither 支线3 nor 支线2 may backfill into the topbar.
+  await screen.rerender(
+    <SidebarProvider>
+      <BotWorkspacePanel botId={BOT_ID} environmentId={ENV_ID} sessionId={SESSION_ID} />
+    </SidebarProvider>,
+  );
+  const headerTextAfter = screen.container.querySelector("header")?.textContent ?? "";
+  for (let i = 1; i <= 7; i += 1) {
+    expect(headerTextAfter).not.toContain(`支线${i}`);
+  }
+  expect(headerTextAfter).not.toContain("主对话");
+});
+
+it("uses the tab order captured at right-click even if live sessions reorder before menu selection", async () => {
+  using _scope = createProfileScope({ canArchive: true });
+  await page.viewport(1280, 720);
+  globalThis.localStorage.removeItem("mxcode:bot-sidebar-prefs:v1");
+  mockNavigate.mockClear();
+
+  const main = makeTestSession("sess_main", "主对话", 0, []);
+  const sA = makeTestSession("sess_ord_a", "标签A", 1, []);
+  const sB = makeTestSession("sess_ord_b", "标签B", 2, []);
+  const sC = makeTestSession("sess_ord_c", "标签C", 3, []);
+
+  mockDirectory.mockReturnValue({
+    bots: [{ ...makeBot([]), sessions: [main, sA, sB, sC] }],
+    dispatches: [],
+  });
+
+  await using screen = await render(
+    <SidebarProvider>
+      <BotWorkspacePanel
+        botId={BOT_ID}
+        environmentId={ENV_ID}
+        sessionId={BotSessionId.make("sess_ord_a")}
+      />
+    </SidebarProvider>,
+  );
+
+  // Right-click 标签B while order is [标签A, 标签B, 标签C] -> 右侧 is 标签C.
+  const tabB = screen.getByRole("button", { name: "标签B" }).element();
+  const rect = tabB.getBoundingClientRect();
+  tabB.dispatchEvent(
+    new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+    }),
+  );
+  await expect.element(page.getByRole("menu")).toBeVisible();
+
+  // Reorder live sessions while the menu is open: [标签C, 标签A, 标签B].
+  mockDirectory.mockReturnValue({
+    bots: [
+      {
+        ...makeBot([]),
+        sessions: [
+          main,
+          { ...sC, createdAt: IsoDateTime.make("2026-12-24T09:00:30.000Z") },
+          sA,
+          sB,
+        ],
+      },
+    ],
+    dispatches: [],
+  });
+  await screen.rerender(
+    <SidebarProvider>
+      <BotWorkspacePanel
+        botId={BOT_ID}
+        environmentId={ENV_ID}
+        sessionId={BotSessionId.make("sess_ord_a")}
+      />
+    </SidebarProvider>,
+  );
+
+  // Clicking 关闭右侧 must still close 标签C from the snapshot captured at right-click time.
+  await userEvent.click(page.getByRole("menuitem", { name: "关闭右侧" }));
+  await expect
+    .poll(() => screen.container.querySelector("header")?.textContent)
+    .not.toContain("标签C");
+  expect(screen.container.querySelector("header")?.textContent).toContain("标签A");
+  expect(screen.container.querySelector("header")?.textContent).toContain("标签B");
+});
+
 it("renders queued system callbacks distinctly without edit, preserves order alongside user drafts, and skips system callbacks on ArrowUp edit", async () => {
   using _scope = createProfileScope();
   const nowIso = IsoDateTime.make("2026-12-25T09:00:00.000Z");
