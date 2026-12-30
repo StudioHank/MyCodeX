@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { classifyToolActivity, dynamicToolSurface, mergeToolActivityData } from "./toolActivity.ts";
+import {
+  classifyToolActivity,
+  dynamicToolBrowserTarget,
+  dynamicToolSurface,
+  dynamicToolTitle,
+  mergeToolActivityData,
+} from "./toolActivity.ts";
 
 describe("toolActivity", () => {
   it("classifies from kind and toolName without sniffing titles", () => {
@@ -44,5 +50,16 @@ describe("toolActivity", () => {
       expect(dynamicToolSurface(name, { code: "await fs.readFile(path);" })).toBeUndefined();
     }
     expect(dynamicToolSurface("github.js", { code: "await sky.click(app);" })).toBeUndefined();
+  });
+
+  it("recognizes browser-plugin REPL calls and Chrome target before result metadata exists", () => {
+    const chromeCode =
+      'const agent = await setupBrowserRuntime(); const chrome = (await agent.browsers.list()).find(b => b.family === "chrome");';
+    expect(dynamicToolSurface("node_repl.js", { code: chromeCode })).toBe("browser");
+    expect(dynamicToolBrowserTarget("node_repl.js", { code: chromeCode })).toBe("chrome");
+    expect(dynamicToolTitle("node_repl.js", { code: chromeCode })).toBe("Browser");
+    expect(
+      dynamicToolTitle("node_repl.js", { code: chromeCode, title: "Opening Baidu in Chrome" }),
+    ).toBe("Opening Baidu in Chrome");
   });
 });

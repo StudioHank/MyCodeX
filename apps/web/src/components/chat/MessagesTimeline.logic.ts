@@ -65,6 +65,7 @@ import {
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
+import { turnItemOutputImages } from "@t3tools/client-runtime/work-log/item-detail";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { mcpAppReferencesEqual, type McpAppReference } from "@t3tools/shared/mcpApp";
@@ -616,6 +617,13 @@ type MessagesTimelineRowContent =
       images: ReadonlyArray<ViewedImage>;
     }
   | {
+      /** Screenshots emitted by browser or computer-use tools in the collapsed group above. */
+      kind: "tool-output-images";
+      id: string;
+      createdAt: string;
+      images: ReturnType<typeof turnItemOutputImages>;
+    }
+  | {
       kind: "turn-fold";
       deferredWorkItemIds?: ReadonlyArray<string>;
       id: string;
@@ -733,6 +741,25 @@ function expandedWorkGroupRow(
     groupedEntries,
     isExpandedToolGroup: true,
   };
+}
+
+const MAX_COLLAPSED_GROUP_TOOL_OUTPUT_IMAGES = 4;
+
+function surfaceToolOutputImagesRows(
+  groupId: string,
+  createdAt: string,
+  groupedEntries: ReadonlyArray<WorkLogEntry>,
+): Array<Extract<MessagesTimelineRow, { kind: "tool-output-images" }>> {
+  const images = groupedEntries.flatMap((entry) => {
+    if (entry.toolSurface !== "browser" && entry.toolSurface !== "computer") return [];
+    const item = entry.projectedItem?.item;
+    return item?.type === "dynamic_tool" ? turnItemOutputImages(item) : [];
+  });
+  if (images.length === 0) return [];
+  const latest = images.slice(-MAX_COLLAPSED_GROUP_TOOL_OUTPUT_IMAGES);
+  return [
+    { kind: "tool-output-images", id: `${groupId}:tool-output-images`, createdAt, images: latest },
+  ];
 }
 
 function viewedImagesRows(
@@ -1972,6 +1999,14 @@ export function deriveMessagesTimelineRows(
           activeWorkRow.groupedEntries,
         ),
       );
+    } else {
+      nextRows.push(
+        ...surfaceToolOutputImagesRows(
+          activeWorkRow.groupId,
+          activeWorkRow.createdAt,
+          activeWorkRow.groupedEntries,
+        ),
+      );
     }
     nextRows.push(
       ...viewedImagesRows(
@@ -2260,6 +2295,14 @@ export function deriveMessagesTimelineRows(
           if (expanded) {
             nextRows.push(
               expandedWorkGroupRow(groupId, timelineEntry.createdAt, visibleGroupedEntries),
+            );
+          } else {
+            nextRows.push(
+              ...surfaceToolOutputImagesRows(
+                groupId,
+                timelineEntry.createdAt,
+                visibleGroupedEntries,
+              ),
             );
           }
         }
@@ -2907,6 +2950,20 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.images.every(
           (image, index) =>
             image.path === bv.images[index]?.path && image.pending === bv.images[index]?.pending,
+        )
+      );
+    }
+
+    case "tool-output-images": {
+      const bt = b as typeof a;
+      return (
+        a.createdAt === bt.createdAt &&
+        a.images.length === bt.images.length &&
+        a.images.every(
+          (image, index) =>
+            image.threadId === bt.images[index]?.threadId &&
+            image.itemId === bt.images[index]?.itemId &&
+            image.index === bt.images[index]?.index,
         )
       );
     }

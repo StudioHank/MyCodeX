@@ -4,6 +4,7 @@ import {
   NodeId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
   TurnItemId,
@@ -2547,6 +2548,79 @@ describe("deriveMessagesTimelineRows", () => {
     // A settled turn's fold keeps hiding its work, images included, until it is opened.
     expect(viewedImages(true)).toEqual([]);
     expect(viewedImages(true, new Set([runId]))).toEqual([{ after: "work-toggle", paths }]);
+  });
+
+  it("shows browser and computer-use tool screenshots while collapsed in live and settled groups", () => {
+    const threadId = ThreadId.make("surface-images-thread");
+    const runId = RunId.make("surface-images-run");
+    const at = (second: number) => DateTime.makeUnsafe(Date.UTC(2026, 0, 1, 0, 0, second));
+    const toolEntry = (index: number) => {
+      const itemId = TurnItemId.make(`item-${index}`);
+      const timestamp = at(index);
+      const item = {
+        id: itemId,
+        threadId,
+        runId,
+        nodeId: NodeId.make(`node-${index}`),
+        providerThreadId: ProviderThreadId.make("provider-thread"),
+        providerTurnId: ProviderTurnId.make("provider-turn"),
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: index,
+        type: "dynamic_tool" as const,
+        toolName: "node_repl.js",
+        title: `Step ${index}`,
+        input: { code: "await setupBrowserRuntime();", title: `Step ${index}` },
+        outputOmitted: true,
+        outputImageCount: 1,
+        status: "completed" as const,
+        startedAt: timestamp,
+        completedAt: timestamp,
+        updatedAt: timestamp,
+      };
+      return {
+        id: itemId,
+        kind: "work" as const,
+        createdAt: DateTime.formatIso(timestamp),
+        entry: {
+          id: itemId,
+          createdAt: DateTime.formatIso(timestamp),
+          runId,
+          label: `Step ${index}`,
+          itemType: "dynamic_tool" as const,
+          toolSurface: "browser" as const,
+          tone: "tool" as const,
+          toolLifecycleStatus: "completed" as const,
+          projectedItem: {
+            position: index,
+            sourceThreadId: threadId,
+            sourceItemId: itemId,
+            visibility: "local" as const,
+            item,
+          },
+        },
+      };
+    };
+
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [toolEntry(1), toolEntry(2)],
+      latestRun: {
+        runId,
+        status: "running",
+        startedAt: DateTime.formatIso(at(0)),
+        completedAt: null,
+      },
+      runningRunId: runId,
+      isWorking: true,
+      activeTurnStartedAt: DateTime.formatIso(at(0)),
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    const imageRow = rows.find((row) => row.kind === "tool-output-images");
+    expect(imageRow?.kind === "tool-output-images" ? imageRow.images : []).toEqual([
+      { _tag: "tool-output-image", threadId, itemId: TurnItemId.make("item-1"), index: 0 },
+      { _tag: "tool-output-image", threadId, itemId: TurnItemId.make("item-2"), index: 0 },
+    ]);
   });
 
   it("keeps imported V1 turns folded once the thread's first V2 run starts", () => {

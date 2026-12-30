@@ -165,6 +165,23 @@ describe("orchestration V2 wire projection", () => {
     expect(item.output).toEqual({ ok: true });
   });
 
+  it("retains only the outputImageCount for dynamic tools with screenshot outputs", () => {
+    const item = {
+      ...base,
+      toolName: "node_repl.js",
+      output: [
+        { type: "text", text: "Captured screenshot" },
+        { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
+      ],
+    } satisfies OrchestrationV2TurnItem;
+    expect(projectTurnItemForWire(item)).toEqual({
+      ...base,
+      toolName: "node_repl.js",
+      outputOmitted: true,
+      outputImageCount: 1,
+    });
+  });
+
   it("keeps a thread read's title and link beside a large omitted result", () => {
     const thread = {
       threadId: "thread-1",

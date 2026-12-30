@@ -1764,6 +1764,9 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     promptSuggestions: Effect.Effect<boolean> = Effect.succeed(false),
     onNotification: (method: string) => Effect.Effect<void> = () => Effect.void,
     models?: CodexAdapterV2.CodexAdapterV2Options["models"],
+    extraAdapterOptions?: Partial<
+      Pick<CodexAdapterV2.CodexAdapterV2Options, "repairNativeRepl" | "resolveSkyPipeOverrides">
+    >,
   ) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -1828,6 +1831,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         clientFactory,
         ...(onUsageLimits ? { onUsageLimits } : {}),
         ...(models ? { models } : {}),
+        ...extraAdapterOptions,
         digest: yield* Digest.Digest,
         fileSystem,
         idAllocator,
@@ -2271,6 +2275,232 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           ),
         ),
       ),
+  );
+
+  it.effect(
+    "assigns distinct request IDs across multiple MCP elicitations and cancels pending elicitation on interrupt",
+    () =>
+      Effect.gen(function* () {
+        const nativeThreadId = "mcp-multi-approval-thread";
+        const nativeTurnId = "mcp-multi-approval-turn";
+        const prompt = "Open Chrome then Notepad.";
+        const pending = yield* Queue.unbounded<OrchestrationV2RuntimeRequest>();
+        const harness = yield* makeCodexReplayHarness(
+          makeCodexReplayTranscript({
+            scenario: "mcp-multi-approval-interrupt",
+            entries: [
+              ...codexReplayPreamble({
+                nativeThreadId,
+                nativeTurnId,
+                prompt,
+                turnPolicy: {
+                  approvalPolicy: "on-request",
+                  sandboxPolicy: { type: "workspaceWrite" },
+                },
+              }),
+              {
+                type: "emit_inbound",
+                frame: {
+                  id: 0,
+                  method: "mcpServer/elicitation/request",
+                  params: {
+                    threadId: nativeThreadId,
+                    turnId: nativeTurnId,
+                    serverName: "node_repl",
+                    mode: "form",
+                    message: "Allow Codex to use Google Chrome?",
+                    requestedSchema: {
+                      type: "object",
+                      properties: { approval: { type: "string", enum: ["once", "always"] } },
+                      required: ["approval"],
+                    },
+                  },
+                },
+              },
+              {
+                type: "expect_outbound",
+                frame: { id: 0, result: { action: "accept", content: { approval: "once" } } },
+              },
+              {
+                type: "emit_inbound",
+                frame: {
+                  id: 1,
+                  method: "mcpServer/elicitation/request",
+                  params: {
+                    threadId: nativeThreadId,
+                    turnId: nativeTurnId,
+                    serverName: "node_repl",
+                    mode: "form",
+                    message: "Allow Codex to use Notepad?",
+                    requestedSchema: {
+                      type: "object",
+                      properties: { approval: { type: "string", enum: ["once", "always"] } },
+                      required: ["approval"],
+                    },
+                  },
+                },
+              },
+              {
+                type: "expect_outbound",
+                frame: { id: 1, result: { action: "cancel" } },
+              },
+              {
+                type: "expect_outbound",
+                frame: {
+                  id: 4,
+                  method: "turn/interrupt",
+                  params: { threadId: nativeThreadId, turnId: nativeTurnId },
+                },
+              },
+              {
+                type: "emit_inbound",
+                frame: { id: 4, result: {} },
+              },
+              {
+                type: "emit_inbound",
+                frame: {
+                  method: "turn/completed",
+                  params: {
+                    threadId: nativeThreadId,
+                    turn: makeCodexReplayTurn({ id: nativeTurnId, status: "interrupted" }),
+                  },
+                },
+              },
+            ],
+          }),
+          (event) =>
+            event.type === "runtime_request.updated" && event.runtimeRequest.status === "pending"
+              ? Queue.offer(pending, event.runtimeRequest)
+              : Effect.void,
+        );
+        const turnInput = makeCodexTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("mcp-multi-approval-attempt"),
+          text: prompt,
+        });
+        yield* harness.runtime.startTurn({
+          ...turnInput,
+          runtimePolicy: { ...turnInput.runtimePolicy, runtimeMode: "auto-accept-edits" },
+        });
+        const first = yield* Queue.take(pending);
+        yield* harness.runtime.respondToRuntimeRequest({
+          requestId: first.id,
+          decision: "accept",
+        });
+        const second = yield* Queue.take(pending);
+        assert.notEqual(first.id, second.id);
+        yield* harness.runtime.interruptTurn({
+          providerThread: harness.providerThread,
+          providerTurnId: first.providerTurnId!,
+        });
+        yield* harness.firstTerminal;
+        assert.deepEqual(
+          harness.terminalEvents().map((event) => event.status),
+          ["interrupted"],
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
+  it.effect("reloads MCP servers after repairing stale native REPL paths on startup failure", () =>
+    Effect.gen(function* () {
+      const nativeThreadId = "mcp-repl-recover-thread";
+      const nativeTurnId = "mcp-repl-recover-turn";
+      const prompt = "Open Chrome.";
+      const reloaded = yield* Deferred.make<void>();
+      let repairCalls = 0;
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: "mcp-repl-recover",
+          entries: [
+            ...codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt }),
+            {
+              type: "emit_inbound",
+              frame: {
+                method: "mcpServer/startupStatus/updated",
+                params: {
+                  threadId: nativeThreadId,
+                  name: "node_repl",
+                  status: "failed",
+                  error: "program not found",
+                },
+              },
+            },
+            {
+              type: "expect_outbound",
+              frame: { id: 4, method: "config/mcpServer/reload" },
+            },
+            {
+              type: "emit_inbound",
+              frame: { id: 4, result: {} },
+            },
+            {
+              type: "emit_inbound",
+              frame: {
+                method: "turn/completed",
+                params: {
+                  threadId: nativeThreadId,
+                  turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+                },
+              },
+            },
+          ],
+        }),
+        () => Effect.void,
+        (method) =>
+          method === "config/mcpServer/reload"
+            ? Deferred.succeed(reloaded, undefined).pipe(Effect.asVoid)
+            : Effect.void,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        {
+          repairNativeRepl: Effect.sync(() => {
+            repairCalls += 1;
+            return {
+              repairedFiles: repairCalls === 1 ? [] : ["C:\\Users\\test\\.codex\\config.toml"],
+              activeWindowsApp: null,
+              latestBrowserPluginVersion: null,
+            };
+          }),
+        },
+      );
+      const turnInput = makeCodexTestTurnInput({
+        threadId: harness.threadId,
+        providerThread: harness.providerThread,
+        now: yield* DateTime.now,
+        attemptId: RunAttemptId.make("mcp-repl-recover-attempt"),
+        text: prompt,
+      });
+      yield* harness.runtime.startTurn(turnInput);
+      yield* Deferred.await(reloaded);
+      yield* harness.firstTerminal;
+      assert.equal(repairCalls, 2);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
   );
 
   it.effect.each([
@@ -12294,6 +12524,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         if (parentStatus === "replied-last") {
           entries.push(...entries.splice(lateChildPrefix().spawned.length + 2, 1));
         }
+        const awaitingChildDelay = yield* Deferred.make<void>();
         const harness = yield* makeCodexReplayHarness(
           makeCodexReplayTranscript({ scenario: "capacity-late-child", entries }),
           (event) =>
@@ -12301,6 +12532,12 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             event.turnItem.type === "error" &&
             event.turnItem.status === "running"
               ? Deferred.succeed(retrying, undefined)
+              : Effect.void,
+          undefined,
+          undefined,
+          (entry) =>
+            entry.afterMs === 60_000
+              ? Deferred.succeed(awaitingChildDelay, undefined)
               : Effect.void,
         );
         yield* harness.runtime.startTurn(
@@ -12314,8 +12551,11 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         );
         yield* Deferred.await(retrying);
         yield* TestClock.adjust("2 seconds");
-        if (parentStatus === "interrupted") assert.isEmpty(harness.terminalEvents());
-        else {
+        if (parentStatus === "interrupted") {
+          yield* Deferred.await(awaitingChildDelay);
+          yield* Effect.yieldNow;
+          assert.isEmpty(harness.terminalEvents());
+        } else {
           yield* harness.awaitTerminal(1);
           const terminal = harness.terminalEvents()[0];
           if (terminal?.status === "failed") assert.isTrue(terminal.childTurnsContinue);

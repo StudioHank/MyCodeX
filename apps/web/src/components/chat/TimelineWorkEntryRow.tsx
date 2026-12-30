@@ -25,6 +25,7 @@ import { t3ToolResultIndicatesFailure } from "@t3tools/client-runtime/t3ToolSumm
 import {
   threadReadTarget,
   turnItemNeedsDetailFetch,
+  turnItemOutputImages,
 } from "@t3tools/client-runtime/work-log/item-detail";
 import { claudeSkillInvocation } from "@t3tools/shared/toolActivity";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -313,6 +314,29 @@ export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEn
   );
 });
 
+export function ToolOutputImagesTimelineRow({
+  row,
+}: {
+  row: Extract<TimelineRow, { kind: "tool-output-images" }>;
+}) {
+  const { activeThreadEnvironmentId, onImageExpand } = use(TimelineRowCtx);
+  const gt = useGT();
+  return (
+    <div className="flex flex-wrap items-start gap-2 px-0.5" data-tool-output-images>
+      {row.images.map((resource) => (
+        <ChatMarkdownAssetImage
+          key={`${resource.itemId}:${resource.index}`}
+          environmentId={activeThreadEnvironmentId}
+          resource={resource}
+          alt={gt("Tool output image")}
+          maxHeightRem={10}
+          onImageExpand={onImageExpand}
+        />
+      ))}
+    </div>
+  );
+}
+
 export function ViewedImagesTimelineRow({
   row,
 }: {
@@ -536,6 +560,12 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           workspaceRoot,
         })
       : null;
+  const inlineSurfaceImages =
+    !expanded &&
+    (workEntry.toolSurface === "browser" || workEntry.toolSurface === "computer") &&
+    item?.type === "dynamic_tool"
+      ? turnItemOutputImages(item)
+      : [];
   const groupViewedImages = groupView?.viewedImages;
   // Images in this entry's expanded body page through the group's viewed images, like its strip.
   const expandImage =
@@ -765,6 +795,22 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         </>
       }
     >
+      {inlineSurfaceImages.length > 0 ? (
+        <WorkLogDetails kind="media">
+          <div className="flex flex-wrap items-start gap-2" data-tool-output-images>
+            {inlineSurfaceImages.map((resource) => (
+              <ChatMarkdownAssetImage
+                key={`${resource.itemId}:${resource.index}`}
+                environmentId={ctx.activeThreadEnvironmentId}
+                resource={resource}
+                alt={gt("Tool output image")}
+                maxHeightRem={10}
+                onImageExpand={onImageExpand}
+              />
+            ))}
+          </div>
+        </WorkLogDetails>
+      ) : null}
       {expanded && viewedImage && threadRef ? (
         <WorkLogDetails kind="media">
           <ChatMarkdownAssetImage

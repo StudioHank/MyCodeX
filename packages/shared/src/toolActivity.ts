@@ -44,18 +44,54 @@ export const COMPUTER_USE_TOOL_SOURCE = {
   kind: "computer",
 } as const;
 
+export const BROWSER_USE_TOOL_SOURCE = {
+  key: "browser-use:browser",
+  name: "Browser",
+  kind: "browser",
+} as const;
+
+export const CHROME_BROWSER_TOOL_SOURCE = {
+  key: "browser-use:chrome",
+  name: "Chrome",
+  kind: "integration",
+  icon: {
+    _tag: "native-app",
+    app: { _tag: "display-name", displayName: "Google Chrome" },
+  },
+} as const;
+
+const BROWSER_REPL_CODE_PATTERN =
+  /\bsetupBrowserRuntime\s*\(|browser-client\.mjs|\bagent\.browsers\b|\bcreateBrowserTab\s*\(|\bcua\.getBrowser\s*\(|\bcua\.getTab\s*\(/u;
+
+const CHROME_REPL_CODE_PATTERN =
+  /family\s*===?\s*["']chrome["']|["']chrome["']|\bGoogle Chrome\b/iu;
+
+export function dynamicToolBrowserTarget(
+  toolName: string | null | undefined,
+  input: unknown,
+): "chrome" | "browser" | undefined {
+  if (!isJavaScriptReplTool(toolName)) return undefined;
+  const code = asRecord(input)?.code;
+  if (typeof code !== "string" || !BROWSER_REPL_CODE_PATTERN.test(code)) return undefined;
+  return CHROME_REPL_CODE_PATTERN.test(code) ? "chrome" : "browser";
+}
+
 export function dynamicToolSurface(toolName: string | null | undefined, input: unknown) {
   if (toolName === "cua_repl.js") return "computer" as const;
   const code = asRecord(input)?.code;
-  return isJavaScriptReplTool(toolName) &&
-    typeof code === "string" &&
-    (/\bsky\s*\./u.test(code) || /["']@oai\/sky["']/u.test(code))
-    ? ("computer" as const)
-    : undefined;
+  if (!isJavaScriptReplTool(toolName) || typeof code !== "string") return undefined;
+  if (/\bsky\s*\./u.test(code) || /["']@oai\/sky["']/u.test(code)) {
+    return "computer" as const;
+  }
+  if (BROWSER_REPL_CODE_PATTERN.test(code)) {
+    return "browser" as const;
+  }
+  return undefined;
 }
 
 export type DynamicToolTitle =
   | { readonly kind: "title"; readonly title: string }
+  | { readonly kind: "browser" }
   | { readonly kind: "computer-use" }
   | { readonly kind: "run-javascript" }
   | { readonly kind: "skill"; readonly name: string };
@@ -73,9 +109,10 @@ export function describeDynamicToolTitle(
         : undefined;
     const shown = asTrimmedString(asRecord(input)?.title) ?? meaningfulTitle;
     if (shown) return { kind: "title", title: shown };
-    return dynamicToolSurface(toolName, input) === "computer"
-      ? { kind: "computer-use" }
-      : { kind: "run-javascript" };
+    const surface = dynamicToolSurface(toolName, input);
+    if (surface === "computer") return { kind: "computer-use" };
+    if (surface === "browser") return { kind: "browser" };
+    return { kind: "run-javascript" };
   }
   const skill = claudeSkillInvocation(toolName, input);
   return skill === undefined ? undefined : { kind: "skill", name: skill.name };
@@ -92,6 +129,8 @@ export function dynamicToolTitle(
       return undefined;
     case "title":
       return title.title;
+    case "browser":
+      return "Browser";
     case "computer-use":
       return "Computer use";
     case "run-javascript":

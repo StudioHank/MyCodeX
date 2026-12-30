@@ -13,6 +13,11 @@ import {
   normalizeMcpHttpUrl as normalizedHttpUrl,
   normalizeMcpText as normalizedDisplayName,
 } from "@t3tools/provider-core/server/mcpToolPresentation";
+import {
+  BROWSER_USE_TOOL_SOURCE,
+  CHROME_BROWSER_TOOL_SOURCE,
+  dynamicToolBrowserTarget,
+} from "@t3tools/shared/toolActivity";
 
 type CodexLifecycleItem = EffectCodexSchema.V2ItemCompletedNotification["item"];
 
@@ -220,6 +225,15 @@ export const mcpToolPresentation = Effect.fn("CodexToolPresentation.mcpToolPrese
           kind: "computer",
           ...(sourceIcon ? { icon: sourceIcon } : {}),
         },
+      };
+    }
+
+    const browserTarget = dynamicToolBrowserTarget(`${item.server}.${item.tool}`, item.arguments);
+    if (browserTarget !== undefined) {
+      return {
+        toolSurface: "browser",
+        toolSource:
+          browserTarget === "chrome" ? CHROME_BROWSER_TOOL_SOURCE : BROWSER_USE_TOOL_SOURCE,
       };
     }
 

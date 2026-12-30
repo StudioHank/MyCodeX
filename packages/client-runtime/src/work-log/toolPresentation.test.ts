@@ -44,6 +44,25 @@ describe("extractToolActivityPresentation", () => {
         input: { code: "await fetch('http://127.0.0.1/json/list');" },
       }),
     ).toEqual({ toolSource: source });
+    expect(
+      extractToolActivityPresentation({
+        ...item,
+        input: {
+          code: 'const agent = await setupBrowserRuntime(); const chrome = (await agent.browsers.list()).find(b => b.family === "chrome");',
+        },
+      }),
+    ).toEqual({
+      toolSurface: "browser",
+      toolSource: {
+        key: "browser-use:chrome",
+        name: "Chrome",
+        kind: "integration",
+        icon: {
+          _tag: "native-app",
+          app: { _tag: "display-name", displayName: "Google Chrome" },
+        },
+      },
+    });
   });
 
   it("retains valid image paths independently of redacted output", () => {

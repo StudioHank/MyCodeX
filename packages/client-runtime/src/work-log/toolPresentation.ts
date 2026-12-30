@@ -1,5 +1,11 @@
 import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
-import { COMPUTER_USE_TOOL_SOURCE, dynamicToolSurface } from "@t3tools/shared/toolActivity";
+import {
+  BROWSER_USE_TOOL_SOURCE,
+  CHROME_BROWSER_TOOL_SOURCE,
+  COMPUTER_USE_TOOL_SOURCE,
+  dynamicToolBrowserTarget,
+  dynamicToolSurface,
+} from "@t3tools/shared/toolActivity";
 import type {
   ToolActivityIcon,
   ToolActivityNativeAppReference,
@@ -124,10 +130,24 @@ export function extractToolActivityPresentation(
               payload.input,
             )
           : undefined;
+  const browserTarget =
+    payload?.type === "dynamic_tool"
+      ? dynamicToolBrowserTarget(
+          typeof payload.toolName === "string" ? payload.toolName : undefined,
+          payload.input,
+        )
+      : undefined;
   const toolSource =
     toolSurface === "computer" && retainedSource?.kind !== "computer"
       ? COMPUTER_USE_TOOL_SOURCE
-      : retainedSource;
+      : toolSurface === "browser" &&
+          browserTarget !== undefined &&
+          retainedSource?.kind !== "browser" &&
+          !(retainedSource?.key.startsWith("browser-use:") ?? false)
+        ? browserTarget === "chrome"
+          ? CHROME_BROWSER_TOOL_SOURCE
+          : BROWSER_USE_TOOL_SOURCE
+        : retainedSource;
   const toolIcon = activityIcon(payload?.toolIcon);
   const viewedImagePath = trimmedString(payload?.viewedImagePath, 4096);
   return {

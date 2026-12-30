@@ -137,6 +137,13 @@ import {
   toMcpElicitationResponse,
 } from "../../provider/CodexMcpElicitation.ts";
 import {
+  codexNativeAutomationAvailability,
+  isCodexNativeReplServerName,
+  repairCodexNativeReplPaths,
+  resolveCodexSkyNativePipeOverrides,
+  type CodexNativeReplRepairResult,
+} from "../../provider/CodexNativeReplRepair.ts";
+import {
   codexHomeLaunchArgs,
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
@@ -955,6 +962,8 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly hasT3Mcp?: boolean;
     readonly agentFeedback?: AgentFeedbackMode;
     readonly browserToolsAvailable?: boolean;
+    readonly nativeChrome?: boolean;
+    readonly nativeComputerUse?: boolean;
     readonly subscriptionSharing?: boolean;
     readonly appContext?: ProviderAdapter.ProviderAdapterV2TurnInput["appContext"];
     /** Set only for a model that offers Cyber Access; custom models never do. */
@@ -1015,6 +1024,8 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
             {
               browser: input.browserToolsAvailable ?? true,
               nativeSubagents: input.subscriptionSharing !== true,
+              ...(input.nativeChrome ? { nativeChrome: true } : {}),
+              ...(input.nativeComputerUse ? { nativeComputerUse: true } : {}),
             },
           )
         : undefined;
@@ -1655,10 +1666,12 @@ type PendingCodexRuntimeRequest =
   | {
       readonly type: "approval";
       readonly requestKind: ProviderRequestKind;
+      readonly nativeTurnId?: string | undefined;
       readonly decision: Deferred.Deferred<ProviderApprovalDecision, never>;
     }
   | {
       readonly type: "user_input";
+      readonly nativeTurnId?: string | undefined;
       readonly answers: Deferred.Deferred<ProviderUserInputAnswers, never>;
     };
 
@@ -1758,6 +1771,7 @@ function codexThreadRuntimeParams(input: {
   readonly stdioMcpServers?: ReadonlyArray<string>;
   readonly externalMcpServers?: ReadonlyArray<string>;
   readonly externalSkillPaths?: ReadonlyArray<string>;
+  readonly skyPipeOverrides?: Readonly<Record<string, string>>;
   readonly modelSelection?: { readonly model: string };
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
   readonly reasoningEffort?: string | undefined;
@@ -1809,6 +1823,7 @@ function codexThreadRuntimeParams(input: {
               ]),
             ),
           }),
+      ...input.skyPipeOverrides,
       ...(mcpSession === undefined ? {} : codexUserMcpServers(tools.servers)),
       ...Object.fromEntries(blockedNative.map((name) => [`mcp_servers.${name}.enabled`, false])),
       ...(t3Server === undefined
@@ -2207,12 +2222,13 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
     ),
   );
 
+  const pathService = yield* Path.Path;
   const settings = {
     ...config,
     enabled,
     binaryPath: expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
     homePath: homeLayout.effectiveHomePath ?? "",
-    launchArgs: codexHomeLaunchArgs(yield* Path.Path, homeLayout, config.launchArgs),
+    launchArgs: codexHomeLaunchArgs(pathService, homeLayout, config.launchArgs),
   } satisfies CodexSettings;
 
   return yield* makeCodexAdapterV2({
@@ -2226,6 +2242,14 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
     serverConfig,
     continuationRequests,
     watchCommandStops: portDiscovery.watchAgentCommandStops,
+    repairNativeRepl: repairCodexNativeReplPaths({ codexHome: homeLayout.sharedHomePath }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, pathService),
+    ),
+    resolveSkyPipeOverrides: (mcpServers) =>
+      resolveCodexSkyNativePipeOverrides(mcpServers).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+      ),
     ...hooks,
   });
 });
@@ -2254,6 +2278,12 @@ export interface CodexAdapterV2Options {
   };
   /** Omitting this reports a command the user stopped as one that finished by itself. */
   readonly watchCommandStops?: PortScanner.PortDiscovery["Service"]["watchAgentCommandStops"];
+  /** Optional Windows native REPL path repair executed before spawn and on startup failure. */
+  readonly repairNativeRepl?: Effect.Effect<CodexNativeReplRepairResult>;
+  /** Optional per-thread config override when the native Sky pipe is not currently listening. */
+  readonly resolveSkyPipeOverrides?: (
+    mcpServers: unknown,
+  ) => Effect.Effect<Readonly<Record<string, string>>>;
 }
 
 export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
@@ -2310,6 +2340,22 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     }),
                 ),
               );
+        if (adapterOptions.repairNativeRepl !== undefined) {
+          yield* adapterOptions.repairNativeRepl.pipe(
+            Effect.tap((result) =>
+              result.repairedFiles.length > 0
+                ? Effect.logInfo("Repaired stale Codex native REPL paths before launch.", {
+                    repairedFiles: result.repairedFiles,
+                    windowsApp: result.activeWindowsApp?.packageFullName ?? null,
+                    browserPluginVersion: result.latestBrowserPluginVersion,
+                  })
+                : Effect.void,
+            ),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Failed to check or repair Codex native REPL paths.", { cause }),
+            ),
+          );
+        }
         const client = yield* clientFactory.open({
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
@@ -2527,12 +2573,22 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               : undefined;
           if (threadInput.threadId !== null)
             toolFingerprints.set(threadInput.threadId, tools?.fingerprint ?? "");
+          const skyPipeOverrides =
+            adapterOptions.resolveSkyPipeOverrides === undefined
+              ? undefined
+              : yield* adapterOptions.resolveSkyPipeOverrides(
+                  configured?.config.mcp_servers ?? latestReadMcpServers,
+                );
           return codexThreadRuntimeParams({
             ...threadInput,
             externalMcpServers: codexExternalMcpNames(configured?.config.mcp_servers),
             externalSkillPaths,
+            ...(skyPipeOverrides ? { skyPipeOverrides } : {}),
           });
         });
+        let latestReadMcpServers: unknown = undefined;
+        let nativeReplReloadAttempted = false;
+        let mcpElicitationSequence = 0;
         // Read per thread: a workspace's project config can add its own servers.
         const readStdioMcpServers = (cwd: string | null | undefined) =>
           ensureInitialized.pipe(
@@ -2542,7 +2598,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 includeLayers: false,
               }),
             ),
-            Effect.map((response) => codexStdioMcpServerNames(response.config.mcp_servers)),
+            Effect.map((response) => {
+              latestReadMcpServers = response.config.mcp_servers;
+              return codexStdioMcpServerNames(response.config.mcp_servers);
+            }),
             Effect.catch(() =>
               Effect.logDebug("Codex config read failed.").pipe(
                 Effect.as<ReadonlyArray<string>>([]),
@@ -5773,6 +5832,39 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 signIn: codexMcpStartupNeedsSignIn(payload),
               });
               mcpStartupFailures.set(payload.threadId, failures);
+              if (
+                adapterOptions.repairNativeRepl !== undefined &&
+                isCodexNativeReplServerName(payload.name) &&
+                !nativeReplReloadAttempted
+              ) {
+                nativeReplReloadAttempted = true;
+                yield* adapterOptions.repairNativeRepl.pipe(
+                  Effect.flatMap((result) =>
+                    result.repairedFiles.length === 0
+                      ? Effect.void
+                      : Effect.logInfo(
+                          "Repaired stale Codex native REPL paths; reloading MCP servers.",
+                          {
+                            server: payload.name,
+                            repairedFiles: result.repairedFiles,
+                          },
+                        ).pipe(
+                          Effect.andThen(
+                            client
+                              .request("config/mcpServer/reload", undefined)
+                              .pipe(Effect.timeoutOption("15 seconds"), Effect.asVoid),
+                          ),
+                        ),
+                  ),
+                  Effect.catchCause((cause) =>
+                    Effect.logWarning("Failed to auto-recover Codex native REPL MCP server.", {
+                      server: payload.name,
+                      cause,
+                    }),
+                  ),
+                  Effect.forkIn(scope),
+                );
+              }
             } else {
               failures.delete(payload.name);
               if (failures.size === 0) mcpStartupFailures.delete(payload.threadId);
@@ -6935,7 +7027,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const nativeRequestId =
               payload.mode === "url"
                 ? payload.elicitationId
-                : `mcp-elicitation:${payload.serverName}`;
+                : `mcp-elicitation:${payload.serverName}:${++mcpElicitationSequence}`;
             const described = describeMcpElicitation(payload);
             const artifacts = yield* buildApprovalRequestArtifacts({
               context,
@@ -6955,6 +7047,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               updated.set(String(artifacts.request.id), {
                 type: "approval",
                 requestKind: "mcp-elicitation",
+                nativeTurnId: context.nativeTurnId,
                 decision,
               });
               return updated;
@@ -8470,6 +8563,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 withAppServerDeadline("config/read"),
               );
             const configuredReasoningSummary = config?.model_reasoning_summary ?? undefined;
+            if (config !== undefined) {
+              latestReadMcpServers = config.mcp_servers;
+            }
+            const nativeAutomation = codexNativeAutomationAvailability(config);
             const stdioMcpServers =
               config === undefined ? undefined : codexStdioMcpServerNames(config.mcp_servers);
             yield* mountManagedSkills();
@@ -8506,6 +8603,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               hasT3Mcp: mcpSession !== undefined,
               agentFeedback: turnInput.agentFeedback ?? "off",
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
+              nativeChrome: nativeAutomation.nativeChrome,
+              nativeComputerUse: nativeAutomation.nativeComputerUse,
               subscriptionSharing: adapterOptions.resolveRuntime !== undefined,
               ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
               ...(configuredReasoningSummary === undefined ? {} : { configuredReasoningSummary }),
@@ -9400,6 +9499,17 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               for (const target of interruptTargets) {
                 if (registeredActiveTurns.get(target.context.nativeTurnId) !== target.context) {
                   yield* Deferred.succeed(target.completion, undefined);
+                }
+              }
+              const pendingRequests = yield* Ref.get(pendingRuntimeRequests);
+              for (const pending of pendingRequests.values()) {
+                if (
+                  pending.type === "approval" &&
+                  pending.requestKind === "mcp-elicitation" &&
+                  pending.nativeTurnId !== undefined &&
+                  trackedInterruptNativeTurnIds.has(pending.nativeTurnId)
+                ) {
+                  yield* Deferred.succeed(pending.decision, "cancel");
                 }
               }
 

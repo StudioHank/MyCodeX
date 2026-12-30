@@ -124,7 +124,7 @@ export function describeMcpElicitation(
     metadata?.target?.name ??
     metadata?.tool_params?.app_name ??
     metadata?.tool_params?.app ??
-    payload.message.match(/^Allow ChatGPT to use (.+?)\?$/i)?.[1] ??
+    payload.message.match(/^Allow (?:ChatGPT|Codex) to use (.+?)\?$/i)?.[1] ??
     metadata?.connector_name ??
     metadata?.connectorName ??
     payload.serverName;

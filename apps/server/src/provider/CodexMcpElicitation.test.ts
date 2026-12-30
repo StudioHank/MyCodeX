@@ -188,4 +188,14 @@ describe("Codex MCP elicitation approvals", () => {
       { decision: "accept", label: "Approve" },
     ]);
   });
+
+  it("extracts the app name from Codex-branded elicitation prompts", () => {
+    const { _meta: _ignored, ...withoutMeta } = request;
+    const codexPrompt = {
+      ...withoutMeta,
+      message: "Allow Codex to use Google Chrome?",
+      serverName: "node_repl",
+    } satisfies EffectCodexSchema.McpServerElicitationRequestParams;
+    NodeAssert.equal(describeMcpElicitation(codexPrompt).appName, "Google Chrome");
+  });
 });

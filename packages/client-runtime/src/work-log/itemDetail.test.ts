@@ -218,6 +218,29 @@ describe("tool image output parsing", () => {
       );
     },
   );
+
+  it("derives tool-output-image resources from outputImageCount when output is omitted on the wire", () => {
+    const wireItem = {
+      ...toolItem(undefined),
+      type: "dynamic_tool" as const,
+      outputOmitted: true,
+      outputImageCount: 2,
+    } as Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>;
+    expect(turnItemOutputImages(wireItem)).toEqual([
+      {
+        _tag: "tool-output-image",
+        threadId: wireItem.threadId,
+        itemId: wireItem.id,
+        index: 0,
+      },
+      {
+        _tag: "tool-output-image",
+        threadId: wireItem.threadId,
+        itemId: wireItem.id,
+        index: 1,
+      },
+    ]);
+  });
 });
 
 describe("tool text output formatting", () => {
