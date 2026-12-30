@@ -18,17 +18,20 @@ import {
   deriveBotCollaborationMinimapItems,
   deriveBotDirectMinimapItems,
   getBotConversationArchiveBlockReason,
+  getBotTopHeaderTabCloseDisabledState,
   getBotTopSideTabCloseDisabledState,
   getBotTopSideTabCloseTargets,
   isBotConversationRunning,
   isBotSessionEmpty,
   matchesBotConversationQuery,
   partitionBotSidebarConversations,
+  planBotTopHeaderTabClose,
   planBotTopSideTabClose,
   selectBotBatchArchivableConversations,
   selectBotTopSideSessions,
   sliceBotTimelineWindow,
   syncBotHistoryWindowState,
+  type BotTopHeaderTab,
 } from "./botConversations";
 
 const BOT_ID = BotId.make("bot_ethan");
@@ -322,6 +325,252 @@ describe("selectBotTopSideSessions", () => {
     ).toEqual({
       targetIds: [a.id, b.id, c.id],
       retainedIds: [],
+      closesActive: false,
+      fallbackSessionId: undefined,
+    });
+  });
+
+  it("plans header tab close actions consistently across main, side, collaboration, and archived tabs", () => {
+    const main = BotSessionId.make("sess_main");
+    const a = BotSessionId.make("sess_a");
+    const b = BotSessionId.make("sess_b");
+    const archived = BotSessionId.make("sess_arch");
+    const collabId = JSON.stringify(["project", "proj_1", "thread_1"]);
+
+    const withCollab: BotTopHeaderTab[] = [
+      { kind: "main", sessionId: main },
+      { kind: "side", sessionId: a },
+      { kind: "side", sessionId: b },
+      { kind: "collaboration", collaborationId: collabId },
+    ];
+
+    // Main tab: never closable; close-left disabled; others close side + collab and return to main.
+    expect(getBotTopHeaderTabCloseDisabledState(withCollab, { kind: "main" })).toEqual({
+      "close-all": false,
+      "close-others": false,
+      "close-left": true,
+      "close-right": false,
+    });
+    expect(
+      planBotTopHeaderTabClose(
+        withCollab,
+        { kind: "main" },
+        { kind: "collaboration", collaborationId: collabId },
+        "close-right",
+      ),
+    ).toEqual({
+      targetSideIds: [a, b],
+      retainedSideIds: [],
+      closesTransient: true,
+      closesActive: true,
+      fallbackSessionId: main,
+    });
+    expect(
+      planBotTopHeaderTabClose(withCollab, { kind: "main" }, { kind: "main" }, "close-all"),
+    ).toEqual({
+      targetSideIds: [a, b],
+      retainedSideIds: [],
+      closesTransient: true,
+      closesActive: false,
+      fallbackSessionId: undefined,
+    });
+
+    // Rightmost side tab with collab open: close-right IS enabled and closes collab; close-left ignores main & collab.
+    expect(
+      getBotTopHeaderTabCloseDisabledState(withCollab, { kind: "side", sessionId: b }),
+    ).toEqual({
+      "close-all": false,
+      "close-others": false,
+      "close-left": false,
+      "close-right": false,
+    });
+    expect(
+      planBotTopHeaderTabClose(
+        withCollab,
+        { kind: "side", sessionId: b },
+        { kind: "collaboration", collaborationId: collabId },
+        "close-left",
+      ),
+    ).toEqual({
+      targetSideIds: [a],
+      retainedSideIds: [b],
+      closesTransient: false,
+      closesActive: false,
+      fallbackSessionId: undefined,
+    });
+    expect(
+      planBotTopHeaderTabClose(
+        withCollab,
+        { kind: "side", sessionId: b },
+        { kind: "collaboration", collaborationId: collabId },
+        "close-right",
+      ),
+    ).toEqual({
+      targetSideIds: [],
+      retainedSideIds: [a, b],
+      closesTransient: true,
+      closesActive: true,
+      fallbackSessionId: b,
+    });
+    expect(
+      planBotTopHeaderTabClose(
+        withCollab,
+        { kind: "side", sessionId: a },
+        { kind: "collaboration", collaborationId: collabId },
+        "close-others",
+      ),
+    ).toEqual({
+      targetSideIds: [b],
+      retainedSideIds: [a],
+      closesTransient: true,
+      closesActive: true,
+      fallbackSessionId: a,
+    });
+    expect(
+      planBotTopHeaderTabClose(
+        withCollab,
+        { kind: "side", sessionId: a },
+        { kind: "collaboration", collaborationId: collabId },
+        "close-all",
+      ),
+    ).toEqual({
+      targetSideIds: [a, b],
+      retainedSideIds: [],
+      closesTransient: true,
+      closesActive: true,
+      fallbackSessionId: main,
+    });
+
+    // Collaboration tab: close-right always disabled; close-left / close-others close sides and stay on collab.
+    expect(
+      getBotTopHeaderTabCloseDisabledState(withCollab, {
+        kind: "collaboration",
+        collaborationId: collabId,
+      }),
+    ).toEqual({
+      "close-all": false,
+      "close-others": false,
+      "close-left": false,
+      "close-right": true,
+    });
+    expect(
+      planBotTopHeaderTabClose(
+        withCollab,
+        { kind: "collaboration", collaborationId: collabId },
+        { kind: "collaboration", collaborationId: collabId },
+        "close-left",
+      ),
+    ).toEqual({
+      targetSideIds: [a, b],
+      retainedSideIds: [],
+      closesTransient: false,
+      closesActive: false,
+      fallbackSessionId: undefined,
+    });
+    expect(
+      planBotTopHeaderTabClose(
+        withCollab,
+        { kind: "collaboration", collaborationId: collabId },
+        { kind: "collaboration", collaborationId: collabId },
+        "close-others",
+      ),
+    ).toEqual({
+      targetSideIds: [a, b],
+      retainedSideIds: [],
+      closesTransient: false,
+      closesActive: false,
+      fallbackSessionId: undefined,
+    });
+    expect(
+      planBotTopHeaderTabClose(
+        withCollab,
+        { kind: "collaboration", collaborationId: collabId },
+        { kind: "collaboration", collaborationId: collabId },
+        "close-all",
+      ),
+    ).toEqual({
+      targetSideIds: [a, b],
+      retainedSideIds: [],
+      closesTransient: true,
+      closesActive: true,
+      fallbackSessionId: main,
+    });
+
+    // Only main + collaboration: only close-all is enabled on collaboration.
+    const soleCollab: BotTopHeaderTab[] = [
+      { kind: "main", sessionId: main },
+      { kind: "collaboration", collaborationId: collabId },
+    ];
+    expect(
+      getBotTopHeaderTabCloseDisabledState(soleCollab, {
+        kind: "collaboration",
+        collaborationId: collabId,
+      }),
+    ).toEqual({
+      "close-all": false,
+      "close-others": true,
+      "close-left": true,
+      "close-right": true,
+    });
+
+    // Archived tab follows the exact same rules as collaboration.
+    const withArchived: BotTopHeaderTab[] = [
+      { kind: "main", sessionId: main },
+      { kind: "side", sessionId: a },
+      { kind: "archived", sessionId: archived },
+    ];
+    expect(
+      getBotTopHeaderTabCloseDisabledState(withArchived, { kind: "archived", sessionId: archived }),
+    ).toEqual({
+      "close-all": false,
+      "close-others": false,
+      "close-left": false,
+      "close-right": true,
+    });
+    expect(
+      planBotTopHeaderTabClose(
+        withArchived,
+        { kind: "archived", sessionId: archived },
+        { kind: "archived", sessionId: archived },
+        "close-all",
+      ),
+    ).toEqual({
+      targetSideIds: [a],
+      retainedSideIds: [],
+      closesTransient: true,
+      closesActive: true,
+      fallbackSessionId: main,
+    });
+
+    // Without a main session, transient tab stays non-closable while side tabs remain closable.
+    const noMain: BotTopHeaderTab[] = [
+      { kind: "side", sessionId: a },
+      { kind: "collaboration", collaborationId: collabId },
+    ];
+    expect(
+      getBotTopHeaderTabCloseDisabledState(
+        noMain,
+        { kind: "collaboration", collaborationId: collabId },
+        false,
+      ),
+    ).toEqual({
+      "close-all": false,
+      "close-others": false,
+      "close-left": false,
+      "close-right": true,
+    });
+    expect(
+      planBotTopHeaderTabClose(
+        noMain,
+        { kind: "collaboration", collaborationId: collabId },
+        { kind: "collaboration", collaborationId: collabId },
+        "close-all",
+        false,
+      ),
+    ).toEqual({
+      targetSideIds: [a],
+      retainedSideIds: [],
+      closesTransient: false,
       closesActive: false,
       fallbackSessionId: undefined,
     });

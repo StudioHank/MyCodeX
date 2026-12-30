@@ -1662,10 +1662,26 @@ it("shows side tab close context menu on Web, blocks native edit menu, handles n
     return event;
   };
 
-  // Main tab does NOT open the close menu.
+  // Main tab opens the unified close menu with 关闭左侧 disabled.
   const mainTab = screen.getByRole("button", { name: "主对话" }).element();
   const mainEvent = dispatchContextMenu(mainTab);
-  expect(mainEvent.defaultPrevented).toBe(false);
+  expect(mainEvent.defaultPrevented).toBe(true);
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  const mainItems = Array.from(document.querySelectorAll('[role="menu"] [role="menuitem"]'));
+  expect(mainItems.map((el) => el.textContent?.trim())).toEqual([
+    "关闭全部",
+    "关闭其他",
+    "关闭左侧",
+    "关闭右侧",
+  ]);
+  expect(mainItems.map((el) => (el as HTMLButtonElement).disabled)).toEqual([
+    false,
+    false,
+    true,
+    false,
+  ]);
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull();
 
   // Right-clicking leftmost side tab disables only 关闭左侧.
   const s1Tab = screen.getByRole("button", { name: "支线一" }).element();
@@ -1954,6 +1970,269 @@ it("uses the tab order captured at right-click even if live sessions reorder bef
     .not.toContain("标签C");
   expect(screen.container.querySelector("header")?.textContent).toContain("标签A");
   expect(screen.container.querySelector("header")?.textContent).toContain("标签B");
+});
+
+it("unifies context menu across main, side, collaboration, and archived tabs with keyboard and desktop bridge support", async () => {
+  using _scope = createProfileScope({ canArchive: true });
+  await page.viewport(1280, 720);
+  globalThis.localStorage.removeItem("mxcode:bot-sidebar-prefs:v1");
+  mockDeleteSession.mockClear();
+  mockSetConversationArchived.mockClear();
+  mockInterruptSession.mockClear();
+  mockNavigate.mockClear();
+
+  const ts = IsoDateTime.make("2026-12-30T01:00:00.000Z");
+  const main = makeTestSession("sess_main", "主对话", 0, []);
+  const s1 = makeTestSession("sess_c1", "支线甲", 1, [
+    { id: "m_c1", role: "user", sender: "我", text: "甲", createdAt: ts },
+  ]);
+  const s2 = makeTestSession("sess_c2", "支线乙", 2, [
+    { id: "m_c2", role: "user", sender: "我", text: "乙", createdAt: ts },
+  ]);
+  const archived = makeTestSession(
+    "sess_arch_ctx",
+    "归档记录",
+    3,
+    [{ id: "m_arch", role: "user", sender: "我", text: "旧记录", createdAt: ts }],
+    IsoDateTime.make("2026-12-30T02:00:00.000Z"),
+  );
+  const runningDispatch: BotDispatchRequest = {
+    id: "disp_ctx_running",
+    source: {
+      kind: "project",
+      projectId: ProjectId.make("proj_ctx"),
+      threadId: ThreadId.make("thread_ctx"),
+      messageId: "msg_ctx_src" as never,
+    },
+    botId: BOT_ID,
+    botName: "Alam",
+    mode: "ask",
+    origin: "tool",
+    summary: "协作核验",
+    request: "检查协作右键",
+    sourceTitle: "协作核验",
+    sourceName: "MyCodeX",
+    status: "running",
+    depth: 1,
+    callChain: [BOT_ID],
+    createdAt: ts,
+    updatedAt: ts,
+  };
+  const collabId = JSON.stringify(["project", "proj_ctx", "thread_ctx"]);
+
+  const dispatchContextMenu = (target: Element) => {
+    const rect = target.getBoundingClientRect();
+    const event = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+    });
+    target.dispatchEvent(event);
+    return event;
+  };
+  const readMenuState = () =>
+    Array.from(document.querySelectorAll('[role="menu"] [role="menuitem"]')).map((el) => ({
+      label: el.textContent?.trim(),
+      disabled: (el as HTMLButtonElement).disabled,
+    }));
+
+  mockDirectory.mockReturnValue({
+    bots: [{ ...makeBot([]), sessions: [main, s1, s2, archived] }],
+    dispatches: [runningDispatch],
+  });
+
+  await using screen = await render(
+    <SidebarProvider>
+      <BotWorkspacePanel botId={BOT_ID} environmentId={ENV_ID} collaborationId={collabId} />
+    </SidebarProvider>,
+  );
+
+  // 1. Collaboration tab blocks native edit menu and disables only 关闭右侧 when side tabs exist.
+  const collabTab = screen.getByText("协作核验").element();
+  const collabEvent = dispatchContextMenu(collabTab);
+  expect(collabEvent.defaultPrevented).toBe(true);
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  expect(readMenuState()).toEqual([
+    { label: "关闭全部", disabled: false },
+    { label: "关闭其他", disabled: false },
+    { label: "关闭左侧", disabled: false },
+    { label: "关闭右侧", disabled: true },
+  ]);
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull();
+
+  // 2. Rename input on a side tab preserves native context menu.
+  const s1TabBtn = screen.getByRole("button", { name: "支线甲" }).element();
+  await userEvent.dblClick(s1TabBtn);
+  const renameInput = screen.getByRole("textbox", { name: "重命名对话" }).element();
+  const renameEvent = dispatchContextMenu(renameInput);
+  expect(renameEvent.defaultPrevented).toBe(false);
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(() => document.querySelector('input[aria-label="重命名对话"]')).toBeNull();
+  mockNavigate.mockClear();
+
+  // 2b. Collaboration tab 关闭其他 closes side tabs while keeping main & collaboration with no navigation/side effects.
+  dispatchContextMenu(screen.getByText("协作核验").element());
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  await userEvent.click(page.getByRole("menuitem", { name: "关闭其他" }));
+  await expect
+    .poll(() => screen.container.querySelector("header")?.textContent)
+    .not.toContain("支线甲");
+  expect(screen.container.querySelector("header")?.textContent).not.toContain("支线乙");
+  expect(screen.container.querySelector("header")?.textContent).toContain("主对话");
+  expect(screen.container.querySelector("header")?.textContent).toContain("协作核验");
+  expect(mockNavigate).not.toHaveBeenCalled();
+  expect(mockSetConversationArchived).not.toHaveBeenCalled();
+  expect(mockDeleteSession).not.toHaveBeenCalled();
+  expect(mockInterruptSession).not.toHaveBeenCalled();
+
+  // Restore side tabs for steps 3-5.
+  globalThis.localStorage.removeItem("mxcode:bot-sidebar-prefs:v1");
+  globalThis.dispatchEvent(new StorageEvent("storage", { key: "mxcode:bot-sidebar-prefs:v1" }));
+  await expect
+    .poll(() => screen.container.querySelector("header")?.textContent)
+    .toContain("支线甲");
+  expect(screen.container.querySelector("header")?.textContent).toContain("支线乙");
+
+  // 3. Side tab 关闭左侧 leaves main & collaboration untouched.
+  const s2TabBtn = screen.getByRole("button", { name: "支线乙" }).element();
+  dispatchContextMenu(s2TabBtn);
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  expect(readMenuState()).toEqual([
+    { label: "关闭全部", disabled: false },
+    { label: "关闭其他", disabled: false },
+    { label: "关闭左侧", disabled: false },
+    { label: "关闭右侧", disabled: false },
+  ]);
+  await userEvent.click(page.getByRole("menuitem", { name: "关闭左侧" }));
+  await expect
+    .poll(() => screen.container.querySelector("header")?.textContent)
+    .not.toContain("支线甲");
+  expect(screen.container.querySelector("header")?.textContent).toContain("主对话");
+  expect(screen.container.querySelector("header")?.textContent).toContain("支线乙");
+  expect(screen.container.querySelector("header")?.textContent).toContain("协作核验");
+  expect(mockNavigate).not.toHaveBeenCalled();
+
+  // 4. Rightmost side tab 关闭右侧 IS enabled when collaboration is open and closes collaboration cleanly.
+  dispatchContextMenu(screen.getByRole("button", { name: "支线乙" }).element());
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  expect(readMenuState()).toEqual([
+    { label: "关闭全部", disabled: false },
+    { label: "关闭其他", disabled: false },
+    { label: "关闭左侧", disabled: true },
+    { label: "关闭右侧", disabled: false },
+  ]);
+  await userEvent.click(page.getByRole("menuitem", { name: "关闭右侧" }));
+  await expect
+    .poll(() => mockNavigate)
+    .toHaveBeenCalledWith({
+      to: "/bots/$botId",
+      params: { botId: BOT_ID },
+      search: { environmentId: ENV_ID, sessionId: BotSessionId.make("sess_c2") },
+    });
+  expect(mockSetConversationArchived).not.toHaveBeenCalled();
+  expect(mockDeleteSession).not.toHaveBeenCalled();
+  expect(mockInterruptSession).not.toHaveBeenCalled();
+
+  // 5. Desktop bridge + keyboard Shift+F10 on collaboration tab passes source "keyboard" and 关闭全部 returns to main.
+  mockNavigate.mockClear();
+  const previousDesktopBridge = window.desktopBridge;
+  let capturedSource: string | undefined;
+  let capturedItems: ReadonlyArray<{ readonly id: string; readonly disabled?: boolean }> = [];
+  window.desktopBridge = {
+    ...(previousDesktopBridge ?? ({} as NonNullable<typeof window.desktopBridge>)),
+    showContextMenu: vi.fn(async (items, _position, source) => {
+      capturedItems = items;
+      capturedSource = source;
+      return "close-all";
+    }),
+  } as NonNullable<typeof window.desktopBridge>;
+  try {
+    const collabContainer = screen
+      .getByText("协作核验")
+      .element()
+      .closest('[tabindex="0"]') as HTMLElement | null;
+    expect(collabContainer).not.toBeNull();
+    collabContainer!.focus();
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    await expect.poll(() => capturedItems.length).toBe(4);
+    expect(capturedSource).toBe("keyboard");
+    expect(capturedItems.map(({ id, disabled }) => ({ id, disabled }))).toEqual([
+      { id: "close-all", disabled: false },
+      { id: "close-others", disabled: false },
+      { id: "close-left", disabled: false },
+      { id: "close-right", disabled: true },
+    ]);
+    await expect
+      .poll(() => mockNavigate)
+      .toHaveBeenCalledWith({
+        to: "/bots/$botId",
+        params: { botId: BOT_ID },
+        search: { environmentId: ENV_ID, sessionId: SESSION_ID },
+      });
+    expect(mockSetConversationArchived).not.toHaveBeenCalled();
+    expect(mockDeleteSession).not.toHaveBeenCalled();
+    expect(mockInterruptSession).not.toHaveBeenCalled();
+  } finally {
+    if (previousDesktopBridge) {
+      window.desktopBridge = previousDesktopBridge;
+    } else {
+      delete window.desktopBridge;
+    }
+  }
+
+  // 6. Main tab 关闭右侧 closes collaboration and stays on main when only main + collaboration remain.
+  mockNavigate.mockClear();
+  dispatchContextMenu(screen.getByRole("button", { name: "主对话" }).element());
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  expect(readMenuState()).toEqual([
+    { label: "关闭全部", disabled: false },
+    { label: "关闭其他", disabled: false },
+    { label: "关闭左侧", disabled: true },
+    { label: "关闭右侧", disabled: false },
+  ]);
+  await userEvent.click(page.getByRole("menuitem", { name: "关闭右侧" }));
+  await expect
+    .poll(() => mockNavigate)
+    .toHaveBeenCalledWith({
+      to: "/bots/$botId",
+      params: { botId: BOT_ID },
+      search: { environmentId: ENV_ID, sessionId: SESSION_ID },
+    });
+
+  // 7. Archived tab blocks native menu, disables 关闭右侧, and 关闭全部 exits to main without side effects.
+  mockNavigate.mockClear();
+  await screen.rerender(
+    <SidebarProvider>
+      <BotWorkspacePanel
+        botId={BOT_ID}
+        environmentId={ENV_ID}
+        sessionId={BotSessionId.make("sess_arch_ctx")}
+      />
+    </SidebarProvider>,
+  );
+  const archivedTab = screen.getByText("归档记录").element();
+  const archivedEvent = dispatchContextMenu(archivedTab);
+  expect(archivedEvent.defaultPrevented).toBe(true);
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  expect(readMenuState()).toEqual([
+    { label: "关闭全部", disabled: false },
+    { label: "关闭其他", disabled: true },
+    { label: "关闭左侧", disabled: true },
+    { label: "关闭右侧", disabled: true },
+  ]);
+  await userEvent.click(page.getByRole("menuitem", { name: "关闭全部" }));
+  await expect
+    .poll(() => mockNavigate)
+    .toHaveBeenCalledWith({
+      to: "/bots/$botId",
+      params: { botId: BOT_ID },
+      search: { environmentId: ENV_ID, sessionId: SESSION_ID },
+    });
+  expect(mockSetConversationArchived).not.toHaveBeenCalled();
+  expect(mockDeleteSession).not.toHaveBeenCalled();
+  expect(mockInterruptSession).not.toHaveBeenCalled();
 });
 
 it("renders queued system callbacks distinctly without edit, preserves order alongside user drafts, and skips system callbacks on ArrowUp edit", async () => {

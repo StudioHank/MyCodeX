@@ -317,6 +317,26 @@ export interface BotTopSideTabClosePlan {
   readonly fallbackSessionId: BotSessionId | undefined;
 }
 
+export type BotTopHeaderTab =
+  | { readonly kind: "main"; readonly sessionId: BotSessionId }
+  | { readonly kind: "side"; readonly sessionId: BotSessionId }
+  | { readonly kind: "collaboration"; readonly collaborationId: string }
+  | { readonly kind: "archived"; readonly sessionId: BotSessionId };
+
+export type BotTopHeaderTabRef =
+  | { readonly kind: "main" }
+  | { readonly kind: "side"; readonly sessionId: BotSessionId }
+  | { readonly kind: "collaboration"; readonly collaborationId: string }
+  | { readonly kind: "archived"; readonly sessionId: BotSessionId };
+
+export interface BotTopHeaderTabClosePlan {
+  readonly targetSideIds: readonly BotSessionId[];
+  readonly retainedSideIds: readonly BotSessionId[];
+  readonly closesTransient: boolean;
+  readonly closesActive: boolean;
+  readonly fallbackSessionId: BotSessionId | undefined;
+}
+
 function selectBotTopSideSessionsUnfiltered(
   sideSessions: readonly BotSession[],
   pinnedIds: ReadonlyArray<BotSessionId | null | undefined>,
@@ -448,6 +468,136 @@ export function planBotTopSideTabClose(
     retainedIds,
     closesActive: true,
     fallbackSessionId: rightRetained?.id ?? leftRetained?.id,
+  };
+}
+
+function matchesBotTopHeaderTab(tab: BotTopHeaderTab, ref: BotTopHeaderTabRef): boolean {
+  if (tab.kind === "main") return ref.kind === "main";
+  if (tab.kind === "collaboration") {
+    return ref.kind === "collaboration" && tab.collaborationId === ref.collaborationId;
+  }
+  return ref.kind === tab.kind && tab.sessionId === ref.sessionId;
+}
+
+function isBotTopHeaderTabClosable(tab: BotTopHeaderTab, hasMainSession: boolean): boolean {
+  if (tab.kind === "main") return false;
+  if (tab.kind === "side") return true;
+  return hasMainSession;
+}
+
+function getBotTopHeaderTabCloseTargets(
+  tabs: readonly BotTopHeaderTab[],
+  clicked: BotTopHeaderTabRef,
+  action: BotTopSideTabCloseAction,
+  hasMainSession: boolean,
+): readonly BotTopHeaderTab[] {
+  const clickedIndex = tabs.findIndex((tab) => matchesBotTopHeaderTab(tab, clicked));
+  if (clickedIndex < 0) return [];
+  const candidates = (() => {
+    switch (action) {
+      case "close-all":
+        return tabs;
+      case "close-others":
+        return tabs.filter((tab) => !matchesBotTopHeaderTab(tab, clicked));
+      case "close-left":
+        return tabs.slice(0, clickedIndex);
+      case "close-right":
+        return tabs.slice(clickedIndex + 1);
+    }
+  })();
+  return candidates.filter((tab) => isBotTopHeaderTabClosable(tab, hasMainSession));
+}
+
+export function getBotTopHeaderTabCloseDisabledState(
+  tabs: readonly BotTopHeaderTab[],
+  clicked: BotTopHeaderTabRef,
+  hasMainSession = tabs.some((tab) => tab.kind === "main"),
+): Readonly<Record<BotTopSideTabCloseAction, boolean>> {
+  return {
+    "close-all":
+      getBotTopHeaderTabCloseTargets(tabs, clicked, "close-all", hasMainSession).length === 0,
+    "close-others":
+      getBotTopHeaderTabCloseTargets(tabs, clicked, "close-others", hasMainSession).length === 0,
+    "close-left":
+      getBotTopHeaderTabCloseTargets(tabs, clicked, "close-left", hasMainSession).length === 0,
+    "close-right":
+      getBotTopHeaderTabCloseTargets(tabs, clicked, "close-right", hasMainSession).length === 0,
+  };
+}
+
+export function planBotTopHeaderTabClose(
+  tabs: readonly BotTopHeaderTab[],
+  clicked: BotTopHeaderTabRef,
+  active: BotTopHeaderTabRef | undefined,
+  action: BotTopSideTabCloseAction,
+  hasMainSession = tabs.some((tab) => tab.kind === "main"),
+): BotTopHeaderTabClosePlan {
+  const targets = getBotTopHeaderTabCloseTargets(tabs, clicked, action, hasMainSession);
+  const targetSideIds: BotSessionId[] = [];
+  let closesTransient = false;
+  for (const tab of targets) {
+    if (tab.kind === "side") targetSideIds.push(tab.sessionId);
+    else if (tab.kind === "collaboration" || tab.kind === "archived") closesTransient = true;
+  }
+  const targetSideSet = new Set(targetSideIds);
+  const retainedSideIds = tabs
+    .filter(
+      (tab): tab is Extract<BotTopHeaderTab, { kind: "side" }> =>
+        tab.kind === "side" && !targetSideSet.has(tab.sessionId),
+    )
+    .map((tab) => tab.sessionId);
+
+  const isTabTargeted = (tab: BotTopHeaderTab) =>
+    tab.kind === "side"
+      ? targetSideSet.has(tab.sessionId)
+      : tab.kind === "collaboration" || tab.kind === "archived"
+        ? closesTransient
+        : false;
+
+  const activeIndex = active ? tabs.findIndex((tab) => matchesBotTopHeaderTab(tab, active)) : -1;
+  const activeTab = activeIndex >= 0 ? tabs[activeIndex] : undefined;
+  const closesActive = activeTab !== undefined && isTabTargeted(activeTab);
+
+  if (!closesActive) {
+    return {
+      targetSideIds,
+      retainedSideIds,
+      closesTransient,
+      closesActive: false,
+      fallbackSessionId: undefined,
+    };
+  }
+
+  const clickedTab = tabs.find((tab) => matchesBotTopHeaderTab(tab, clicked));
+  if (clickedTab && !isTabTargeted(clickedTab)) {
+    const fallbackSessionId =
+      clickedTab.kind === "main" || clickedTab.kind === "side" ? clickedTab.sessionId : undefined;
+    return {
+      targetSideIds,
+      retainedSideIds,
+      closesTransient,
+      closesActive: true,
+      fallbackSessionId,
+    };
+  }
+
+  const rightRetained = tabs
+    .slice(activeIndex + 1)
+    .find((tab) => !isTabTargeted(tab) && (tab.kind === "main" || tab.kind === "side"));
+  const leftRetained = tabs
+    .slice(0, activeIndex)
+    .findLast((tab) => !isTabTargeted(tab) && (tab.kind === "main" || tab.kind === "side"));
+  const fallbackTab = rightRetained ?? leftRetained;
+
+  return {
+    targetSideIds,
+    retainedSideIds,
+    closesTransient,
+    closesActive: true,
+    fallbackSessionId:
+      fallbackTab && (fallbackTab.kind === "main" || fallbackTab.kind === "side")
+        ? fallbackTab.sessionId
+        : undefined,
   };
 }
 

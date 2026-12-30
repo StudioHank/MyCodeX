@@ -174,14 +174,16 @@ import {
   deriveBotCollaborationMinimapItems,
   deriveBotDirectMinimapItems,
   getBotConversationArchiveBlockReason,
-  getBotTopSideTabCloseDisabledState,
+  getBotTopHeaderTabCloseDisabledState,
   isBotSessionEmpty,
-  planBotTopSideTabClose,
+  planBotTopHeaderTabClose,
   selectBotTopSideSessions,
   sliceBotTimelineWindow,
   syncBotHistoryWindowState,
   type BotConversation,
   type BotHistoryWindowState,
+  type BotTopHeaderTab,
+  type BotTopHeaderTabRef,
   type BotTopSideTabCloseAction,
 } from "./botConversations";
 import {
@@ -2451,9 +2453,30 @@ export function BotWorkspacePanel({
     if (scroller) forwardWheelToTimeline(event, scroller);
   };
 
-  const handleSideTabContextMenu = (
+  const visibleHeaderTabs: BotTopHeaderTab[] = [
+    ...(showMainTab && mainSessionId
+      ? ([{ kind: "main", sessionId: mainSessionId }] as const)
+      : []),
+    ...visibleSideSessions.map((session) => ({ kind: "side", sessionId: session.id }) as const),
+    ...(collaboration
+      ? ([{ kind: "collaboration", collaborationId: collaboration.id }] as const)
+      : activeSession?.archivedAt
+        ? ([{ kind: "archived", sessionId: activeSession.id }] as const)
+        : []),
+  ];
+  const activeHeaderTab: BotTopHeaderTabRef | undefined = collaboration
+    ? { kind: "collaboration", collaborationId: collaboration.id }
+    : activeSession
+      ? activeSession.archivedAt
+        ? { kind: "archived", sessionId: activeSession.id }
+        : isMainChatSelected
+          ? { kind: "main" }
+          : { kind: "side", sessionId: activeSession.id }
+      : undefined;
+
+  const handleHeaderTabContextMenu = (
     event: React.MouseEvent<HTMLElement>,
-    clickedSession: BotSession,
+    clickedTab: BotTopHeaderTabRef,
   ) => {
     event.preventDefault();
     event.stopPropagation();
@@ -2461,8 +2484,14 @@ export function BotWorkspacePanel({
     const api = readLocalApi();
     if (!api) return;
 
-    const snapshotSessions = [...visibleSideSessions];
-    const disabled = getBotTopSideTabCloseDisabledState(snapshotSessions, clickedSession.id);
+    const snapshotTabs = [...visibleHeaderTabs];
+    const snapshotActiveTab = activeHeaderTab;
+    const snapshotHasMainSession = Boolean(mainSessionId);
+    const disabled = getBotTopHeaderTabCloseDisabledState(
+      snapshotTabs,
+      clickedTab,
+      snapshotHasMainSession,
+    );
     const items: ContextMenuItem<BotTopSideTabCloseAction>[] = [
       { id: "close-all", label: gt("关闭全部"), disabled: disabled["close-all"] },
       { id: "close-others", label: gt("关闭其他"), disabled: disabled["close-others"] },
@@ -2474,16 +2503,24 @@ export function BotWorkspacePanel({
 
     void api.contextMenu.show(items, position, source).then((action) => {
       if (!action) return;
-      const plan = planBotTopSideTabClose(
-        snapshotSessions,
-        clickedSession.id,
-        activeSession?.id,
+      const plan = planBotTopHeaderTabClose(
+        snapshotTabs,
+        clickedTab,
+        snapshotActiveTab,
         action,
+        snapshotHasMainSession,
       );
-      if (plan.targetIds.length === 0) return;
-      setBotTopSideTabsClosed(primaryEnvironmentId, bot.id, plan.targetIds, plan.retainedIds);
-      if (renamingSessionId && plan.targetIds.includes(renamingSessionId)) {
-        setRenamingSessionId(null);
+      if (plan.targetSideIds.length === 0 && !plan.closesTransient) return;
+      if (plan.targetSideIds.length > 0) {
+        setBotTopSideTabsClosed(
+          primaryEnvironmentId,
+          bot.id,
+          plan.targetSideIds,
+          plan.retainedSideIds,
+        );
+        if (renamingSessionId && plan.targetSideIds.includes(renamingSessionId)) {
+          setRenamingSessionId(null);
+        }
       }
       if (plan.closesActive) {
         const nextSessionId = plan.fallbackSessionId ?? mainSessionId;
@@ -2583,6 +2620,8 @@ export function BotWorkspacePanel({
                     type="button"
                     aria-current={isMainChatSelected ? "page" : undefined}
                     onClick={() => selectConversation({ sessionId: mainSessionId })}
+                    onContextMenu={(event) => handleHeaderTabContextMenu(event, { kind: "main" })}
+                    onKeyDown={openContextMenuFromKeyboard}
                     className={cn(
                       "flex h-10.5 shrink-0 cursor-pointer items-center rounded-t-lg border-x border-t-2 px-3 text-xs whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag]",
                       isMainChatSelected
@@ -2630,7 +2669,9 @@ export function BotWorkspacePanel({
                   return (
                     <div
                       key={session.id}
-                      onContextMenu={(event) => handleSideTabContextMenu(event, session)}
+                      onContextMenu={(event) =>
+                        handleHeaderTabContextMenu(event, { kind: "side", sessionId: session.id })
+                      }
                       className={cn(
                         "group/tab flex h-10.5 max-w-42 shrink-0 items-center gap-1.5 rounded-t-lg border-x border-t-2 pr-1.5 pl-3 text-xs transition-colors [-webkit-app-region:no-drag]",
                         isSelected
@@ -2703,7 +2744,15 @@ export function BotWorkspacePanel({
                   <div
                     key={collaboration.id}
                     ref={revealCollaborationTab}
-                    className="relative z-10 flex h-10.5 max-w-[min(100%,11rem)] shrink-0 items-center gap-1.5 rounded-t-lg border-x border-t-2 border-dashed border-x-border/80 border-t-primary bg-background pr-1.5 pl-2.5 text-xs font-semibold text-foreground [-webkit-app-region:no-drag] max-sm:gap-1 max-sm:px-1"
+                    tabIndex={0}
+                    onContextMenu={(event) =>
+                      handleHeaderTabContextMenu(event, {
+                        kind: "collaboration",
+                        collaborationId: collaboration.id,
+                      })
+                    }
+                    onKeyDown={openContextMenuFromKeyboard}
+                    className="relative z-10 flex h-10.5 max-w-[min(100%,11rem)] shrink-0 items-center gap-1.5 rounded-t-lg border-x border-t-2 border-dashed border-x-border/80 border-t-primary bg-background pr-1.5 pl-2.5 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag] max-sm:gap-1 max-sm:px-1"
                   >
                     <span className="shrink-0 rounded-sm bg-foreground/10 px-1 py-0.5 text-2xs font-medium whitespace-nowrap">
                       {gt("协作")}
@@ -2725,7 +2774,17 @@ export function BotWorkspacePanel({
                 ) : null}
 
                 {activeSession?.archivedAt ? (
-                  <div className="relative z-10 flex h-10.5 shrink-0 items-center gap-1 rounded-t-lg border-x border-t-2 border-x-border/70 border-t-primary bg-background px-3 text-xs font-semibold text-muted-foreground [-webkit-app-region:no-drag]">
+                  <div
+                    tabIndex={0}
+                    onContextMenu={(event) =>
+                      handleHeaderTabContextMenu(event, {
+                        kind: "archived",
+                        sessionId: activeSession.id,
+                      })
+                    }
+                    onKeyDown={openContextMenuFromKeyboard}
+                    className="relative z-10 flex h-10.5 shrink-0 items-center gap-1 rounded-t-lg border-x border-t-2 border-x-border/70 border-t-primary bg-background px-3 text-xs font-semibold text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag]"
+                  >
                     <ArchiveIcon className="size-3 shrink-0" />
                     <span className="max-w-32 truncate">{activeSession.title}</span>
                   </div>
