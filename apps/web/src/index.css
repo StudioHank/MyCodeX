@@ -622,6 +622,23 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+@keyframes visible-spin-transform {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@utility visible-animate-spin-compositor {
+  /* Rotate the SVG itself via transform so Chromium composites the animation off the main thread. */
+  transform-origin: center;
+  animation: visible-spin-transform 1s linear infinite;
+  animation-play-state: var(--visible-animation-state, paused);
+  will-change: var(--visible-animation-will-change, auto);
+}
+
 @keyframes live-activity-focus {
   from {
     transform: translateX(0);

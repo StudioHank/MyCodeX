@@ -1298,9 +1298,13 @@ it("spins the running status icon only while visible and clears animation across
     expect(row.querySelector('[role="img"] [role="status"]')).toBeNull();
     for (const svg of row.querySelectorAll("svg")) {
       expect(svg.classList.contains("motion-safe:visible-animate-spin")).toBe(false);
+      expect(svg.classList.contains("motion-safe:visible-animate-spin-compositor")).toBe(false);
       expect(svg.style.getPropertyValue("--visible-animation-state")).not.toBe("running");
+      expect(svg.style.getPropertyValue("--visible-animation-will-change")).not.toBe("transform");
+      expect(getComputedStyle(svg).animationName).not.toBe("visible-spin-transform");
       for (const shape of svg.querySelectorAll("path, g")) {
         expect(getComputedStyle(shape).animationName).not.toBe("visible-spin");
+        expect(getComputedStyle(shape).animationName).not.toBe("visible-spin-transform");
       }
     }
   };
@@ -1316,15 +1320,22 @@ it("spins the running status icon only while visible and clears animation across
     expect(svg).not.toBeNull();
     expect(svg?.getAttribute("stroke-width")).toBe("1.9");
     expect(svg?.classList.contains("size-3.5")).toBe(true);
-    expect(svg?.classList.contains("motion-safe:visible-animate-spin")).toBe(true);
+    expect(svg?.classList.contains("motion-safe:visible-animate-spin-compositor")).toBe(true);
+    expect(svg?.classList.contains("motion-safe:visible-animate-spin")).toBe(false);
     await vi.waitFor(() => {
       expect(svg?.style.getPropertyValue("--visible-animation-state")).toBe("running");
+      expect(svg?.style.getPropertyValue("--visible-animation-will-change")).toBe("transform");
     });
+    const svgStyle = getComputedStyle(svg!);
+    expect(svgStyle.animationName).toBe("visible-spin-transform");
+    expect(svgStyle.animationPlayState).toBe("running");
+    expect(svgStyle.willChange).toBe("transform");
+    expect(svgStyle.transformOrigin).toBe(
+      `${parseFloat(svgStyle.width) / 2}px ${parseFloat(svgStyle.height) / 2}px`,
+    );
     const path = svg?.querySelector("path");
     expect(path).not.toBeNull();
-    const pathStyle = getComputedStyle(path!);
-    expect(pathStyle.animationName).toBe("visible-spin");
-    expect(pathStyle.animationPlayState).toBe("running");
+    expect(getComputedStyle(path!).animationName).toBe("none");
     return icon!;
   };
 

@@ -196,7 +196,7 @@ function ConversationStatusIcon({ status }: { status: ConversationPrimaryStatus 
               <LoaderCircleIcon
                 aria-hidden
                 ref={observeVisibleAnimation}
-                className="size-3.5 motion-safe:visible-animate-spin"
+                className="size-3.5 motion-safe:visible-animate-spin-compositor"
                 strokeWidth={1.9}
               />
             </span>
