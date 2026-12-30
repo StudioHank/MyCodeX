@@ -7,9 +7,13 @@ import {
   DEFAULT_UNIFIED_SETTINGS,
   EnvironmentId,
   IsoDateTime,
+  ProviderDriverKind,
+  ProviderInstanceId,
   type BotDispatchRequest,
   type BotRecord,
+  type ServerProvider,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -25,7 +29,12 @@ const state = vi.hoisted(() => ({
       readonly dispatches: ReadonlyArray<BotDispatchRequest>;
     }>
   >,
+  providers: [] as ServerProvider[],
   upsertBot: vi.fn(async (_arg: unknown) => ({ _tag: "Success" as const, value: {} })),
+  bulkUpdateBotModels: vi.fn(async (_arg: unknown) => ({
+    _tag: "Success" as const,
+    value: { updatedCount: 1 },
+  })),
   setPaused: vi.fn(async (_arg: unknown) => ({ _tag: "Success" as const, value: {} })),
   deleteBot: vi.fn(async (_arg: unknown) => ({ _tag: "Success" as const, value: {} })),
   permissionAtom: null as unknown as Atom.Writable<boolean>,
@@ -54,7 +63,8 @@ vi.mock("../../hooks/useSettings", async (original) => ({
 
 vi.mock("../../state/environments", async (original) => ({
   ...(await original()),
-  useEnvironmentProviders: () => new Map(),
+  useEnvironmentProviders: () =>
+    state.providers.length > 0 ? new Map([[environmentId, state.providers]]) : new Map(),
   usePrimaryEnvironmentId: () => environmentId,
   usePrimaryEnvironment: () => ({ environmentId, label: "Local" }),
 }));
@@ -87,6 +97,7 @@ vi.mock("../../state/server", async (original) => {
       setBotPaused: (arg: unknown) => state.setPaused(arg),
       deleteBot: (arg: unknown) => state.deleteBot(arg),
       upsertBot: upsertCmd,
+      bulkUpdateBotModels: (arg: unknown) => state.bulkUpdateBotModels(arg),
       clearBotEvolvedSoul: clearEvolvedSoulCmd,
     },
   };
@@ -96,6 +107,7 @@ vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (cmd: (...args: never[]) => unknown) => cmd,
 }));
 
+import { ToastProvider } from "../ui/toast";
 import { BotsSettingsPanel } from "./BotsSettingsPanel";
 
 function makeBot(
@@ -119,8 +131,18 @@ function makeBot(
   };
 }
 
-function setup(bots: ReadonlyArray<BotRecord>) {
+function setup(
+  bots: ReadonlyArray<BotRecord>,
+  options?: {
+    readonly dispatches?: ReadonlyArray<BotDispatchRequest>;
+    readonly providers?: ReadonlyArray<ServerProvider>;
+  },
+) {
+  state.providers = options?.providers ? [...options.providers] : [];
   state.upsertBot.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
+  state.bulkUpdateBotModels
+    .mockReset()
+    .mockResolvedValue({ _tag: "Success", value: { updatedCount: 1 } });
   state.setPaused.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
   state.deleteBot.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
   state.botsAtom = Atom.make<
@@ -128,10 +150,105 @@ function setup(bots: ReadonlyArray<BotRecord>) {
       readonly bots: ReadonlyArray<BotRecord>;
       readonly dispatches: ReadonlyArray<BotDispatchRequest>;
     }>
-  >(AsyncResult.success({ bots, dispatches: [] }));
+  >(AsyncResult.success({ bots, dispatches: options?.dispatches ?? [] }));
   state.permissionAtom = Atom.make(true);
   state.settingsAtom = Atom.make(DEFAULT_SERVER_SETTINGS);
   return AtomRegistry.make();
+}
+
+function makeTestProviders(): ServerProvider[] {
+  const now = IsoDateTime.make("2026-12-30T00:00:00.000Z");
+  return [
+    {
+      instanceId: ProviderInstanceId.make("codex"),
+      driver: ProviderDriverKind.make("codex"),
+      enabled: true,
+      installed: true,
+      version: "1.0.0",
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: now,
+      slashCommands: [],
+      skills: [],
+      models: [
+        {
+          slug: "gpt-6.3-astra",
+          name: "GPT-6.3 Astra",
+          isCustom: false,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "reasoningEffort",
+                label: "Reasoning effort",
+                type: "select",
+                options: [
+                  { id: "low", label: "Low" },
+                  { id: "medium", label: "Medium", isDefault: true },
+                  { id: "high", label: "High" },
+                ],
+              },
+              {
+                id: "serviceTier",
+                label: "Service tier",
+                type: "select",
+                options: [
+                  { id: "default", label: "Standard" },
+                  { id: "fast", label: "Fast" },
+                ],
+              },
+            ],
+          },
+        },
+        {
+          slug: "gpt-plain",
+          name: "GPT Plain",
+          isCustom: false,
+          capabilities: { optionDescriptors: [] },
+        },
+      ],
+    },
+    {
+      instanceId: ProviderInstanceId.make("antigravity"),
+      driver: ProviderDriverKind.make("antigravity"),
+      enabled: true,
+      installed: true,
+      version: "1.0.0",
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: now,
+      slashCommands: [],
+      skills: [],
+      models: [
+        {
+          slug: "gemini-helium",
+          name: "Gemini Helium",
+          isCustom: false,
+          capabilities: { optionDescriptors: [] },
+        },
+      ],
+    },
+    {
+      instanceId: ProviderInstanceId.make("custom-ep"),
+      driver: ProviderDriverKind.make("openaiCompatible"),
+      displayName: "Relay Proxy",
+      enabled: true,
+      installed: true,
+      version: "1.0.0",
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: now,
+      slashCommands: [],
+      skills: [],
+      models: [
+        {
+          slug: "qwen-coder",
+          name: "Qwen Coder",
+          isCustom: true,
+          capabilities: { optionDescriptors: [] },
+        },
+      ],
+    },
+  ];
 }
 
 describe("BotsSettingsPanel", () => {
@@ -267,5 +384,245 @@ describe("BotsSettingsPanel", () => {
       registry.set(state.botsAtom, AsyncResult.success({ bots: [clearedBot], dispatches: [] }));
     });
     expect(screen.container.querySelector("[data-bot-role-title]")).toBeNull();
+  });
+
+  it("renders inline model chips for all three slots with ProviderInstanceIcon and no fabricated icon for unknown refs", async () => {
+    const providers = makeTestProviders();
+    const bots = [
+      makeBot({
+        id: "cody",
+        name: "Cody",
+        paused: true,
+        primaryModel: "codex::gpt-6.3-astra",
+        primaryModelOptions: [{ id: "reasoningEffort", value: "medium" }],
+        fallbackModel: "antigravity::gemini-helium",
+        reflectionModel: "custom-ep::qwen-coder",
+      }),
+      makeBot({
+        id: "orphan",
+        name: "Orphan",
+        paused: false,
+        primaryModel: "removed-instance::ghost-model",
+      }),
+    ];
+    const registry = setup(bots, { providers });
+
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <ToastProvider>
+          <BotsSettingsPanel />
+        </ToastProvider>
+      </RegistryContext.Provider>,
+    );
+
+    const rows = Array.from(
+      screen.container.querySelectorAll<HTMLElement>('[data-slot="settings-row"]'),
+    );
+    const codyChips = Array.from(
+      rows[0]!.querySelectorAll<HTMLButtonElement>("[data-bot-model-chip]"),
+    );
+    expect(codyChips).toHaveLength(3);
+    expect(codyChips.map((chip) => chip.dataset.botModelChip)).toEqual([
+      "primary",
+      "fallback",
+      "reflection",
+    ]);
+
+    // Lightweight default state: no hard opaque border boxes at rest.
+    for (const chip of codyChips) {
+      expect(chip.className).toContain("border-transparent");
+      expect(chip.disabled).toBe(false);
+    }
+
+    // All three slots show matched provider icons (OpenAI/Antigravity SVG, openaiCompatible initials tile).
+    expect(codyChips[0]!.querySelector("svg")).not.toBeNull();
+    expect(codyChips[0]!.textContent).toContain("gpt-6.3-astra");
+    expect(codyChips[0]!.textContent).toContain("(Medium)");
+    expect(codyChips[1]!.querySelector("svg")).not.toBeNull();
+    expect(codyChips[1]!.textContent).toContain("gemini-helium");
+    expect(codyChips[2]!.textContent).toContain("qwen-coder");
+    expect(codyChips[2]!.querySelector('[data-slot="bot-model-provider-icon"]')).not.toBeNull();
+
+    // Unmatched/removed instance does NOT fabricate the first provider's brand icon.
+    const orphanPrimary = rows[1]!.querySelector<HTMLButtonElement>(
+      '[data-bot-model-chip="primary"]',
+    )!;
+    expect(orphanPrimary.querySelector('[data-slot="bot-model-provider-icon"]')).toBeNull();
+    expect(orphanPrimary.textContent).toContain("ghost-model");
+  });
+
+  it("saves model, effort, and clear actions inline immediately, warns without interrupting running bots, and rolls back on failure", async () => {
+    const providers = makeTestProviders();
+    const bot = makeBot({
+      id: "bob",
+      name: "Bob",
+      paused: false,
+      primaryModel: "codex::gpt-6.3-astra",
+      primaryModelOptions: [{ id: "reasoningEffort", value: "medium" }],
+      fallbackModel: "antigravity::gemini-helium",
+      messages: [
+        {
+          id: "msg-running",
+          role: "bot",
+          sender: "Bob",
+          text: "working...",
+          createdAt: IsoDateTime.make("2026-12-30T00:00:00.000Z"),
+          status: "running",
+        },
+      ],
+    });
+    const registry = setup([bot], { providers });
+
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <ToastProvider>
+          <BotsSettingsPanel />
+        </ToastProvider>
+      </RegistryContext.Provider>,
+    );
+
+    const primaryChip = screen.container.querySelector<HTMLButtonElement>(
+      '[data-bot-model-chip="primary"]',
+    )!;
+    await userEvent.click(primaryChip);
+
+    // Change effort level inline to High.
+    await userEvent.click(page.getByRole("radio", { name: "High" }));
+    expect(state.bulkUpdateBotModels).toHaveBeenCalledWith({
+      environmentId,
+      input: {
+        botIds: [bot.id],
+        primaryModel: "codex::gpt-6.3-astra",
+        primaryModelOptions: [{ id: "reasoningEffort", value: "high" }],
+      },
+    });
+    expect(state.setPaused).not.toHaveBeenCalled();
+    await expect.element(page.getByText(/将在下次回复或新任务生效/)).toBeVisible();
+
+    // Switch to a plain model -> clears stale effort option immediately.
+    state.bulkUpdateBotModels.mockClear();
+    await userEvent.click(page.getByRole("option", { name: /GPT Plain/ }));
+    expect(state.bulkUpdateBotModels).toHaveBeenCalledWith({
+      environmentId,
+      input: {
+        botIds: [bot.id],
+        primaryModel: "codex::gpt-plain",
+        primaryModelOptions: null,
+      },
+    });
+    expect(primaryChip.textContent).toContain("gpt-plain");
+    expect(primaryChip.textContent).not.toContain("(High)");
+    expect(primaryChip.textContent).not.toContain("(Medium)");
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("listbox")).not.toBeInTheDocument();
+
+    // Sync server snapshot and verify failure rollback on fallback clear.
+    const syncedBot = makeBot({
+      ...bot,
+      primaryModel: "codex::gpt-plain",
+      primaryModelOptions: undefined,
+      fallbackModel: "antigravity::gemini-helium",
+    });
+    await act(() => {
+      registry.set(state.botsAtom, AsyncResult.success({ bots: [syncedBot], dispatches: [] }));
+    });
+
+    state.bulkUpdateBotModels.mockResolvedValueOnce({
+      _tag: "Failure",
+      cause: Cause.fail(new Error("网络超时")),
+    } as never);
+
+    const fallbackChip = screen.container.querySelector<HTMLButtonElement>(
+      '[data-bot-model-chip="fallback"]',
+    )!;
+    await userEvent.click(fallbackChip);
+    await userEvent.click(page.getByRole("button", { name: "清空备用模型" }));
+
+    await vi.waitFor(() => {
+      expect(fallbackChip.textContent).toContain("gemini-helium");
+    });
+    await expect.element(page.getByText(/保存失败/)).toBeVisible();
+  });
+
+  it("wraps inline model chips cleanly in narrow viewports without clipping row controls", async () => {
+    const providers = makeTestProviders();
+    const bots = [
+      makeBot({
+        id: "wrap",
+        name: "Bob",
+        roleTitle: "数据开发",
+        paused: false,
+        primaryModel: "codex::gpt-6.3-astra",
+        primaryModelOptions: [{ id: "reasoningEffort", value: "medium" }],
+        fallbackModel: "antigravity::gemini-helium",
+        reflectionModel: "custom-ep::qwen-coder",
+      }),
+    ];
+    const registry = setup(bots, { providers });
+
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <ToastProvider>
+          <div className="w-105">
+            <BotsSettingsPanel />
+          </div>
+        </ToastProvider>
+      </RegistryContext.Provider>,
+    );
+
+    const row = screen.container.querySelector<HTMLElement>('[data-slot="settings-row"]')!;
+    const chips = Array.from(row.querySelectorAll<HTMLButtonElement>("[data-bot-model-chip]"));
+    expect(chips).toHaveLength(3);
+    const rowRect = row.getBoundingClientRect();
+    for (const chip of chips) {
+      const rect = chip.getBoundingClientRect();
+      expect(rect.right).toBeLessThanOrEqual(rowRect.right + 1);
+    }
+    const editBtn = screen.getByRole("button", { name: "编辑" });
+    const editRect = editBtn.element().getBoundingClientRect();
+    expect(editRect.right).toBeLessThanOrEqual(rowRect.right + 1);
+    expect(editRect.width).toBeGreaterThan(0);
+  });
+
+  it("keeps inline model chips and BotEditorDialog synchronized on the same bot snapshot", async () => {
+    const providers = makeTestProviders();
+    const initialBot = makeBot({
+      id: "sync",
+      name: "Daisy",
+      paused: false,
+      primaryModel: "codex::gpt-6.3-astra",
+      primaryModelOptions: [{ id: "reasoningEffort", value: "medium" }],
+    });
+    const registry = setup([initialBot], { providers });
+
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <ToastProvider>
+          <BotsSettingsPanel />
+        </ToastProvider>
+      </RegistryContext.Provider>,
+    );
+
+    const primaryChip = screen.container.querySelector<HTMLButtonElement>(
+      '[data-bot-model-chip="primary"]',
+    )!;
+    await userEvent.click(primaryChip);
+    await userEvent.click(page.getByRole("radio", { name: "High" }));
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("radio", { name: "High" })).not.toBeInTheDocument();
+
+    const updatedBot = makeBot({
+      ...initialBot,
+      primaryModel: "codex::gpt-6.3-astra",
+      primaryModelOptions: [{ id: "reasoningEffort", value: "high" }],
+    });
+    await act(() => {
+      registry.set(state.botsAtom, AsyncResult.success({ bots: [updatedBot], dispatches: [] }));
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "编辑" }));
+    await expect.element(page.getByRole("heading", { name: "编辑数字员工 Bot" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: /GPT-6\.3 Astra.*High/ })).toBeVisible();
   });
 });

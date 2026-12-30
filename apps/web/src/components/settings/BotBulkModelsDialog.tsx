@@ -167,7 +167,7 @@ function EnvironmentBotModelSummary({
   return <BotModelSummaryText bot={bot} entries={entries} />;
 }
 
-export function BotModelSummary({
+function BotModelSummary({
   bot,
   environmentId,
 }: {

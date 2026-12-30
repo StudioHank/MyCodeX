@@ -15,8 +15,9 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Switch } from "../ui/switch";
-import { BotBulkModelsDialog, BotModelSummary, BotRoleTitleBadge } from "./BotBulkModelsDialog";
+import { BotBulkModelsDialog, BotRoleTitleBadge } from "./BotBulkModelsDialog";
 import { BotEditorDialog } from "./BotEditorDialog";
+import { BotInlineModelControls } from "./BotInlineModelControls";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
@@ -33,7 +34,9 @@ function BotsSettingsContent({ environmentId }: { readonly environmentId: Enviro
   const deleteBot = useAtomCommand(serverEnvironment.deleteBot);
 
   const [bulkOpen, setBulkOpen] = useState(false);
-  const [botDialog, setBotDialog] = useState<{ editing?: BotRecord } | null>(null);
+  const [botDialog, setBotDialog] = useState<
+    { readonly mode: "create" } | { readonly mode: "edit"; readonly botId: BotRecord["id"] } | null
+  >(null);
 
   const firstQuery = queries[0];
   const botSnapshot = firstQuery
@@ -79,7 +82,7 @@ function BotsSettingsContent({ environmentId }: { readonly environmentId: Enviro
             >
               <T>批量配置模型</T>
             </Button>
-            <Button size="xs" onClick={() => setBotDialog({})}>
+            <Button size="xs" onClick={() => setBotDialog({ mode: "create" })}>
               <PlusIcon className="size-3.5" />
               <T>新建 Bot</T>
             </Button>
@@ -100,7 +103,7 @@ function BotsSettingsContent({ environmentId }: { readonly environmentId: Enviro
                   <T>为数据开发、BI 运维或 AI 培训老师创建独立工作区。</T>
                 </EmptyDescription>
               </EmptyHeader>
-              <Button size="sm" onClick={() => setBotDialog({})}>
+              <Button size="sm" onClick={() => setBotDialog({ mode: "create" })}>
                 <PlusIcon className="size-3.5" />
                 <T>新建第一个 Bot</T>
               </Button>
@@ -122,7 +125,13 @@ function BotsSettingsContent({ environmentId }: { readonly environmentId: Enviro
                   </span>
                 </span>
               }
-              description={<BotModelSummary bot={bot} environmentId={environmentId} />}
+              status={
+                <BotInlineModelControls
+                  bot={bot}
+                  environmentId={environmentId}
+                  dispatches={dispatches}
+                />
+              }
               control={
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Switch
@@ -135,7 +144,7 @@ function BotsSettingsContent({ environmentId }: { readonly environmentId: Enviro
                   <Button
                     size="xs"
                     variant="outline"
-                    onClick={() => setBotDialog({ editing: bot })}
+                    onClick={() => setBotDialog({ mode: "edit", botId: bot.id })}
                   >
                     <PencilIcon className="size-3" />
                     <T>编辑</T>
@@ -163,13 +172,23 @@ function BotsSettingsContent({ environmentId }: { readonly environmentId: Enviro
           onClose={() => setBulkOpen(false)}
         />
       )}
-      {botDialog ? (
-        <BotEditorDialog
-          environmentId={environmentId}
-          {...(botDialog.editing ? { initial: botDialog.editing } : {})}
-          onClose={() => setBotDialog(null)}
-        />
-      ) : null}
+      {botDialog
+        ? (() => {
+            if (botDialog.mode === "create") {
+              return (
+                <BotEditorDialog environmentId={environmentId} onClose={() => setBotDialog(null)} />
+              );
+            }
+            const editingBot = bots.find((item) => item.id === botDialog.botId);
+            return editingBot ? (
+              <BotEditorDialog
+                environmentId={environmentId}
+                initial={editingBot}
+                onClose={() => setBotDialog(null)}
+              />
+            ) : null;
+          })()
+        : null}
       <PauseBotConfirmDialog
         target={pauseAction.pendingTarget}
         busy={pauseAction.busy}
