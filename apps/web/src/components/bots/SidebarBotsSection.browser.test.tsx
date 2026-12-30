@@ -51,6 +51,14 @@ const mockSetConversationsArchived = vi.fn<
 >(async () => ({ _tag: "Success" as const, value: { archivedCount: 2, skippedCount: 0 } }));
 const mockRenameSession = vi.fn(async () => ({ _tag: "Success" as const, value: {} }));
 const mockDeleteSession = vi.fn(async () => ({ _tag: "Success" as const, value: {} }));
+const mockCreateSession = vi.fn<
+  (
+    ...args: unknown[]
+  ) => Promise<
+    | { readonly _tag: "Success"; readonly value: { readonly sessionId: string } }
+    | { readonly _tag: "Failure"; readonly message?: string }
+  >
+>(async () => ({ _tag: "Success" as const, value: { sessionId: "sess_new_1" } }));
 const mockConfirmDialog = vi.fn((..._args: unknown[]) => Promise.resolve(true));
 const mockToastAdd = vi.fn();
 
@@ -151,6 +159,9 @@ vi.mock("../../state/use-atom-command", () => ({
     }
     if (cmd?.label === "environment-data:server:bot:delete-session") {
       return mockDeleteSession;
+    }
+    if (cmd?.label === "environment-data:server:bot:create-session") {
+      return mockCreateSession;
     }
     return vi.fn(async () => ({ _tag: "Success" as const, value: {} }));
   },
@@ -676,4 +687,70 @@ it("searches conversations, renames/deletes direct sessions, and restores archiv
     params: { botId: bot.id },
     search: { environmentId: ENV_ID, sessionId: main.id },
   });
+});
+
+it("creates a new session from the sidebar quick button with double-click guard and error feedback", async () => {
+  globalThis.localStorage.clear();
+  mockNavigate.mockClear();
+  mockCreateSession.mockClear();
+  mockToastAdd.mockClear();
+  setBotSidebarFilterMode("all");
+
+  const main = makeSession("sess_main", "主对话", 0);
+  const bot = makeBot("bot_quick", "Ethan", false, [main]);
+  mockLocation.mockReturnValue({
+    pathname: "/bots/bot_quick",
+    search: { environmentId: ENV_ID, sessionId: main.id },
+  });
+  mockDirectories.mockReturnValue([{ environmentId: ENV_ID, bots: [bot], dispatches: [] }]);
+
+  await using screen = await render(<TestSidebarBots />);
+
+  let resolveCreate!: (value: {
+    readonly _tag: "Success";
+    readonly value: { readonly sessionId: string };
+  }) => void;
+  mockCreateSession.mockReturnValueOnce(
+    new Promise((resolve) => {
+      resolveCreate = resolve;
+    }),
+  );
+
+  await userEvent.hover(screen.getByRole("button", { name: /^Ethan / }));
+  const quickBtn = screen.getByRole("button", { name: "新对话 · Ethan" });
+  await expect.element(quickBtn).toBeVisible();
+  await userEvent.click(quickBtn);
+  await expect.element(quickBtn).toBeDisabled();
+  await expect.element(quickBtn).toHaveAttribute("aria-busy", "true");
+  expect(mockCreateSession).toHaveBeenCalledTimes(1);
+  expect(mockCreateSession).toHaveBeenCalledWith({
+    environmentId: ENV_ID,
+    input: { botId: bot.id },
+  });
+
+  resolveCreate({ _tag: "Success", value: { sessionId: "sess_created_1" } });
+  await vi.waitFor(() => {
+    expect(mockNavigate).toHaveBeenCalledWith({
+      to: "/bots/$botId",
+      params: { botId: bot.id },
+      search: { environmentId: ENV_ID, sessionId: "sess_created_1" },
+    });
+  });
+  await expect.element(quickBtn).toBeEnabled();
+
+  // Failure shows an error toast and keeps the current route intact.
+  mockNavigate.mockClear();
+  mockCreateSession.mockResolvedValueOnce(
+    Object.assign(new Error("workspace busy"), { _tag: "Failure" as const }),
+  );
+  await userEvent.click(quickBtn);
+  await vi.waitFor(() => {
+    expect(mockToastAdd).toHaveBeenCalledWith({
+      type: "error",
+      title: "新建对话失败",
+      description: "workspace busy",
+    });
+  });
+  expect(mockNavigate).not.toHaveBeenCalled();
+  await expect.element(quickBtn).toBeEnabled();
 });

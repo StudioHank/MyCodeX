@@ -1815,3 +1815,135 @@ it("aligns timestamps flush right, places high-contrast unread badge on summary 
   expect(alamLi!.querySelector('[data-row-unread="true"]')?.textContent).toBe("1");
   expect(longLi!.querySelector('[data-row-unread="true"]')).toBeNull();
 });
+
+it("shows a quick new-chat button left of expand/more on hover, disables while busy, and fits narrow sidebars without overlap", async () => {
+  const ts = IsoDateTime.make("2026-12-30T10:00:00.000Z");
+  const main = makeSession("sess_main", "主对话", 0);
+  const side = makeSession("sess_side", "支线讨论", 1);
+  const botWithSub: BotRecord = {
+    ...makeBot([main, side]),
+    name: "超长名称开发助手",
+    roleTitle: "全栈开发工程师",
+  };
+  const botMainOnly = makeBot([main]);
+  const onOpen = vi.fn();
+  const onNewThread = vi.fn();
+
+  const renderRow = (options: {
+    readonly bot: BotRecord;
+    readonly conversations: ReturnType<typeof botConversationList>;
+    readonly onNewThread?: (() => void) | undefined;
+    readonly newThreadBusy?: boolean;
+  }) => (
+    <div className="w-56 overflow-hidden bg-sidebar p-1" data-testid="quick-new-chat-sidebar">
+      <ul>
+        <BotSidebarRow
+          bot={options.bot}
+          summary="正在执行来自 Alam 的任务"
+          latestAt={ts}
+          dispatches={[]}
+          conversations={options.conversations}
+          directory={[options.bot]}
+          projects={new Map()}
+          selectedId={undefined}
+          onOpenConversation={vi.fn()}
+          active={false}
+          onOpen={onOpen}
+          {...(options.onNewThread ? { onNewThread: options.onNewThread } : {})}
+          {...(options.newThreadBusy ? { newThreadBusy: true } : {})}
+        />
+      </ul>
+    </div>
+  );
+
+  // With sub-conversations: hover reveals [新对话] [>] [...] left-to-right without clipping or overlapping Row 2.
+  await using screen = await render(
+    renderRow({
+      bot: botWithSub,
+      conversations: botConversationList([main, side], []),
+      onNewThread,
+    }),
+  );
+
+  const mainCardBtn = screen.container.querySelector("li > div > button")!;
+  await userEvent.hover(mainCardBtn);
+  const quickNewBtn = screen.getByRole("button", { name: `新对话 · ${botWithSub.name}` });
+  const expandBtn = screen.getByRole("button", { name: `对话列表 · ${botWithSub.name}` });
+  const moreBtn = screen.getByRole("button", { name: `更多操作 · ${botWithSub.name}` });
+  await expect.element(quickNewBtn).toBeVisible();
+  await expect.element(expandBtn).toBeVisible();
+  await expect.element(moreBtn).toBeVisible();
+
+  const containerRect = screen
+    .getByTestId("quick-new-chat-sidebar")
+    .element()
+    .getBoundingClientRect();
+  const quickRect = quickNewBtn.element().getBoundingClientRect();
+  const expandRect = expandBtn.element().getBoundingClientRect();
+  const moreRect = moreBtn.element().getBoundingClientRect();
+  const subtitleRowRect = mainCardBtn.querySelector("span.mt-0\\.5")?.getBoundingClientRect();
+  const nameRowRect = mainCardBtn
+    .querySelector("span.min-w-0.flex-1 > span")
+    ?.firstElementChild?.getBoundingClientRect();
+  expect(quickRect.right).toBeLessThanOrEqual(expandRect.left + 1);
+  expect(expandRect.right).toBeLessThanOrEqual(moreRect.left + 1);
+  expect(moreRect.right).toBeLessThanOrEqual(containerRect.right + 1);
+  expect(quickRect.bottom).toBeLessThanOrEqual((subtitleRowRect?.top ?? 0) + 2);
+  expect((nameRowRect?.right ?? Infinity) <= quickRect.left + 2).toBe(true);
+
+  await userEvent.hover(quickNewBtn);
+  await vi.waitFor(() => {
+    const popup = document.querySelector('[data-slot="tooltip-popup"]:not([data-ending-style])');
+    expect(popup?.textContent).toContain("新对话");
+  });
+
+  await userEvent.click(quickNewBtn);
+  expect(onNewThread).toHaveBeenCalledTimes(1);
+  expect(onOpen).not.toHaveBeenCalled();
+
+  // Busy state disables both the quick button and the menu item with aria-busy.
+  await screen.rerender(
+    renderRow({
+      bot: botWithSub,
+      conversations: botConversationList([main, side], []),
+      onNewThread,
+      newThreadBusy: true,
+    }),
+  );
+  await userEvent.hover(mainCardBtn);
+  await expect.element(quickNewBtn).toBeDisabled();
+  await expect.element(quickNewBtn).toHaveAttribute("aria-busy", "true");
+  await userEvent.click(moreBtn);
+  const newMenuItem = page.getByRole("menuitem", { name: "新对话" });
+  await expect.element(newMenuItem).toHaveAttribute("aria-disabled", "true");
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => {
+    expect(document.querySelector('[role="menuitem"]')).toBeNull();
+  });
+
+  // Main-only bot still exposes quick new-chat left of more while omitting expand chevron.
+  await screen.rerender(
+    renderRow({
+      bot: botMainOnly,
+      conversations: botConversationList([main], []),
+      onNewThread,
+    }),
+  );
+  await userEvent.hover(screen.container.querySelector("li > div > button")!);
+  const mainOnlyQuick = screen.getByRole("button", { name: "新对话 · Alam" });
+  const mainOnlyMore = screen.getByRole("button", { name: "更多操作 · Alam" });
+  await expect.element(mainOnlyQuick).toBeVisible();
+  expect(screen.container.querySelector('button[aria-label="对话列表 · Alam"]')).toBeNull();
+  expect(mainOnlyQuick.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+    mainOnlyMore.element().getBoundingClientRect().left + 1,
+  );
+
+  // Without onNewThread handler, no quick new-chat button is rendered.
+  await screen.rerender(
+    renderRow({
+      bot: botMainOnly,
+      conversations: botConversationList([main], []),
+    }),
+  );
+  expect(screen.container.querySelector('button[aria-label="新对话 · Alam"]')).toBeNull();
+});

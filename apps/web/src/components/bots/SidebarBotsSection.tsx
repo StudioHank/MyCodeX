@@ -317,6 +317,7 @@ function SidebarBotArchiveRow({
 
 export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpanded?: () => void }) {
   const gt = useGT();
+  const messages = useMessages();
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const { isMobile, setOpenMobile } = useSidebarMobile();
@@ -345,6 +346,10 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
     readonly summary: BotRunningWorkSummary;
   } | null>(null);
   const [pauseBusy, setPauseBusy] = useState(false);
+  const creatingSessionKeysRef = useRef<Set<string>>(new Set());
+  const [creatingSessionKeys, setCreatingSessionKeys] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const environmentIds = [
@@ -553,6 +558,8 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
     const isCurrentRoute =
       pathname === `/bots/${bot.id}` &&
       (search.environmentId ?? primaryEnvironmentId) === environmentId;
+    const botRowKey = `${environmentId}:${bot.id}`;
+    const newThreadBusy = creatingSessionKeys.has(botRowKey);
     const { mainEntry } = partitionBotSidebarConversations(conversations, undefined, false);
 
     return (
@@ -642,23 +649,44 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
           if (markUnread) toggleBotUnreadFlag(bot.id, true);
           else markBotRead(bot.id, latestAt);
         }}
+        newThreadBusy={newThreadBusy}
         onNewThread={async () => {
-          const result = await createSession({
-            environmentId,
-            input: { botId: bot.id },
-          });
-          if (result._tag === "Success") {
-            reopenBotTopSideTab(environmentId, bot.id, result.value.sessionId);
-            setBotLastConversation(environmentId, bot.id, {
-              kind: "direct",
-              sessionId: result.value.sessionId,
+          if (creatingSessionKeysRef.current.has(botRowKey)) return;
+          creatingSessionKeysRef.current.add(botRowKey);
+          setCreatingSessionKeys(new Set(creatingSessionKeysRef.current));
+          try {
+            const result = await createSession({
+              environmentId,
+              input: { botId: bot.id },
             });
-            if (isMobile) setOpenMobile(false);
-            void navigate({
-              to: "/bots/$botId",
-              params: { botId: bot.id },
-              search: { environmentId, sessionId: result.value.sessionId },
-            });
+            if (result._tag === "Success") {
+              reopenBotTopSideTab(environmentId, bot.id, result.value.sessionId);
+              setBotLastConversation(environmentId, bot.id, {
+                kind: "direct",
+                sessionId: result.value.sessionId,
+              });
+              if (isMobile) setOpenMobile(false);
+              void navigate({
+                to: "/bots/$botId",
+                params: { botId: bot.id },
+                search: { environmentId, sessionId: result.value.sessionId },
+              });
+              return;
+            }
+            if (!isAtomCommandInterrupted(result)) {
+              const error = squashAtomCommandFailure(result);
+              toastManager.add({
+                type: "error",
+                title: gt("新建对话失败"),
+                description:
+                  error instanceof Error
+                    ? (thrownErrorMessage(error, messages) ?? error.message)
+                    : gt("操作失败，请稍后重试。"),
+              });
+            }
+          } finally {
+            creatingSessionKeysRef.current.delete(botRowKey);
+            setCreatingSessionKeys(new Set(creatingSessionKeysRef.current));
           }
         }}
         onOpenInspector={() => {

@@ -432,6 +432,7 @@ export function BotSidebarRow({
   onStartCreateGroup,
   onToggleRead,
   onNewThread,
+  newThreadBusy = false,
   onOpenInspector,
   onTogglePaused,
   onDelete,
@@ -468,6 +469,7 @@ export function BotSidebarRow({
   onStartCreateGroup?: () => void;
   onToggleRead?: (markUnread: boolean) => void;
   onNewThread?: () => void;
+  newThreadBusy?: boolean;
   onOpenInspector?: () => void;
   onTogglePaused?: () => void;
   onDelete?: () => void;
@@ -573,7 +575,16 @@ export function BotSidebarRow({
   const isMainSelected = active && (!selectedId || selectedId === mainEntry?.id);
   const isSubSelected = active && !isMainSelected;
   const showActionsAlways = expanded || menuOpen;
-  const actionSpacerClass = hasSubConversations ? "min-w-12" : "min-w-6";
+  const showQuickNewThread = Boolean(onNewThread);
+  const actionCount = 1 + (showQuickNewThread ? 1 : 0) + (hasSubConversations ? 1 : 0);
+  const actionSpacerClass =
+    actionCount === 3 ? "min-w-18" : actionCount === 2 ? "min-w-12" : "min-w-6";
+  const hoverActionSpacerClass =
+    actionCount === 3
+      ? "pointer-coarse:min-w-18 pointer-fine:group-hover/bot-row:min-w-18 pointer-fine:group-focus-within/bot-row:min-w-18"
+      : actionCount === 2
+        ? "pointer-coarse:min-w-12 pointer-fine:group-hover/bot-row:min-w-12 pointer-fine:group-focus-within/bot-row:min-w-12"
+        : "pointer-coarse:min-w-6 pointer-fine:group-hover/bot-row:min-w-6 pointer-fine:group-focus-within/bot-row:min-w-6";
 
   const canOpenSubContextMenu = (entry: BotConversation) => {
     if (entry.kind === "direct") {
@@ -672,9 +683,7 @@ export function BotSidebarRow({
                     ? cn("invisible", actionSpacerClass)
                     : cn(
                         "pointer-coarse:invisible pointer-fine:group-hover/bot-row:invisible pointer-fine:group-focus-within/bot-row:invisible",
-                        hasSubConversations
-                          ? "pointer-coarse:min-w-12 pointer-fine:group-hover/bot-row:min-w-12 pointer-fine:group-focus-within/bot-row:min-w-12"
-                          : "pointer-coarse:min-w-6 pointer-fine:group-hover/bot-row:min-w-6 pointer-fine:group-focus-within/bot-row:min-w-6",
+                        hoverActionSpacerClass,
                       ),
                 )}
               >
@@ -728,6 +737,27 @@ export function BotSidebarRow({
               "pointer-events-none opacity-0 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 pointer-fine:group-hover/bot-row:pointer-events-auto pointer-fine:group-hover/bot-row:opacity-100 pointer-fine:group-focus-within/bot-row:pointer-events-auto pointer-fine:group-focus-within/bot-row:opacity-100",
           )}
         >
+          {showQuickNewThread ? (
+            <SharedTooltipTrigger
+              label={gt("新对话")}
+              render={
+                <button
+                  type="button"
+                  disabled={newThreadBusy}
+                  aria-busy={newThreadBusy || undefined}
+                  aria-label={gt("新对话 · {name}", { name: bot.name })}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onNewThread?.();
+                  }}
+                  className="grid size-5.5 shrink-0 cursor-pointer place-items-center rounded-sm text-sidebar-muted-foreground hover:bg-card hover:text-sidebar-foreground focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-45"
+                >
+                  <MessageSquarePlusIcon aria-hidden className="size-3.5" />
+                </button>
+              }
+            />
+          ) : null}
+
           {hasSubConversations ? (
             <button
               type="button"
@@ -784,7 +814,7 @@ export function BotSidebarRow({
                 </MenuItem>
               ) : null}
               {onNewThread ? (
-                <MenuItem onClick={onNewThread}>
+                <MenuItem disabled={newThreadBusy} onClick={onNewThread}>
                   <MessageSquarePlusIcon />
                   {gt("新对话")}
                 </MenuItem>
