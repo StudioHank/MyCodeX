@@ -2113,6 +2113,19 @@ function isSensitiveCodexProtocolKey(key: string): boolean {
   );
 }
 
+// Simultaneous CreateProcess calls can stall Windows Node MCP launches for tens
+// of seconds. Limit the Codex runtime's worker pool, preserving explicit tuning.
+export function codexSessionEnvironment(platform: NodeJS.Platform, env: NodeJS.ProcessEnv) {
+  const environment = codexAppServerEnvironment(env);
+  if (
+    platform === "win32" &&
+    !Object.keys(environment).some((key) => key.toUpperCase() === "TOKIO_WORKER_THREADS")
+  ) {
+    environment.TOKIO_WORKER_THREADS = "2";
+  }
+  return environment;
+}
+
 export const layerAppServerClientFactory: Layer.Layer<
   CodexAppServerClientFactory,
   never,
@@ -2131,7 +2144,7 @@ export const layerAppServerClientFactory: Layer.Layer<
       open: Effect.fn("CodexAdapterV2.open")(function* (input) {
         const scope = yield* Scope.Scope;
         const environment = {
-          ...codexAppServerEnvironment(input.environment),
+          ...codexSessionEnvironment(yield* HostProcess.Platform, input.environment),
           ...(input.settings.homePath ? { CODEX_HOME: input.settings.homePath } : {}),
         };
         const binaryPath = input.settings.binaryPath || "codex";

@@ -157,6 +157,18 @@ describe("CodexAdapterV2 assistant message streaming", () => {
 });
 
 describe("CodexAdapterV2 runtime policy", () => {
+  it("limits Windows Codex startup contention and respects user worker settings", () => {
+    const environment = CodexAdapterV2.codexSessionEnvironment;
+    assert.equal(environment("win32", {}).TOKIO_WORKER_THREADS, "2");
+    assert.equal(environment("linux", {}).TOKIO_WORKER_THREADS, undefined);
+    assert.equal(environment("darwin", {}).TOKIO_WORKER_THREADS, undefined);
+    assert.equal(environment("win32", { TOKIO_WORKER_THREADS: "6" }).TOKIO_WORKER_THREADS, "6");
+    assert.equal(
+      environment("win32", { tokio_worker_threads: "4" }).TOKIO_WORKER_THREADS,
+      undefined,
+    );
+  });
+
   it.effect("routes subscription-sharing subagents through T3 delegation", () =>
     Effect.gen(function* () {
       const build = (subscriptionSharing: boolean) =>
