@@ -5,7 +5,7 @@ import {
   type EnvironmentId,
   type ProviderOptionSelection,
 } from "@t3tools/contracts";
-import { useGT, useMessages, T, Var } from "gt-react";
+import { useGT, useMessages, T } from "gt-react";
 import { Fragment, useState } from "react";
 
 import { cn } from "~/lib/utils";
@@ -30,9 +30,37 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { decodeModelRef, encodeModelRef, formatBotModelDisplay } from "./BotEditorDialog";
 import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "./settingsLayout";
+
+export function BotRoleTitleBadge({
+  roleTitle,
+  className,
+}: {
+  readonly roleTitle?: string | null | undefined;
+  readonly className?: string | undefined;
+}) {
+  const trimmed = roleTitle?.trim();
+  if (!trimmed) return null;
+  return (
+    <SharedTooltipTrigger
+      label={trimmed}
+      render={
+        <span
+          data-bot-role-title=""
+          className={cn(
+            "inline-flex max-w-40 min-w-0 shrink-0 items-center rounded-sm border border-border/70 bg-card px-1.5 py-0.5 text-2xs leading-none font-medium text-muted-foreground",
+            className,
+          )}
+        >
+          <span className="truncate">{trimmed}</span>
+        </span>
+      }
+    />
+  );
+}
 
 function BotModelSummaryText({
   bot,
@@ -425,11 +453,12 @@ export function BotBulkModelsDialog({
                       setSelected(next);
                     }}
                   />
-                  <span className="flex min-w-0 flex-col gap-1">
-                    <span className="break-all text-sm font-medium">
-                      <Var>{bot.name}</Var>
+                  <span className="flex min-w-0 flex-1 flex-col gap-1">
+                    <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm font-medium">
+                      <span className="min-w-0 truncate">{bot.name}</span>
+                      <BotRoleTitleBadge roleTitle={bot.roleTitle} />
                       {bot.paused && (
-                        <span className="ml-2 text-xs text-muted-foreground">
+                        <span className="shrink-0 text-xs font-normal text-muted-foreground">
                           <T>已暂停</T>
                         </span>
                       )}

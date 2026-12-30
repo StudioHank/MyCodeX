@@ -15,7 +15,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Switch } from "../ui/switch";
-import { BotBulkModelsDialog, BotModelSummary } from "./BotBulkModelsDialog";
+import { BotBulkModelsDialog, BotModelSummary, BotRoleTitleBadge } from "./BotBulkModelsDialog";
 import { BotEditorDialog } from "./BotEditorDialog";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -111,12 +111,15 @@ function BotsSettingsContent({ environmentId }: { readonly environmentId: Enviro
             <SettingsRow
               key={bot.id}
               title={
-                <span className="flex flex-wrap items-center gap-2">
+                <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
                   <BotAvatar {...bot} />
-                  <span>{bot.name}</span>
-                  <Badge variant={bot.paused ? "secondary" : "success"} size="sm">
-                    {bot.paused ? <T>已暂停</T> : <T>运行中</T>}
-                  </Badge>
+                  <span className="min-w-0 truncate">{bot.name}</span>
+                  <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
+                    <Badge variant={bot.paused ? "secondary" : "success"} size="sm">
+                      {bot.paused ? <T>已暂停</T> : <T>运行中</T>}
+                    </Badge>
+                    <BotRoleTitleBadge roleTitle={bot.roleTitle} />
+                  </span>
                 </span>
               }
               description={<BotModelSummary bot={bot} environmentId={environmentId} />}

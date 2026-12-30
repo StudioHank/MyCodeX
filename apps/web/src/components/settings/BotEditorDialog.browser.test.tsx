@@ -251,6 +251,96 @@ describe("BotBulkModelsDialog", () => {
       mockProviders.mockReturnValue([]);
     }
   });
+
+  it("renders roleTitle badges next to bot names, hides empty values, and truncates long titles with tooltip", async () => {
+    const environmentId = EnvironmentId.make("env-test");
+    const longRole = "资深跨部门数仓架构与指标治理专家";
+    const bots = [
+      {
+        id: BotId.make("bot_with_role"),
+        name: "Ethan",
+        roleTitle: "开发工程师",
+        avatarColor: "blue",
+        soul: "",
+        primaryModel: "gpt-5.4",
+        paused: false,
+        workspaceDir: "/test",
+        knowledgeFiles: [],
+        triggers: [],
+        memories: [],
+        messages: [],
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+      {
+        id: BotId.make("bot_long_role"),
+        name: "Daisy",
+        roleTitle: longRole,
+        avatarColor: "green",
+        soul: "",
+        primaryModel: "gpt-5.4",
+        paused: true,
+        workspaceDir: "/test",
+        knowledgeFiles: [],
+        triggers: [],
+        memories: [],
+        messages: [],
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+      {
+        id: BotId.make("bot_empty_role"),
+        name: "NoRole",
+        roleTitle: "   ",
+        avatarColor: "gray",
+        soul: "",
+        primaryModel: "gpt-5.4",
+        paused: false,
+        workspaceDir: "/test",
+        knowledgeFiles: [],
+        triggers: [],
+        memories: [],
+        messages: [],
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+      {
+        id: BotId.make("bot_missing_role"),
+        name: "Plain",
+        avatarColor: "gray",
+        soul: "",
+        primaryModel: "gpt-5.4",
+        paused: false,
+        workspaceDir: "/test",
+        knowledgeFiles: [],
+        triggers: [],
+        memories: [],
+        messages: [],
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ];
+
+    await using _screen = await render(
+      <BotBulkModelsDialog environmentId={environmentId} bots={bots} onClose={vi.fn()} />,
+    );
+
+    const badges = Array.from(document.querySelectorAll<HTMLElement>("[data-bot-role-title]"));
+    expect(badges).toHaveLength(2);
+    expect(badges[0]?.textContent).toBe("开发工程师");
+    expect(badges[0]?.className).toContain("border-border/70");
+    expect(badges[0]?.className).toContain("bg-card");
+    expect(badges[1]?.textContent).toBe(longRole);
+
+    const innerLong = badges[1]!.firstElementChild as HTMLElement;
+    expect(innerLong.scrollWidth).toBeGreaterThan(innerLong.clientWidth);
+
+    await userEvent.hover(badges[1]!);
+    await vi.waitFor(() => {
+      const popup = document.querySelector('[data-slot="tooltip-popup"]:not([data-ending-style])');
+      expect(popup?.textContent).toBe(longRole);
+    });
+  });
 });
 
 describe("BotEditorDialog", () => {
@@ -485,5 +575,96 @@ describe("BotEditorDialog", () => {
     } finally {
       mockProviders.mockReturnValue([]);
     }
+  });
+
+  it("supports setting roleTitle on create, updating it on edit, and sending null when cleared", async () => {
+    upsertBotSpy.mockClear();
+    const environmentId = EnvironmentId.make("env-test");
+    const onClose = vi.fn();
+
+    await using screen = await render(
+      <BotEditorDialog environmentId={environmentId} onClose={onClose} />,
+    );
+
+    await userEvent.fill(page.getByLabelText("Bot 名称"), "Alam");
+    await userEvent.fill(page.getByLabelText("角色头衔（可选）"), "  MX产品经理  ");
+    await userEvent.fill(page.getByPlaceholder("输入模型名（如 claude-sonnet）"), "gpt-5.4");
+    await page.getByRole("button", { name: "创建 Bot" }).click();
+
+    expect(upsertBotSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environmentId,
+        input: expect.objectContaining({
+          name: "Alam",
+          roleTitle: "MX产品经理",
+        }),
+      }),
+    );
+
+    upsertBotSpy.mockClear();
+    const existing = {
+      id: BotId.make("bot_role_edit"),
+      name: "Ethan",
+      roleTitle: "开发工程师",
+      avatarColor: "blue",
+      soul: "研发与测试",
+      primaryModel: "gpt-5.4",
+      paused: false,
+      workspaceDir: "/test",
+      knowledgeFiles: [],
+      triggers: [],
+      memories: [],
+      messages: [],
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+
+    await screen.rerender(
+      <BotEditorDialog
+        key="edit-update"
+        environmentId={environmentId}
+        initial={existing}
+        onClose={onClose}
+      />,
+    );
+    const roleInput = page.getByLabelText("角色头衔（可选）");
+    await expect.element(roleInput).toHaveValue("开发工程师");
+    await userEvent.clear(roleInput);
+    await userEvent.fill(roleInput, "全栈研发");
+    await page.getByRole("button", { name: "保存修改" }).click();
+
+    expect(upsertBotSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environmentId,
+        input: expect.objectContaining({
+          id: existing.id,
+          roleTitle: "全栈研发",
+        }),
+      }),
+    );
+
+    upsertBotSpy.mockClear();
+    await screen.rerender(
+      <BotEditorDialog
+        key="edit-clear"
+        environmentId={environmentId}
+        initial={existing}
+        onClose={onClose}
+      />,
+    );
+    const clearRoleInput = page.getByLabelText("角色头衔（可选）");
+    await userEvent.clear(clearRoleInput);
+    await userEvent.fill(clearRoleInput, "   ");
+    await page.getByRole("button", { name: "保存修改" }).click();
+
+    expect(upsertBotSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environmentId,
+        input: expect.objectContaining({
+          id: existing.id,
+          roleTitle: null,
+        }),
+      }),
+    );
   });
 });

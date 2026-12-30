@@ -160,6 +160,7 @@ export function BotEditorDialog({
   const initialCustomAvatar = isCustomBotAvatar(initial?.avatar) ? initial.avatar : null;
 
   const [name, setName] = useState(initial?.name ?? "");
+  const [roleTitle, setRoleTitle] = useState(initial?.roleTitle ?? "");
   const [avatar, setAvatar] = useState(initial?.avatar ?? "initials");
   const [customAvatar, setCustomAvatar] = useState<string | null>(initialCustomAvatar);
   const [pendingCropSrc, setPendingCropSrc] = useState<string | null>(null);
@@ -301,11 +302,13 @@ export function BotEditorDialog({
     }
     setSaving(true);
     setError("");
+    const trimmedRole = roleTitle.trim();
     const result = await upsertBot({
       environmentId,
       input: {
         ...(initial ? { id: initial.id } : {}),
         name: trimmedName,
+        ...(trimmedRole ? { roleTitle: trimmedRole } : initial ? { roleTitle: null } : {}),
         avatar,
         soul: soul.trim() || gt("协助团队处理日常研发、数据分析与知识答疑工作。"),
         primaryModel: encodeModelRef(primaryInstanceId, primaryModel),
@@ -376,6 +379,18 @@ export function BotEditorDialog({
                 placeholder={gt("例如：数据开发工程师 / BI 运维专员 / AI 培训老师")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="bot-editor-role">
+                <T>角色头衔（可选）</T>
+              </Label>
+              <Input
+                id="bot-editor-role"
+                placeholder={gt("例如：数据开发 / BI 运维 / 培训教练")}
+                value={roleTitle}
+                onChange={(e) => setRoleTitle(e.target.value)}
               />
             </div>
 
