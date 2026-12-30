@@ -10,6 +10,7 @@ import { environmentAtomList, environmentIdsKey } from "../../state/environmentA
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BotAvatar } from "../bots/BotAvatar";
+import { useBotGroups } from "../bots/botGroups";
 import { PauseBotConfirmDialog, usePauseBotAction } from "../bots/PauseBotConfirmDialog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -32,6 +33,7 @@ function BotsSettingsContent({ environmentId }: { readonly environmentId: Enviro
   const queries = useAtomValue(botsListAtom(environmentIdsKey([environmentId])));
   const setPaused = useAtomCommand(serverEnvironment.setBotPaused);
   const deleteBot = useAtomCommand(serverEnvironment.deleteBot);
+  const botGroups = useBotGroups(environmentId);
 
   const [bulkOpen, setBulkOpen] = useState(false);
   const [botDialog, setBotDialog] = useState<
@@ -122,6 +124,11 @@ function BotsSettingsContent({ environmentId }: { readonly environmentId: Enviro
                       {bot.paused ? <T>已暂停</T> : <T>运行中</T>}
                     </Badge>
                     <BotRoleTitleBadge roleTitle={bot.roleTitle} />
+                    {botGroups.groupByBotId.get(bot.id) ? (
+                      <Badge variant="outline" size="sm">
+                        {botGroups.groupByBotId.get(bot.id)!.name}
+                      </Badge>
+                    ) : null}
                   </span>
                 </span>
               }

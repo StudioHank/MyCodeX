@@ -49,7 +49,8 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SidebarInset } from "../ui/sidebar";
 import { Textarea } from "../ui/textarea";
 import { BOT_MASCOT_IDS, BotAvatar, isCustomBotAvatar } from "./BotAvatar";
-import { assignBotToSidebarGroup, useBotSidebarPrefs } from "./botSidebarPrefs";
+import { useBotGroups } from "./botGroups";
+import { BotGroupSelect } from "./BotGroupSelect";
 import { BOT_ROLE_TEMPLATES, type BotRoleTemplate } from "./botTemplates";
 import { BOT_ACCENT_PALETTE } from "./botTheme";
 
@@ -72,7 +73,7 @@ export function BotCreateStudio({
   );
   const unifiedSettings = useEnvironmentSettings(primaryEnvironmentId ?? ("" as EnvironmentId));
   const upsertBot = useAtomCommand(serverEnvironment.upsertBot);
-  const sidebarPrefs = useBotSidebarPrefs();
+  const botGroups = useBotGroups(primaryEnvironmentId);
 
   const effectiveServerSettings = settings ?? DEFAULT_SERVER_SETTINGS;
   const entries = providerInstanceEntriesFor(providers, effectiveServerSettings, null);
@@ -223,7 +224,14 @@ export function BotCreateStudio({
     setSaving(false);
     if (result._tag === "Success") {
       if (selectedGroupId) {
-        assignBotToSidebarGroup(result.value.bot.id, selectedGroupId);
+        const assignRes = await botGroups.changeGroups({
+          type: "assign",
+          botId: result.value.bot.id,
+          groupId: selectedGroupId,
+        });
+        if (!assignRes.ok && assignRes.error) {
+          setError(assignRes.error);
+        }
       }
       void navigate({
         to: "/bots/$botId",
@@ -619,19 +627,17 @@ export function BotCreateStudio({
                 <Label htmlFor="studio-bot-group">
                   <T>归属侧边栏分组</T>
                 </Label>
-                <select
+                <BotGroupSelect
                   id="studio-bot-group"
                   value={selectedGroupId}
-                  onChange={(e) => setSelectedGroupId(e.currentTarget.value)}
-                  className="bot-studio-field h-9 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none transition-colors"
-                >
-                  <option value="">{gt("其他 Bot")}</option>
-                  {sidebarPrefs.groups.map((group) => (
-                    <option key={group.id} value={group.id}>
-                      {group.name}
-                    </option>
-                  ))}
-                </select>
+                  groups={botGroups.groups}
+                  disabled={!botGroups.canEdit}
+                  className="bot-studio-field"
+                  onChange={setSelectedGroupId}
+                  onCreateGroup={(groupName) =>
+                    botGroups.changeGroups({ type: "create", name: groupName })
+                  }
+                />
               </div>
             </div>
 

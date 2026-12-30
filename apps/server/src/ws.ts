@@ -2427,6 +2427,8 @@ export const layerWsRpc = (
             Effect.andThen(scheduledTasks.getWebhookDelivery(input)),
           ),
         [WS_METHODS.botsSubscribe]: (_input) => botService.subscribeList(),
+        [WS_METHODS.botsSubscribeGroups]: (_input) => botService.subscribeGroups(),
+        [WS_METHODS.botsChangeGroups]: (input) => botService.changeGroups(input),
         [WS_METHODS.botsUpsert]: (input) => botService.upsert(input),
         [WS_METHODS.botsBulkUpdateModels]: (input) => botService.bulkUpdateModels(input),
         [WS_METHODS.botsSetPaused]: (input) => botService.setPaused(input),

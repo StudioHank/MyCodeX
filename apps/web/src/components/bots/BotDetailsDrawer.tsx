@@ -77,6 +77,8 @@ import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BOT_MASCOT_IDS, BotAvatar, isCustomBotAvatar } from "./BotAvatar";
+import { useBotGroups } from "./botGroups";
+import { BotGroupSelect } from "./BotGroupSelect";
 import {
   BotGrowthTimeline,
   BotMemoryForm,
@@ -519,6 +521,8 @@ export function BotDetailsDrawer({
   const [nameDraft, setNameDraft] = useState(bot.name);
   const [roleDraft, setRoleDraft] = useState(bot.roleTitle ?? "");
   const [soulDraft, setSoulDraft] = useState(bot.soul);
+  const botGroups = useBotGroups(environmentId);
+  const currentGroupId = botGroups.groupByBotId.get(bot.id)?.id ?? "";
   const [syncedBotStamp, setSyncedBotStamp] = useState(
     `${bot.id}:${bot.name}:${bot.roleTitle ?? ""}:${bot.soul}`,
   );
@@ -1033,6 +1037,40 @@ export function BotDetailsDrawer({
                     />
                   ) : (
                     <div className="text-sm text-foreground">{bot.roleTitle || gt("未设置")}</div>
+                  )}
+                </div>
+
+                <div className="space-y-1 px-3 py-2.5">
+                  <label
+                    htmlFor={`${fieldIdPrefix}-group-select`}
+                    className="block text-2xs text-muted-foreground"
+                  >
+                    <T>归属分组</T>
+                  </label>
+                  {botGroups.canEdit ? (
+                    <BotGroupSelect
+                      id={`${fieldIdPrefix}-group-select`}
+                      value={currentGroupId}
+                      groups={botGroups.groups}
+                      onChange={(nextGroupId) => {
+                        void botGroups.changeGroups({
+                          type: "assign",
+                          botId: bot.id,
+                          groupId: nextGroupId || null,
+                        });
+                      }}
+                      onCreateGroup={(groupName) =>
+                        botGroups.changeGroups({
+                          type: "create",
+                          name: groupName,
+                          initialBotIds: [bot.id],
+                        })
+                      }
+                    />
+                  ) : (
+                    <div className="text-sm text-foreground">
+                      {botGroups.groupByBotId.get(bot.id)?.name ?? gt("其他 Bot")}
+                    </div>
                   )}
                 </div>
 

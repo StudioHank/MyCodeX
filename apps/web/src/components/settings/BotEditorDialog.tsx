@@ -18,6 +18,8 @@ import { useEnvironmentProviders } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BotAvatar, BOT_MASCOT_IDS, isCustomBotAvatar } from "../bots/BotAvatar";
+import { useBotGroups } from "../bots/botGroups";
+import { BotGroupSelect } from "../bots/BotGroupSelect";
 import { buildBotModelSlot } from "../bots/botModelOptions";
 import { ComposerEffortColumn, ComposerPickerFooter } from "../chat/ComposerModelEffort";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
@@ -147,6 +149,10 @@ export function BotEditorDialog({
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
   const upsertBot = useAtomCommand(serverEnvironment.upsertBot);
   const clearEvolvedSoul = useAtomCommand(serverEnvironment.clearBotEvolvedSoul);
+  const botGroups = useBotGroups(environmentId);
+  const initialGroupId = initial ? (botGroups.groupByBotId.get(initial.id)?.id ?? "") : "";
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const effectiveGroupId = selectedGroupId ?? initialGroupId;
   const canClearEvolvedSoul = useAtomValue(
     serverEnvironment.clearBotEvolvedSoul.permissionAtom(environmentId),
   );
@@ -347,6 +353,17 @@ export function BotEditorDialog({
     });
     setSaving(false);
     if (result._tag === "Success") {
+      if (effectiveGroupId !== initialGroupId && botGroups.canEdit) {
+        const assignRes = await botGroups.changeGroups({
+          type: "assign",
+          botId: result.value.bot.id,
+          groupId: effectiveGroupId || null,
+        });
+        if (!assignRes.ok && assignRes.error) {
+          setError(assignRes.error);
+          return;
+        }
+      }
       onClose();
     } else {
       setError(gt("保存失败，请检查本地环境连接后重试。"));
@@ -501,6 +518,22 @@ export function BotEditorDialog({
                 </p>
               ) : null}
             </fieldset>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="bot-editor-group">
+                <T>归属侧边栏分组</T>
+              </Label>
+              <BotGroupSelect
+                id="bot-editor-group"
+                value={effectiveGroupId}
+                groups={botGroups.groups}
+                disabled={!botGroups.canEdit || saving}
+                onChange={(nextGroupId) => setSelectedGroupId(nextGroupId)}
+                onCreateGroup={(groupName) =>
+                  botGroups.changeGroups({ type: "create", name: groupName })
+                }
+              />
+            </div>
 
             <div className="space-y-2">
               <Label>

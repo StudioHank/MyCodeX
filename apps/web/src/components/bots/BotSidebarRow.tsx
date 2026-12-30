@@ -12,6 +12,8 @@ import {
   CirclePauseIcon,
   ClockIcon,
   FolderInputIcon,
+  FolderMinusIcon,
+  FolderPlusIcon,
   LoaderCircleIcon,
   MessageSquarePlusIcon,
   MoreHorizontalIcon,
@@ -20,10 +22,11 @@ import {
   PinIcon,
   PinOffIcon,
   PlayIcon,
+  SearchIcon,
   Settings2Icon,
   Trash2Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, type DragEventHandler } from "react";
 
 import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
@@ -56,7 +59,8 @@ import {
   type BotConversation,
   type BotConversationArchiveBlockReason,
 } from "./botConversations";
-import type { BotSidebarGroup } from "./botSidebarPrefs";
+import { validateBotGroupName, type BotSidebarGroup } from "./botSidebarPrefs";
+import type { BotGroupActionResult } from "./botGroups";
 
 type QueuedTaskInfo = { readonly queueAheadCount?: number | undefined };
 
@@ -427,8 +431,13 @@ export function BotSidebarRow({
   unreadConversationIds,
   groups = [],
   currentGroupId = null,
+  groupLabel,
+  draggable = false,
+  onDragStartBot,
+  onDragEndBot,
   onTogglePin,
   onAssignGroup,
+  onCreateGroupWithBot,
   onStartCreateGroup,
   onToggleRead,
   onNewThread,
@@ -464,8 +473,13 @@ export function BotSidebarRow({
   unreadConversationIds?: ReadonlySet<string>;
   groups?: readonly BotSidebarGroup[];
   currentGroupId?: string | null;
+  groupLabel?: string | undefined;
+  draggable?: boolean;
+  onDragStartBot?: DragEventHandler<HTMLDivElement>;
+  onDragEndBot?: DragEventHandler<HTMLDivElement>;
   onTogglePin?: () => void;
   onAssignGroup?: (groupId: string | null) => void;
+  onCreateGroupWithBot?: (name: string) => Promise<BotGroupActionResult>;
   onStartCreateGroup?: () => void;
   onToggleRead?: (markUnread: boolean) => void;
   onNewThread?: () => void;
@@ -494,6 +508,41 @@ export function BotSidebarRow({
   } | null>(null);
   const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
+  const [groupSearch, setGroupSearch] = useState("");
+  const [inlineGroupName, setInlineGroupName] = useState("");
+  const [inlineGroupError, setInlineGroupError] = useState<string | null>(null);
+  const [inlineGroupBusy, setInlineGroupBusy] = useState(false);
+
+  const foldedGroupSearch = groupSearch.trim().toLocaleLowerCase();
+  const visibleMenuGroups = foldedGroupSearch
+    ? groups.filter((group) => group.name.toLocaleLowerCase().includes(foldedGroupSearch))
+    : groups;
+
+  const submitInlineCreateAndMove = async () => {
+    const trimmed = inlineGroupName.trim();
+    const issue = validateBotGroupName(trimmed, groups);
+    if (issue === "empty") {
+      setInlineGroupError(gt("请输入分组名称"));
+      return;
+    }
+    if (issue === "duplicate") {
+      setInlineGroupError(gt("已存在同名分组，请换一个名称"));
+      return;
+    }
+    if (!onCreateGroupWithBot) return;
+    setInlineGroupBusy(true);
+    setInlineGroupError(null);
+    const result = await onCreateGroupWithBot(trimmed);
+    setInlineGroupBusy(false);
+    if (result.ok) {
+      setInlineGroupName("");
+      setInlineGroupError(null);
+      setGroupSearch("");
+      setMenuOpen(false);
+      return;
+    }
+    if (result.error) setInlineGroupError(result.error);
+  };
 
   const sidebarStatus = deriveBotSidebarStatus({
     bot,
@@ -628,6 +677,10 @@ export function BotSidebarRow({
   return (
     <li className="group/bot-row min-w-0 list-none">
       <div
+        draggable={draggable}
+        data-bot-drag-id={bot.id}
+        onDragStart={onDragStartBot}
+        onDragEnd={onDragEndBot}
         onContextMenu={(event) => {
           event.preventDefault();
           openContextMenu(event.clientX, event.clientY);
@@ -714,6 +767,14 @@ export function BotSidebarRow({
                     className="size-3 shrink-0 text-sidebar-muted-foreground/70"
                   />
                 ) : null}
+                {groupLabel ? (
+                  <span
+                    data-bot-group-badge="true"
+                    className="max-w-20 shrink-0 truncate rounded-sm border border-border/70 bg-card px-1 py-0.5 text-3xs leading-none font-medium text-muted-foreground"
+                  >
+                    {groupLabel}
+                  </span>
+                ) : null}
                 <span className="truncate">{previewText}</span>
               </span>
               {unreadCount > 0 ? (
@@ -785,7 +846,12 @@ export function BotSidebarRow({
             open={menuOpen}
             onOpenChange={(open) => {
               setMenuOpen(open);
-              if (!open) setContextAnchor(null);
+              if (!open) {
+                setContextAnchor(null);
+                setGroupSearch("");
+                setInlineGroupName("");
+                setInlineGroupError(null);
+              }
             }}
           >
             <MenuTrigger
@@ -832,31 +898,110 @@ export function BotSidebarRow({
                     <FolderInputIcon />
                     {gt("移入分组")}
                   </MenuSubTrigger>
-                  <MenuSubPopup>
-                    {groups.map((group) => {
+                  <MenuSubPopup className="w-60">
+                    {groups.length > 5 ? (
+                      <div
+                        className="p-1.5"
+                        onKeyDown={(event) => event.stopPropagation()}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <div className="flex h-7 items-center gap-1.5 rounded-md border border-input bg-background px-2 focus-within:border-ring">
+                          <SearchIcon className="size-3 shrink-0 text-muted-foreground" />
+                          <input
+                            type="text"
+                            value={groupSearch}
+                            placeholder={gt("搜索分组…")}
+                            aria-label={gt("搜索分组")}
+                            onChange={(event) => setGroupSearch(event.currentTarget.value)}
+                            className="w-full min-w-0 border-0 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground/70"
+                          />
+                        </div>
+                      </div>
+                    ) : null}
+                    {visibleMenuGroups.map((group) => {
                       const inGroup = group.id === currentGroupId;
                       return (
                         <MenuItem
                           key={group.id}
-                          onClick={() => onAssignGroup(inGroup ? null : group.id)}
+                          disabled={inGroup}
+                          onClick={() => {
+                            if (!inGroup) onAssignGroup(group.id);
+                          }}
                         >
                           <CheckIcon className={cn(!inGroup && "opacity-0")} />
                           <span className="truncate">{group.name}</span>
                         </MenuItem>
                       );
                     })}
-                    {groups.length > 0 && currentGroupId ? (
+                    {groups.length > 5 && visibleMenuGroups.length === 0 ? (
+                      <div className="px-2.5 py-2 text-2xs text-muted-foreground">
+                        {gt("没有匹配的分组")}
+                      </div>
+                    ) : null}
+                    {currentGroupId ? (
                       <>
                         <MenuSeparator />
                         <MenuItem onClick={() => onAssignGroup(null)}>
-                          {gt("移出当前分组")}
+                          <FolderMinusIcon />
+                          {gt("移出分组")}
                         </MenuItem>
                       </>
                     ) : null}
-                    {onStartCreateGroup ? (
+                    {onCreateGroupWithBot ? (
                       <>
                         {groups.length > 0 ? <MenuSeparator /> : null}
-                        <MenuItem onClick={onStartCreateGroup}>{gt("新建分组…")}</MenuItem>
+                        <div
+                          className="space-y-1 p-1.5"
+                          onKeyDown={(event) => event.stopPropagation()}
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="text"
+                              value={inlineGroupName}
+                              disabled={inlineGroupBusy}
+                              placeholder={gt("新分组名称…")}
+                              aria-label={gt("新分组名称")}
+                              onChange={(event) => {
+                                setInlineGroupName(event.currentTarget.value);
+                                if (inlineGroupError) setInlineGroupError(null);
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  void submitInlineCreateAndMove();
+                                } else if (event.key === "Escape") {
+                                  event.preventDefault();
+                                  setInlineGroupName("");
+                                  setInlineGroupError(null);
+                                  setMenuOpen(false);
+                                }
+                              }}
+                              className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none focus:border-ring placeholder:text-muted-foreground/70"
+                            />
+                            <button
+                              type="button"
+                              disabled={inlineGroupBusy}
+                              onClick={() => void submitInlineCreateAndMove()}
+                              className="h-7 shrink-0 cursor-pointer rounded-md bg-primary px-2 text-2xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+                            >
+                              {gt("创建并移入")}
+                            </button>
+                          </div>
+                          {inlineGroupError ? (
+                            <p role="alert" className="px-0.5 text-3xs text-destructive">
+                              {inlineGroupError}
+                            </p>
+                          ) : null}
+                        </div>
+                      </>
+                    ) : onStartCreateGroup ? (
+                      <>
+                        {groups.length > 0 ? <MenuSeparator /> : null}
+                        <MenuItem onClick={onStartCreateGroup}>
+                          <FolderPlusIcon />
+                          {gt("新建分组…")}
+                        </MenuItem>
                       </>
                     ) : null}
                   </MenuSubPopup>

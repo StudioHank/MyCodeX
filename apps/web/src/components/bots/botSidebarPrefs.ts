@@ -34,6 +34,7 @@ export interface BotTopSideTabsPref {
 export interface BotSidebarPrefs {
   readonly pinnedIds: readonly string[];
   readonly groups: readonly BotSidebarGroup[];
+  readonly legacyGroupsMigrated?: boolean | undefined;
   readonly collapsedGroupIds: readonly string[];
   readonly lastReadAtByBotId: Readonly<Record<string, string>>;
   readonly lastConversationByKey: Readonly<Record<string, BotLastConversationRef>>;
@@ -134,12 +135,14 @@ function normalizePrefs(parsed: unknown): BotSidebarPrefs {
     ? obj.unreadFlagIds.filter((v): v is string => typeof v === "string")
     : [];
   const filterMode = obj.filterMode === "unread" ? "unread" : "all";
+  const legacyGroupsMigrated = obj.legacyGroupsMigrated === true;
   const baselineIso =
     typeof obj.baselineIso === "string" ? obj.baselineIso : DEFAULT_PREFS.baselineIso;
 
   return {
     pinnedIds,
     groups,
+    ...(legacyGroupsMigrated ? { legacyGroupsMigrated: true } : {}),
     collapsedGroupIds,
     lastReadAtByBotId,
     lastConversationByKey,
@@ -232,14 +235,35 @@ export function toggleBotPinned(botId: string) {
   });
 }
 
-export function createBotSidebarGroup(name: string, initialBotId?: string) {
+export function validateBotGroupName(
+  name: string,
+  groups: readonly BotSidebarGroup[],
+  ignoreGroupId?: string,
+): "empty" | "duplicate" | null {
   const trimmed = name.trim();
-  if (!trimmed) return;
+  if (!trimmed) return "empty";
+  const folded = trimmed.toLocaleLowerCase();
+  const exists = groups.some(
+    (group) => group.id !== ignoreGroupId && group.name.trim().toLocaleLowerCase() === folded,
+  );
+  return exists ? "duplicate" : null;
+}
+
+export function markLegacyBotGroupsMigrated() {
+  writePrefs((prev) =>
+    prev.legacyGroupsMigrated ? prev : { ...prev, legacyGroupsMigrated: true },
+  );
+}
+
+export function createBotSidebarGroup(name: string, initialBotId?: string): string | null {
+  const trimmed = name.trim();
+  const prev = readPrefs();
+  if (validateBotGroupName(trimmed, prev.groups) !== null) return null;
   const id = `grp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-  writePrefs((prev) => ({
-    ...prev,
+  writePrefs((current) => ({
+    ...current,
     groups: [
-      ...prev.groups.map((group) =>
+      ...current.groups.map((group) =>
         initialBotId
           ? { ...group, botIds: group.botIds.filter((idItem) => idItem !== initialBotId) }
           : group,
@@ -251,6 +275,53 @@ export function createBotSidebarGroup(name: string, initialBotId?: string) {
       },
     ],
   }));
+  return id;
+}
+
+export function renameBotSidebarGroup(groupId: string, name: string): boolean {
+  const trimmed = name.trim();
+  const prev = readPrefs();
+  if (validateBotGroupName(trimmed, prev.groups, groupId) !== null) return false;
+  if (!prev.groups.some((group) => group.id === groupId)) return false;
+  writePrefs((current) => ({
+    ...current,
+    groups: current.groups.map((group) =>
+      group.id === groupId ? { ...group, name: trimmed } : group,
+    ),
+  }));
+  return true;
+}
+
+export function moveBotSidebarGroup(groupId: string, direction: "up" | "down") {
+  writePrefs((prev) => {
+    const index = prev.groups.findIndex((group) => group.id === groupId);
+    if (index === -1) return prev;
+    const nextIndex = direction === "up" ? index - 1 : index + 1;
+    if (nextIndex < 0 || nextIndex >= prev.groups.length) return prev;
+    const next = [...prev.groups];
+    const [moved] = next.splice(index, 1);
+    next.splice(nextIndex, 0, moved!);
+    return { ...prev, groups: next };
+  });
+}
+
+export function reorderBotSidebarGroups(groupIds: readonly string[]) {
+  writePrefs((prev) => {
+    const byId = new Map(prev.groups.map((group) => [group.id, group]));
+    const ordered: BotSidebarGroup[] = [];
+    const seen = new Set<string>();
+    for (const id of groupIds) {
+      const group = byId.get(id);
+      if (group && !seen.has(id)) {
+        seen.add(id);
+        ordered.push(group);
+      }
+    }
+    for (const group of prev.groups) {
+      if (!seen.has(group.id)) ordered.push(group);
+    }
+    return { ...prev, groups: ordered };
+  });
 }
 
 export function deleteBotSidebarGroup(groupId: string) {
@@ -274,9 +345,9 @@ export function toggleBotGroupCollapsed(groupId: string) {
 }
 
 export function assignBotToSidebarGroup(botId: string, groupId: string | null) {
+  // Pinning is purely a shortcut display; moving a bot into a group must never unpin it.
   writePrefs((prev) => ({
     ...prev,
-    ...(groupId ? { pinnedIds: prev.pinnedIds.filter((id) => id !== botId) } : {}),
     groups: prev.groups.map((group) => {
       const filtered = group.botIds.filter((id) => id !== botId);
       if (groupId && group.id === groupId) {
@@ -285,6 +356,27 @@ export function assignBotToSidebarGroup(botId: string, groupId: string | null) {
       return { ...group, botIds: filtered };
     }),
   }));
+}
+
+export function batchAssignBotsToSidebarGroup(groupId: string, botIds: readonly string[]) {
+  const incoming = new Set(botIds);
+  if (incoming.size === 0) return;
+  writePrefs((prev) => {
+    if (!prev.groups.some((group) => group.id === groupId)) return prev;
+    return {
+      ...prev,
+      groups: prev.groups.map((group) => {
+        if (group.id === groupId) {
+          const merged = [...group.botIds];
+          for (const id of incoming) {
+            if (!merged.includes(id)) merged.push(id);
+          }
+          return { ...group, botIds: merged };
+        }
+        return { ...group, botIds: group.botIds.filter((id) => !incoming.has(id)) };
+      }),
+    };
+  });
 }
 
 export function markBotRead(botId: string, timestamp?: string, conversationId?: string) {

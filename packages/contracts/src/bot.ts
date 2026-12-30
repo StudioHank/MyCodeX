@@ -595,6 +595,67 @@ export const BotAddKnowledgeInput = Schema.Struct({
 });
 export type BotAddKnowledgeInput = typeof BotAddKnowledgeInput.Type;
 
+export const BotGroup = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+  botIds: Schema.Array(BotId),
+});
+export type BotGroup = typeof BotGroup.Type;
+
+export const BotGroupsSnapshot = Schema.Struct({
+  initialized: Schema.Boolean,
+  groups: Schema.Array(BotGroup),
+});
+export type BotGroupsSnapshot = typeof BotGroupsSnapshot.Type;
+
+export const BotGroupsChange = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("create"),
+    name: TrimmedNonEmptyString,
+    initialBotIds: Schema.optional(Schema.Array(BotId)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("rename"),
+    groupId: TrimmedNonEmptyString,
+    name: TrimmedNonEmptyString,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("delete"),
+    groupId: TrimmedNonEmptyString,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("move"),
+    groupId: TrimmedNonEmptyString,
+    direction: Schema.Literals(["up", "down"]),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("reorder"),
+    groupIds: Schema.Array(TrimmedNonEmptyString),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("assign"),
+    botId: BotId,
+    groupId: Schema.NullOr(TrimmedNonEmptyString),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("batchAssign"),
+    groupId: TrimmedNonEmptyString,
+    botIds: Schema.Array(BotId),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("migrateIfEmpty"),
+    groups: Schema.Array(BotGroup),
+  }),
+]);
+export type BotGroupsChange = typeof BotGroupsChange.Type;
+
+export const BotGroupsApplyResult = Schema.Struct({
+  snapshot: BotGroupsSnapshot,
+  createdGroupId: Schema.optional(TrimmedNonEmptyString),
+  migrated: Schema.optional(Schema.Boolean),
+});
+export type BotGroupsApplyResult = typeof BotGroupsApplyResult.Type;
+
 export class BotError extends Schema.TaggedError<BotError>()("BotError", {
   message: Schema.String,
   failureReason: Schema.optional(BotExecutionFailureReason),

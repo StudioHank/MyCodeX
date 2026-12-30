@@ -38,6 +38,9 @@ import {
   type BotDispatchRequest,
   BotError,
   type BotExecutionFailureReason,
+  type BotGroupsApplyResult,
+  type BotGroupsChange,
+  type BotGroupsSnapshot,
   BotId,
   type BotInterruptSessionInput,
   type BotInterruptSessionResult,
@@ -326,6 +329,8 @@ export interface BotReflectionRunner {
 export interface BotServiceShape {
   readonly list: Effect.Effect<BotListResult, BotError>;
   readonly subscribeList: () => Stream.Stream<BotListResult, BotError>;
+  readonly subscribeGroups: () => Stream.Stream<BotGroupsSnapshot, BotError>;
+  readonly changeGroups: (input: BotGroupsChange) => Effect.Effect<BotGroupsApplyResult, BotError>;
   readonly upsert: (input: BotUpsertInput) => Effect.Effect<BotMutationResult, BotError>;
   readonly bulkUpdateModels: (
     input: BotBulkUpdateModelsInput,
@@ -715,6 +720,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
       const initialBots = yield* normalizeInitialBots();
       const stateRef = yield* SubscriptionRef.make<ReadonlyArray<StoredBotRecord>>(initialBots);
       const changesPubSub = yield* PubSub.sliding<void>(1);
+      const groupsPubSub = yield* PubSub.sliding<BotGroupsSnapshot>(1);
       const stateLock = Semaphore.makeUnsafe(1);
       const liveReplies = new Map<
         string,
@@ -1074,6 +1080,37 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
           }),
         );
 
+      const subscribeGroups: BotServiceShape["subscribeGroups"] = () =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const subscription = yield* PubSub.subscribe(groupsPubSub);
+            return Stream.concat(
+              Stream.fromEffect(store.loadGroups()),
+              Stream.fromSubscription(subscription),
+            );
+          }),
+        );
+
+      const newGroupId = random.uuidV4().pipe(Effect.map((uuid) => `grp_${uuid}`));
+
+      const changeGroups: BotServiceShape["changeGroups"] = Effect.fn("BotService.changeGroups")(
+        function* (input) {
+          const result = yield* stateLock.withPermit(
+            Effect.gen(function* () {
+              const iso = yield* nowIso();
+              return yield* store.changeGroups(input, {
+                newGroupId: () => newGroupId,
+                nowIso: iso,
+              });
+            }),
+          );
+          if (input.type !== "migrateIfEmpty" || result.migrated === true) {
+            yield* PubSub.publish(groupsPubSub, result.snapshot);
+          }
+          return result;
+        },
+      );
+
       const upsert: BotServiceShape["upsert"] = Effect.fn("BotService.upsert")(function* (input) {
         const now = yield* nowIso();
         const current = yield* SubscriptionRef.get(stateRef);
@@ -1432,6 +1469,8 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
             lastPersistedBot.delete(input.id);
             lastProjection.delete(input.id);
             yield* updateAndBroadcast((prev) => prev.filter((item) => item.id !== input.id));
+            const nextGroups = yield* store.loadGroups();
+            yield* PubSub.publish(groupsPubSub, nextGroups);
             return true;
           }),
         );
@@ -4969,6 +5008,8 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
       return {
         list,
         subscribeList,
+        subscribeGroups,
+        changeGroups,
         upsert,
         bulkUpdateModels,
         setPaused,

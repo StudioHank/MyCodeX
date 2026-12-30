@@ -12,19 +12,24 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { botConversationList } from "./botConversations";
 import {
   assignBotToSidebarGroup,
+  batchAssignBotsToSidebarGroup,
   createBotSidebarGroup,
   deleteBotSidebarGroup,
   getBotUnreadConversationIds,
   getBotUnreadCount,
   getBotUnreadCountsByConversationId,
   markBotRead,
+  moveBotSidebarGroup,
+  renameBotSidebarGroup,
   reopenBotTopSideTab,
+  reorderBotSidebarGroups,
   resolveBotLastConversationSearch,
   resolveBotOpenConversationSearch,
   setBotLastConversation,
   setBotTopSideTabsClosed,
   toggleBotPinned,
   toggleBotUnreadFlag,
+  validateBotGroupName,
 } from "./botSidebarPrefs";
 import { buildBotUpsertInput } from "./botTheme";
 
@@ -96,15 +101,56 @@ describe("botSidebarPrefs", () => {
     expect(raw.groups[0].botIds).toEqual(["bot_1"]);
 
     const groupId = raw.groups[0].id as string;
+    assignBotToSidebarGroup("bot_1", groupId);
+    const afterReassign = JSON.parse(
+      globalThis.localStorage.getItem("mxcode:bot-sidebar-prefs:v1")!,
+    );
+    expect(afterReassign.pinnedIds).toEqual(["bot_1"]);
+
     assignBotToSidebarGroup("bot_1", null);
     const afterUnassign = JSON.parse(
       globalThis.localStorage.getItem("mxcode:bot-sidebar-prefs:v1")!,
     );
     expect(afterUnassign.groups[0].botIds).toEqual([]);
+    expect(afterUnassign.pinnedIds).toEqual(["bot_1"]);
 
     deleteBotSidebarGroup(groupId);
     const afterDelete = JSON.parse(globalThis.localStorage.getItem("mxcode:bot-sidebar-prefs:v1")!);
     expect(afterDelete.groups).toEqual([]);
+  });
+
+  it("validates, renames, reorders, and batch-assigns bot sidebar groups", () => {
+    const id1 = createBotSidebarGroup("研发组");
+    const id2 = createBotSidebarGroup("产品组");
+    expect(id1).toBeTruthy();
+    expect(id2).toBeTruthy();
+    expect(createBotSidebarGroup("  研发组  ")).toBeNull();
+    expect(validateBotGroupName(" ", [])).toBe("empty");
+    expect(validateBotGroupName("研发组", [{ id: id1!, name: "研发组", botIds: [] }])).toBe(
+      "duplicate",
+    );
+    expect(
+      validateBotGroupName("研发组", [{ id: id1!, name: "研发组", botIds: [] }], id1!),
+    ).toBeNull();
+
+    expect(renameBotSidebarGroup(id2!, "研发组")).toBe(false);
+    expect(renameBotSidebarGroup(id2!, "设计组")).toBe(true);
+
+    moveBotSidebarGroup(id2!, "up");
+    const afterMove = JSON.parse(globalThis.localStorage.getItem("mxcode:bot-sidebar-prefs:v1")!);
+    expect(afterMove.groups.map((g: { id: string }) => g.id)).toEqual([id2, id1]);
+
+    reorderBotSidebarGroups([id1!]);
+    const afterReorder = JSON.parse(
+      globalThis.localStorage.getItem("mxcode:bot-sidebar-prefs:v1")!,
+    );
+    expect(afterReorder.groups.map((g: { id: string }) => g.id)).toEqual([id1, id2]);
+
+    batchAssignBotsToSidebarGroup(id1!, ["bot_a", "bot_b"]);
+    batchAssignBotsToSidebarGroup(id2!, ["bot_b", "bot_c"]);
+    const afterBatch = JSON.parse(globalThis.localStorage.getItem("mxcode:bot-sidebar-prefs:v1")!);
+    expect(afterBatch.groups[0].botIds).toEqual(["bot_a"]);
+    expect(afterBatch.groups[1].botIds).toEqual(["bot_b", "bot_c"]);
   });
 
   it("computes unread counts relative to lastReadAt and supports manual unread toggle", () => {

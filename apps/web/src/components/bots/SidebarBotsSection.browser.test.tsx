@@ -224,6 +224,7 @@ function SidebarBotsInner() {
       <SidebarFooter data-testid="quota-footer">
         <div className="h-7 rounded-md bg-sidebar-control-surface px-2 text-xs">A0 · 80%</div>
       </SidebarFooter>
+      {bots.editorDialog}
     </div>
   );
 }
@@ -337,9 +338,9 @@ it("removes persistent bottom action bar while keeping inline group creation fro
 
   await using screen = await render(<TestSidebarBots />);
 
-  // No persistent bottom bar buttons outside the menu.
+  // No persistent bottom action bar (批量配模型 stays removed); inline 新建分组 lives in the group header bar.
   expect(screen.container.textContent).not.toContain("批量配模型");
-  expect(screen.container.textContent).not.toContain("新建分组");
+  await expect.element(screen.getByRole("button", { name: "新建分组" })).toBeVisible();
 
   // Scroll to the very bottom and confirm the last row clears the quota footer without overlap.
   const viewport = screen.container.querySelector('[data-slot="scroll-area-viewport"]');
@@ -368,8 +369,10 @@ it("removes persistent bottom action bar while keeping inline group creation fro
   await userEvent.click(screen.getByRole("button", { name: "Bot filters" }));
   await userEvent.click(page.getByRole("menuitem", { name: "新建分组" }));
   await userEvent.fill(screen.getByRole("textbox", { name: "新分组名称" }), "研发组");
-  await userEvent.click(screen.getByRole("button", { name: "保存分组" }));
-  expect(screen.container.querySelector('input[aria-label="新分组名称"]')).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "确定" }));
+  await vi.waitFor(() => {
+    expect(screen.container.querySelector('input[aria-label="新分组名称"]')).toBeNull();
+  });
   await expect.element(screen.getByText("研发组")).toBeVisible();
 });
 
@@ -753,4 +756,197 @@ it("creates a new session from the sidebar quick button with double-click guard 
   });
   expect(mockNavigate).not.toHaveBeenCalled();
   await expect.element(quickBtn).toBeEnabled();
+});
+
+it("manages bot groups inline: create validation, auto-switch from unread tab, double-click rename, menu move/disband confirm, collapsed unread badge, pinned/paused Solution A, and drag-and-drop", async () => {
+  globalThis.localStorage.clear();
+  mockNavigate.mockClear();
+  mockConfirmDialog.mockClear();
+  mockToastAdd.mockClear();
+  setBotSidebarFilterMode("all");
+
+  const t1 = IsoDateTime.make("2026-12-25T10:01:00.000Z");
+  toggleBotUnreadFlag("bot_alpha", true);
+  const activeBot = makeBot("bot_alpha", "Alpha", false, [
+    makeSession("sess_a", "主对话", 5, {
+      messages: [
+        {
+          id: "m_a",
+          role: "bot",
+          sender: "Alpha",
+          text: "新消息",
+          status: "completed",
+          createdAt: t1,
+        },
+      ],
+    }),
+  ]);
+  const pausedBot = makeBot("bot_paused_grp", "BetaPaused", true, [
+    makeSession("sess_b", "主对话", 3),
+  ]);
+  const pinnedBot = makeBot("bot_pinned_grp", "GammaPinned", false, [
+    makeSession("sess_c", "主对话", 2),
+  ]);
+  mockLocation.mockReturnValue({
+    pathname: "/bots/bot_alpha",
+    search: { environmentId: ENV_ID },
+  });
+  mockDirectories.mockReturnValue([
+    { environmentId: ENV_ID, bots: [activeBot, pausedBot, pinnedBot], dispatches: [] },
+  ]);
+
+  await using screen = await render(<TestSidebarBots />);
+
+  // Pin GammaPinned first.
+  await userEvent.click(screen.getByRole("button", { name: /^GammaPinned/ }), {
+    button: "right",
+  });
+  await userEvent.click(page.getByRole("menuitem", { name: "置顶对话" }));
+  await expect.element(screen.getByRole("region", { name: "已置顶" })).toBeVisible();
+
+  // Create group via group bar inline button with empty validation.
+  await userEvent.click(screen.getByRole("button", { name: "新建分组" }));
+  await userEvent.click(screen.getByRole("button", { name: "确定" }));
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("请输入分组名称");
+
+  const input = screen.getByRole("textbox", { name: "新分组名称" });
+  await userEvent.type(input, "研发组");
+  await userEvent.click(screen.getByRole("button", { name: "确定" }));
+  await expect.element(screen.getByRole("region", { name: "研发组" })).toBeVisible();
+
+  // Duplicate name is blocked.
+  await userEvent.click(screen.getByRole("button", { name: "新建分组" }));
+  await userEvent.type(screen.getByRole("textbox", { name: "新分组名称" }), "研发组");
+  await userEvent.click(screen.getByRole("button", { name: "确定" }));
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("已存在同名分组，请换一个名称");
+  await userEvent.click(screen.getByRole("button", { name: "取消" }));
+
+  // Switch to Unread tab and create a second group via filter menu; should auto-switch back to All.
+  await userEvent.click(screen.getByRole("tab", { name: /未读与待处理/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Bot filters" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "新建分组" }));
+  await userEvent.type(screen.getByRole("textbox", { name: "新分组名称" }), "产品组");
+  await userEvent.click(screen.getByRole("button", { name: "确定" }));
+  await expect
+    .element(screen.getByRole("tab", { name: "全部" }))
+    .toHaveAttribute("aria-selected", "true");
+  await expect.element(screen.getByRole("region", { name: "产品组" })).toBeVisible();
+
+  // Double-click group title to rename inline, Esc cancels without saving.
+  const devHeaderBtn = screen.getByRole("region", { name: "研发组" }).getByRole("button", {
+    name: /^研发组/,
+  });
+  await userEvent.dblClick(devHeaderBtn);
+  const renameInput = screen.getByRole("textbox", { name: "重命名分组" });
+  await userEvent.clear(renameInput);
+  await userEvent.type(renameInput, "取消修改{Escape}");
+  await expect.element(screen.getByRole("region", { name: "研发组" })).toBeVisible();
+
+  await userEvent.dblClick(
+    screen.getByRole("region", { name: "研发组" }).getByRole("button", { name: /^研发组/ }),
+  );
+  const renameInput2 = screen.getByRole("textbox", { name: "重命名分组" });
+  await userEvent.clear(renameInput2);
+  await userEvent.type(renameInput2, "核心研发{Enter}");
+  await expect.element(screen.getByRole("region", { name: "核心研发" })).toBeVisible();
+
+  // Assign pinned Bot to 核心研发 — must stay in 已置顶 AND show group badge (Solution A).
+  await userEvent.click(screen.getByRole("button", { name: /^GammaPinned/ }), {
+    button: "right",
+  });
+  await userEvent.hover(page.getByRole("menuitem", { name: "移入分组" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "核心研发" }));
+  await expect
+    .element(screen.getByRole("region", { name: "已置顶" }).getByText("核心研发"))
+    .toBeVisible();
+
+  // Assign paused Bot to 核心研发 — stays in 已暂停 AND shows group badge (Solution A).
+  await userEvent.click(screen.getByRole("button", { name: /^BetaPaused/ }), {
+    button: "right",
+  });
+  await userEvent.hover(page.getByRole("menuitem", { name: "移入分组" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "核心研发" }));
+  await expect
+    .element(screen.getByRole("region", { name: "已暂停" }).getByText("核心研发"))
+    .toBeVisible();
+
+  // Assign active Alpha with unread message to 核心研发, then collapse group to check unread pill.
+  await userEvent.click(screen.getByRole("button", { name: /^Alpha/ }), {
+    button: "right",
+  });
+  await userEvent.hover(page.getByRole("menuitem", { name: "移入分组" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "核心研发" }));
+  const devRegion = screen.getByRole("region", { name: "核心研发" });
+  await userEvent.click(devRegion.getByRole("button", { name: /^核心研发/ }));
+  await vi.waitFor(() => {
+    expect(devRegion.element().querySelector('[data-group-unread="true"]')).not.toBeNull();
+  });
+
+  // Disbanding group requires confirmation and preserves Alpha.
+  mockConfirmDialog.mockResolvedValueOnce(false);
+  await userEvent.click(screen.getByRole("button", { name: "分组操作 · 核心研发" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "解散分组" }));
+  expect(mockConfirmDialog).toHaveBeenCalledWith(
+    expect.stringContaining("仅解散分组「核心研发」，里面的 Bot 和对话都会保留"),
+    { variant: "destructive" },
+  );
+  await expect.element(screen.getByRole("region", { name: "核心研发" })).toBeVisible();
+
+  // Re-expand 核心研发 before dragging Alpha into 产品组 using HTML5 drag-and-drop MIME protocol.
+  await userEvent.click(devRegion.getByRole("button", { name: /^核心研发/ }));
+  await expect.element(devRegion.getByRole("button", { name: /^Alpha/ })).toBeVisible();
+  const dtBot = new DataTransfer();
+  const alphaDragRow = screen.container.querySelector(
+    '[data-bot-drag-id="bot_alpha"]',
+  ) as HTMLElement;
+  const prodRegionEl = screen.getByRole("region", { name: "产品组" }).element() as HTMLElement;
+  alphaDragRow.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dtBot }));
+  prodRegionEl.dispatchEvent(
+    new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dtBot }),
+  );
+  prodRegionEl.dispatchEvent(
+    new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dtBot }),
+  );
+  alphaDragRow.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dtBot }));
+  await expect
+    .element(screen.getByRole("region", { name: "产品组" }).getByRole("button", { name: /^Alpha/ }))
+    .toBeVisible();
+
+  // Drag 产品组 before 核心研发 to reorder groups.
+  const dtGroup = new DataTransfer();
+  const prodHeader = prodRegionEl.querySelector("[draggable='true']") as HTMLElement;
+  const devRegionEl = screen.getByRole("region", { name: "核心研发" }).element() as HTMLElement;
+  prodHeader.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dtGroup }));
+  devRegionEl.dispatchEvent(
+    new DragEvent("dragover", {
+      bubbles: true,
+      cancelable: true,
+      clientY: devRegionEl.getBoundingClientRect().top + 2,
+      dataTransfer: dtGroup,
+    }),
+  );
+  devRegionEl.dispatchEvent(
+    new DragEvent("drop", {
+      bubbles: true,
+      cancelable: true,
+      clientY: devRegionEl.getBoundingClientRect().top + 2,
+      dataTransfer: dtGroup,
+    }),
+  );
+  prodHeader.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dtGroup }));
+  await vi.waitFor(() => {
+    const names = Array.from(screen.container.querySelectorAll("[data-bot-group-id]")).map((el) =>
+      el.getAttribute("aria-label"),
+    );
+    expect(names).toEqual(["产品组", "核心研发"]);
+  });
+
+  mockConfirmDialog.mockResolvedValueOnce(true);
+  await userEvent.click(screen.getByRole("button", { name: "分组操作 · 核心研发" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "解散分组" }));
+  await vi.waitFor(() => {
+    expect(screen.container.querySelectorAll("[data-bot-group-id]")).toHaveLength(1);
+  });
+  await expect.element(screen.getByRole("region", { name: "产品组" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /^Alpha/ })).toBeVisible();
 });

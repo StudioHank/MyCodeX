@@ -166,6 +166,9 @@ import {
   BotMutationResult,
   BotAddKnowledgeInput,
   BotDeleteKnowledgeInput,
+  BotGroupsApplyResult,
+  BotGroupsChange,
+  BotGroupsSnapshot,
   BotPromoteQueuedMessageInput,
   BotRenameSessionInput,
   BotSetConversationArchivedInput,
@@ -706,6 +709,8 @@ export const WS_METHODS = {
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
   botsSubscribe: "bots.subscribe",
+  botsSubscribeGroups: "bots.subscribeGroups",
+  botsChangeGroups: "bots.changeGroups",
   botsUpsert: "bots.upsert",
   botsBulkUpdateModels: "bots.bulkUpdateModels",
   botsSetPaused: "bots.setPaused",
@@ -2549,6 +2554,19 @@ const WsBotsSubscribeRpc = Rpc.make(WS_METHODS.botsSubscribe, {
   stream: true,
 });
 
+const WsBotsSubscribeGroupsRpc = Rpc.make(WS_METHODS.botsSubscribeGroups, {
+  payload: BotListInput,
+  success: BotGroupsSnapshot,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBotsChangeGroupsRpc = Rpc.make(WS_METHODS.botsChangeGroups, {
+  payload: BotGroupsChange,
+  success: BotGroupsApplyResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsBotsUpsertRpc = Rpc.make(WS_METHODS.botsUpsert, {
   payload: BotUpsertInput,
   success: BotMutationResult,
@@ -3001,6 +3019,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
   WsBotsSubscribeRpc,
+  WsBotsSubscribeGroupsRpc,
+  WsBotsChangeGroupsRpc,
   WsBotsUpsertRpc,
   WsBotsBulkUpdateModelsRpc,
   WsBotsSetPausedRpc,

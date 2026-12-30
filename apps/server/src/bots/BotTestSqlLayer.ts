@@ -6,6 +6,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import Migration0122 from "../persistence/Migrations/122_BotStorage.ts";
+import Migration0123 from "../persistence/Migrations/123_BotGroups.ts";
 
 export const botTestSqlLayer = Layer.unwrap(
   Effect.gen(function* () {
@@ -21,6 +22,12 @@ export const botTestSqlLayer = Layer.unwrap(
         `;
         if (rows.length === 0) {
           yield* Migration0122;
+        }
+        const groupRows = yield* sql<{ readonly name: string }>`
+          SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'bot_groups'
+        `;
+        if (groupRows.length === 0) {
+          yield* Migration0123;
         }
       }),
     ).pipe(Layer.orDie);

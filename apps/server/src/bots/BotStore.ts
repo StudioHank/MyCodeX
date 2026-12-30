@@ -3,6 +3,10 @@ import {
   BotContextPack,
   BotDispatchRequest,
   BotError,
+  type BotGroup,
+  type BotGroupsApplyResult,
+  type BotGroupsChange,
+  type BotGroupsSnapshot,
   BotId,
   BotQueueHeldReason,
   BotSessionId,
@@ -208,6 +212,11 @@ export interface BotStore {
   readonly replaceQueue: (
     entries: ReadonlyArray<PersistedBotQueueEntry>,
   ) => Effect.Effect<void, BotError>;
+  readonly loadGroups: () => Effect.Effect<BotGroupsSnapshot, BotError>;
+  readonly changeGroups: (
+    change: BotGroupsChange,
+    options: { readonly newGroupId: () => Effect.Effect<string>; readonly nowIso: IsoDateTime },
+  ) => Effect.Effect<BotGroupsApplyResult, BotError>;
 }
 
 export function makeBotStore(input: {
@@ -818,6 +827,283 @@ export function makeBotStore(input: {
     );
   }, Effect.mapError(toBotError));
 
+  const BOT_GROUPS_INITIALIZED_KEY = "bot_groups_initialized";
+
+  const loadGroupsUnlocked = Effect.fnUntraced(function* () {
+    const initRows = yield* sql<{ readonly source_key: string }>`
+      SELECT source_key FROM bot_storage_imports WHERE source_key = ${BOT_GROUPS_INITIALIZED_KEY}
+    `;
+    const groupRows = yield* sql<{
+      readonly id: string;
+      readonly name: string;
+      readonly sort_order: number;
+    }>`
+      SELECT id, name, sort_order FROM bot_groups ORDER BY sort_order ASC, created_at ASC, id ASC
+    `;
+    const memberRows = yield* sql<{
+      readonly group_id: string;
+      readonly bot_id: string;
+      readonly sort_order: number;
+    }>`
+      SELECT group_id, bot_id, sort_order FROM bot_group_members ORDER BY group_id ASC, sort_order ASC, bot_id ASC
+    `;
+    const membersByGroup = new Map<string, BotId[]>();
+    for (const row of memberRows) {
+      const list = membersByGroup.get(row.group_id);
+      const id = BotId.make(row.bot_id);
+      if (list) list.push(id);
+      else membersByGroup.set(row.group_id, [id]);
+    }
+    return {
+      initialized: initRows.length > 0 || groupRows.length > 0,
+      groups: groupRows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        botIds: membersByGroup.get(row.id) ?? [],
+      })),
+    };
+  });
+
+  const markGroupsInitializedUnlocked = Effect.fnUntraced(function* (nowIso: IsoDateTime) {
+    yield* sql`
+      INSERT INTO bot_storage_imports (source_key, source_path, backup_path, item_count, imported_at)
+      VALUES (${BOT_GROUPS_INITIALIZED_KEY}, 'bot_groups', NULL, 0, ${nowIso})
+      ON CONFLICT(source_key) DO NOTHING
+    `;
+  });
+
+  const normalizeGroupOrderUnlocked = Effect.fnUntraced(function* (
+    orderedIds: ReadonlyArray<string>,
+  ) {
+    for (let i = 0; i < orderedIds.length; i++) {
+      yield* sql`UPDATE bot_groups SET sort_order = ${i} WHERE id = ${orderedIds[i]!}`;
+    }
+  });
+
+  const loadGroups: BotStore["loadGroups"] = Effect.fn("BotStore.loadGroups")(
+    () => loadGroupsUnlocked(),
+    Effect.mapError(toBotError),
+  );
+
+  const changeGroups: BotStore["changeGroups"] = Effect.fn("BotStore.changeGroups")(function* (
+    change,
+    options,
+  ) {
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const current = yield* loadGroupsUnlocked();
+        const existingBotRows = yield* sql<{ readonly id: string }>`SELECT id FROM bots`;
+        const existingBotIds = new Set(existingBotRows.map((row) => row.id));
+        const hasDuplicateName = (candidate: string, ignoreGroupId?: string) => {
+          const folded = candidate.toLocaleLowerCase();
+          return current.groups.some(
+            (group) =>
+              group.id !== ignoreGroupId && group.name.trim().toLocaleLowerCase() === folded,
+          );
+        };
+
+        switch (change.type) {
+          case "create": {
+            const name = change.name.trim();
+            if (!name) {
+              return yield* new BotError({ message: "分组名称不能为空。" });
+            }
+            if (hasDuplicateName(name)) {
+              return yield* new BotError({ message: "已存在同名分组，请换一个名称。" });
+            }
+            const groupId = yield* options.newGroupId();
+            yield* sql`
+              INSERT INTO bot_groups (id, name, sort_order, created_at)
+              VALUES (${groupId}, ${name}, ${current.groups.length}, ${options.nowIso})
+            `;
+            const seen = new Set<string>();
+            let order = 0;
+            for (const botId of change.initialBotIds ?? []) {
+              if (seen.has(botId) || !existingBotIds.has(botId)) continue;
+              seen.add(botId);
+              yield* sql`
+                INSERT INTO bot_group_members (group_id, bot_id, sort_order)
+                VALUES (${groupId}, ${botId}, ${order++})
+                ON CONFLICT(bot_id) DO UPDATE SET
+                  group_id = excluded.group_id,
+                  sort_order = excluded.sort_order
+              `;
+            }
+            yield* markGroupsInitializedUnlocked(options.nowIso);
+            const snapshot = yield* loadGroupsUnlocked();
+            return { snapshot, createdGroupId: groupId };
+          }
+
+          case "rename": {
+            const target = current.groups.find((group) => group.id === change.groupId);
+            if (!target) {
+              return yield* new BotError({ message: "分组不存在或已被解散。" });
+            }
+            const name = change.name.trim();
+            if (!name) {
+              return yield* new BotError({ message: "分组名称不能为空。" });
+            }
+            if (hasDuplicateName(name, change.groupId)) {
+              return yield* new BotError({ message: "已存在同名分组，请换一个名称。" });
+            }
+            yield* sql`UPDATE bot_groups SET name = ${name} WHERE id = ${change.groupId}`;
+            yield* markGroupsInitializedUnlocked(options.nowIso);
+            return { snapshot: yield* loadGroupsUnlocked() };
+          }
+
+          case "delete": {
+            yield* sql`DELETE FROM bot_groups WHERE id = ${change.groupId}`;
+            const remainingIds = current.groups
+              .filter((group) => group.id !== change.groupId)
+              .map((group) => group.id);
+            yield* normalizeGroupOrderUnlocked(remainingIds);
+            yield* markGroupsInitializedUnlocked(options.nowIso);
+            return { snapshot: yield* loadGroupsUnlocked() };
+          }
+
+          case "move": {
+            const ids = current.groups.map((group) => group.id);
+            const index = ids.indexOf(change.groupId);
+            if (index === -1) {
+              return yield* new BotError({ message: "分组不存在或已被解散。" });
+            }
+            const nextIndex = change.direction === "up" ? index - 1 : index + 1;
+            if (nextIndex >= 0 && nextIndex < ids.length) {
+              const moved = ids[index]!;
+              ids[index] = ids[nextIndex]!;
+              ids[nextIndex] = moved;
+              yield* normalizeGroupOrderUnlocked(ids);
+            }
+            yield* markGroupsInitializedUnlocked(options.nowIso);
+            return { snapshot: yield* loadGroupsUnlocked() };
+          }
+
+          case "reorder": {
+            const existingIds = current.groups.map((group) => group.id);
+            const existingSet = new Set(existingIds);
+            const ordered: string[] = [];
+            const seen = new Set<string>();
+            for (const id of change.groupIds) {
+              if (existingSet.has(id) && !seen.has(id)) {
+                seen.add(id);
+                ordered.push(id);
+              }
+            }
+            for (const id of existingIds) {
+              if (!seen.has(id)) ordered.push(id);
+            }
+            yield* normalizeGroupOrderUnlocked(ordered);
+            yield* markGroupsInitializedUnlocked(options.nowIso);
+            return { snapshot: yield* loadGroupsUnlocked() };
+          }
+
+          case "assign": {
+            if (change.groupId !== null) {
+              const exists = current.groups.some((group) => group.id === change.groupId);
+              if (!exists) {
+                return yield* new BotError({ message: "目标分组不存在或已被解散。" });
+              }
+            }
+            if (!existingBotIds.has(change.botId)) {
+              return yield* new BotError({ message: "Bot 不存在或已被删除。" });
+            }
+            if (change.groupId === null) {
+              yield* sql`DELETE FROM bot_group_members WHERE bot_id = ${change.botId}`;
+            } else {
+              const [maxRow] = yield* sql<{ readonly max_order: number | null }>`
+                SELECT MAX(sort_order) AS max_order FROM bot_group_members WHERE group_id = ${change.groupId}
+              `;
+              const nextOrder = (maxRow?.max_order ?? -1) + 1;
+              yield* sql`
+                INSERT INTO bot_group_members (group_id, bot_id, sort_order)
+                VALUES (${change.groupId}, ${change.botId}, ${nextOrder})
+                ON CONFLICT(bot_id) DO UPDATE SET
+                  group_id = excluded.group_id,
+                  sort_order = excluded.sort_order
+              `;
+            }
+            yield* markGroupsInitializedUnlocked(options.nowIso);
+            return { snapshot: yield* loadGroupsUnlocked() };
+          }
+
+          case "batchAssign": {
+            const target = current.groups.find((group) => group.id === change.groupId);
+            if (!target) {
+              return yield* new BotError({ message: "目标分组不存在或已被解散。" });
+            }
+            const alreadyInGroup = new Set<string>(target.botIds);
+            const [maxRow] = yield* sql<{ readonly max_order: number | null }>`
+              SELECT MAX(sort_order) AS max_order FROM bot_group_members WHERE group_id = ${change.groupId}
+            `;
+            let nextOrder = (maxRow?.max_order ?? -1) + 1;
+            const seen = new Set<string>();
+            for (const botId of change.botIds) {
+              if (seen.has(botId) || !existingBotIds.has(botId)) continue;
+              seen.add(botId);
+              if (alreadyInGroup.has(botId)) continue;
+              yield* sql`
+                INSERT INTO bot_group_members (group_id, bot_id, sort_order)
+                VALUES (${change.groupId}, ${botId}, ${nextOrder++})
+                ON CONFLICT(bot_id) DO UPDATE SET
+                  group_id = excluded.group_id,
+                  sort_order = excluded.sort_order
+              `;
+            }
+            yield* markGroupsInitializedUnlocked(options.nowIso);
+            return { snapshot: yield* loadGroupsUnlocked() };
+          }
+
+          case "migrateIfEmpty": {
+            if (current.initialized) {
+              return { snapshot: current, migrated: false };
+            }
+            const seenNames = new Set<string>();
+            const seenGroupIds = new Set<string>();
+            const seenBotIds = new Set<string>();
+            const sanitized: BotGroup[] = [];
+            for (const group of change.groups) {
+              const name = group.name.trim();
+              if (!name) continue;
+              const folded = name.toLocaleLowerCase();
+              if (seenNames.has(folded)) continue;
+              seenNames.add(folded);
+              let groupId = group.id.trim();
+              if (!groupId || seenGroupIds.has(groupId)) {
+                groupId = yield* options.newGroupId();
+              }
+              seenGroupIds.add(groupId);
+              const botIds: BotId[] = [];
+              for (const botId of group.botIds) {
+                if (seenBotIds.has(botId) || !existingBotIds.has(botId)) continue;
+                seenBotIds.add(botId);
+                botIds.push(botId);
+              }
+              sanitized.push({ id: groupId, name, botIds });
+            }
+            if (sanitized.length === 0) {
+              return { snapshot: current, migrated: false };
+            }
+            for (let gIdx = 0; gIdx < sanitized.length; gIdx++) {
+              const group = sanitized[gIdx]!;
+              yield* sql`
+                INSERT INTO bot_groups (id, name, sort_order, created_at)
+                VALUES (${group.id}, ${group.name}, ${gIdx}, ${options.nowIso})
+              `;
+              for (let mIdx = 0; mIdx < group.botIds.length; mIdx++) {
+                yield* sql`
+                  INSERT INTO bot_group_members (group_id, bot_id, sort_order)
+                  VALUES (${group.id}, ${group.botIds[mIdx]!}, ${mIdx})
+                `;
+              }
+            }
+            yield* markGroupsInitializedUnlocked(options.nowIso);
+            return { snapshot: yield* loadGroupsUnlocked(), migrated: true };
+          }
+        }
+      }),
+    );
+  }, Effect.mapError(toBotError));
+
   return {
     loadAll,
     saveBotDiff,
@@ -828,5 +1114,7 @@ export function makeBotStore(input: {
     setDispatchArchived,
     setDispatchesArchivedBatch,
     replaceQueue,
+    loadGroups,
+    changeGroups,
   };
 }
