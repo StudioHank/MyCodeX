@@ -630,7 +630,7 @@ export function ThreadPullRequestsMiniList({
               onOpenPullRequest={onOpenPullRequest}
             >
               {line.stack ? (
-                <span className="ml-auto shrink-0 pl-1 text-3xs">
+                <span className="ml-auto shrink-0 pl-1 text-2xs">
                   {line.stack.kind === "native" ? (
                     <T context="a native stack of pull requests">stack</T>
                   ) : (
@@ -676,7 +676,7 @@ function ThreadPullRequestMiniListItem({
         className={cn("size-3 shrink-0", presentation?.toneClassName ?? "stroke-muted-foreground")}
       />
       <span className="shrink-0 font-mono tabular-nums">#{number}</span>
-      <span className="min-w-0 truncate text-foreground/75">{title}</span>
+      <span className="min-w-0 truncate text-muted-foreground">{title}</span>
       {children}
     </>
   );
@@ -929,7 +929,7 @@ function ThreadStatusLabel({
         <span
           role="img"
           aria-label={label}
-          className={`inline-flex items-center gap-1 text-3xs ${status.colorClass}`}
+          className={`inline-flex items-center gap-1 text-2xs ${status.colorClass}`}
         />
       }
       label={label}
@@ -1098,10 +1098,7 @@ export function ThreadRowTrailingStatus({ thread }: { thread: SidebarThreadSumma
           }
           label={threadEnvironmentLabel}
         >
-          <EnvironmentMachineIcon
-            kind={remoteMachine}
-            className="size-3 text-muted-foreground/60"
-          />
+          <EnvironmentMachineIcon kind={remoteMachine} className="size-3 text-secondary-label" />
         </SharedTooltipTrigger>
       ) : null}
     </span>

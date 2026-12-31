@@ -467,7 +467,7 @@ export function PullRequestSection({
           <ChevronRightIcon
             aria-hidden
             className={cn(
-              "size-3.5 text-muted-foreground/60 transition-transform",
+              "size-3.5 text-secondary-label transition-transform",
               open && "rotate-90",
             )}
           />

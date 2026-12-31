@@ -50,7 +50,7 @@ export function ThreadDetailsTasks({
       >
         <div className="flex h-6 min-w-0 items-center gap-2 px-2.5 text-xs">
           <span className="shrink-0 text-muted-foreground">{gt("Tasks")}</span>
-          <span className="min-w-0 flex-1 truncate text-foreground/80">
+          <span className="min-w-0 flex-1 truncate text-foreground">
             {current?.text ?? gt("All done")}
           </span>
           {count}
@@ -91,7 +91,7 @@ export function ThreadDetailsTasks({
     >
       <ul data-thread-details-task-list className="flex max-h-48 flex-col overflow-y-auto text-xs">
         {!expanded && !current ? (
-          <li className="px-2.5 py-1 text-muted-foreground/60">{gt("All done")}</li>
+          <li className="px-2.5 py-1 text-secondary-label">{gt("All done")}</li>
         ) : null}
         {(expanded ? plan.steps : current ? [current] : []).map((step) => (
           <li key={step.id} className="flex min-w-0 items-start gap-2 px-2.5 py-1">
@@ -103,7 +103,7 @@ export function ThreadDetailsTasks({
                   ? "text-success"
                   : step.status === "running"
                     ? "text-primary"
-                    : "text-muted-foreground/40",
+                    : "text-secondary-label",
               )}
             >
               {step.status === "completed" ? (
@@ -118,9 +118,9 @@ export function ThreadDetailsTasks({
               className={cn(
                 "min-w-0 flex-1 wrap-anywhere",
                 step.status === "completed"
-                  ? "text-muted-foreground/60"
+                  ? "text-secondary-label"
                   : step.status === "running"
-                    ? "text-foreground/90"
+                    ? "text-foreground"
                     : "text-muted-foreground",
               )}
             >
@@ -128,7 +128,7 @@ export function ThreadDetailsTasks({
               {step.text}
             </span>
             {step.durationMs !== undefined ? (
-              <span className="shrink-0 text-3xs/4 text-muted-foreground/50 tabular-nums">
+              <span className="shrink-0 text-2xs/4 text-secondary-label tabular-nums">
                 {formatDuration(step.durationMs, m)}
               </span>
             ) : null}

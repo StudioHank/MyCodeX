@@ -1872,7 +1872,7 @@ function AttemptFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "at
         ) : (
           <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
         )}
-        <span className="text-xs font-medium text-foreground/80">
+        <span className="text-xs font-medium text-foreground">
           {row.label}
           {error ? ` · ${error}` : ""}
         </span>

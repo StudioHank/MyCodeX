@@ -189,7 +189,7 @@ function TrackerRow({
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="relative inline-flex size-5 shrink-0 items-center justify-center">
-              {Icon ? <Icon className="size-4.5 text-foreground/80" /> : null}
+              {Icon ? <Icon className="size-4.5 text-foreground" /> : null}
               <span
                 aria-hidden
                 className={cn(
@@ -210,7 +210,7 @@ function TrackerRow({
               </Badge>
             ) : null}
           </div>
-          <p className="text-xs leading-normal text-muted-foreground/80">{summary}</p>
+          <p className="text-xs leading-normal text-muted-foreground">{summary}</p>
         </div>
         <Button
           size="icon-xs"

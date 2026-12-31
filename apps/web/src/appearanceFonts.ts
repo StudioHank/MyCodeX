@@ -11,7 +11,7 @@ import {
 } from "@t3tools/contracts";
 
 export const DEFAULT_SANS_FONT_STACK =
-  '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "Platform Chinese", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
+  '"Inter Variable", "Inter", "Platform Chinese", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
 
 // Some engines map `ui-monospace` to a proportional font, so prefer concrete names.
 export const DEFAULT_CODE_FONT_STACK =
@@ -98,7 +98,10 @@ export function applyAppearanceFontVariables(
     root.style.setProperty("--list-marker-sans", `${(markerWidth / PROBE_FONT_SIZE).toFixed(3)}em`);
   }
 
-  root.style.fontSize = `${clampInterfaceFontSize(preferences.sizeInterface)}px`;
+  const interfacePx = clampInterfaceFontSize(preferences.sizeInterface);
+  root.style.fontSize = `${interfacePx}px`;
+  const uiPx = Math.round((interfacePx / DEFAULT_INTERFACE_FONT_SIZE) * 13 * 10) / 10;
+  root.style.setProperty("--ui-px", String(uiPx));
   root.style.setProperty(
     "--font-size-prompt",
     preferences.separate ? `${clampPromptFontSize(preferences.sizePrompt)}px` : "var(--text-sm)",

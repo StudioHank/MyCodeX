@@ -4,7 +4,7 @@ import { cn } from "../../lib/utils";
 
 const tones = {
   muted: { label: "text-sidebar-muted-foreground" },
-  emphasized: { label: "text-sidebar-foreground/80" },
+  emphasized: { label: "text-sidebar-foreground" },
   accent: { label: "text-primary" },
 } as const;
 
@@ -44,6 +44,6 @@ export function CollapsibleSectionHeader({
 
 export function SectionHeaderStatus({ children }: { children: ReactNode }) {
   return (
-    <span className="shrink-0 text-3xs leading-none text-destructive-foreground">{children}</span>
+    <span className="shrink-0 text-2xs leading-none text-destructive-foreground">{children}</span>
   );
 }

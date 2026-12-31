@@ -346,7 +346,7 @@ function TelemetryNotice({ environmentId }: { readonly environmentId: Environmen
   const messages = useMessages();
   const telemetryOff = managedTelemetryOffMessage(useManagedPolicy(environmentId), messages);
   return (
-    <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground/70">
+    <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground">
       {telemetryOff === undefined ? (
         <T>
           MXCode collects pseudonymous product usage data to improve the app. To opt out, see the{" "}

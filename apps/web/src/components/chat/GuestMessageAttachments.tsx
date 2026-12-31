@@ -57,7 +57,7 @@ export function GuestMessageAttachments(props: {
                     />
                   </button>
                 ) : (
-                  <div className="flex size-full items-center justify-center p-2 text-center text-2xs text-muted-foreground/70">
+                  <div className="flex size-full items-center justify-center p-2 text-center text-2xs text-muted-foreground">
                     <span className="line-clamp-3 break-all">{image.name}</span>
                   </div>
                 )}

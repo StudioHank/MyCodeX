@@ -279,7 +279,7 @@ export function BotDispatchCard({
             )}
           </span>
           {card.summary ? (
-            <span className="flex min-w-0 items-center gap-1 text-muted-foreground/80">
+            <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
               <span aria-hidden="true">·</span>
               <span className="truncate">{card.summary}</span>
             </span>
@@ -536,7 +536,7 @@ export function BotDispatchCard({
           )}
 
           {awaitingAction && (card.request ?? card.summary) ? (
-            <div className="mt-2 rounded-xl bg-background px-3 py-2 text-xs leading-relaxed text-foreground/90">
+            <div className="mt-2 rounded-xl bg-background px-3 py-2 text-xs leading-relaxed text-foreground">
               {card.request ?? card.summary}
             </div>
           ) : null}

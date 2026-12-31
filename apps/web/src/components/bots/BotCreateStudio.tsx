@@ -268,7 +268,7 @@ export function BotCreateStudio({
             <T>新建数字员工 Bot</T>
           </span>
         </div>
-        <span className="text-2xs text-muted-foreground/80 [-webkit-app-region:no-drag]">
+        <span className="text-2xs text-muted-foreground [-webkit-app-region:no-drag]">
           /bots/new · <T>模板化引导</T>
         </span>
       </WorkspacePageHeader>

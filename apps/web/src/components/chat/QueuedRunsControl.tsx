@@ -542,7 +542,7 @@ function QueuedMessage(props: {
   return (
     <>
       {attribution === "mxcode" ? (
-        <p className="me-1 text-2xs text-muted-foreground/70">
+        <p className="me-1 text-2xs text-muted-foreground">
           <T>Sent by MX Code</T>
         </p>
       ) : null}

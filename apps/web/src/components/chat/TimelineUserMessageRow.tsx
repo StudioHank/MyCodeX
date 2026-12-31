@@ -509,7 +509,7 @@ function UserMessageProjectedStatus({ row }: { row: Extract<TimelineRow, { kind:
     return null;
   return (
     <div className="me-1 flex items-center gap-1.5">
-      <span className="rounded-full border border-destructive/25 bg-destructive/8 px-1.5 py-0.5 text-3xs font-medium text-destructive">
+      <span className="rounded-full border border-destructive/25 bg-destructive/8 px-1.5 py-0.5 text-2xs font-medium text-destructive">
         {status}
       </span>
     </div>
@@ -799,7 +799,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                 />
               </button>
             ) : (
-              <div className="flex size-full items-center justify-center p-2 text-center text-2xs text-muted-foreground/70">
+              <div className="flex size-full items-center justify-center p-2 text-center text-2xs text-muted-foreground">
                 <span className="line-clamp-3 break-all">{image.name}</span>
               </div>
             )}
@@ -912,10 +912,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       data-user-message-attribution={folded ? "agent" : undefined}
     >
       {userMessage.attribution === "mxcode" ? (
-        <p
-          className="me-1 text-2xs text-muted-foreground/70"
-          data-user-message-attribution="mxcode"
-        >
+        <p className="me-1 text-2xs text-muted-foreground" data-user-message-attribution="mxcode">
           <T>Sent by MX Code</T>
         </p>
       ) : null}

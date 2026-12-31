@@ -189,17 +189,17 @@ const ROUTE_STYLES: Record<
     width: 1.75,
     pill: "border-success/70 font-medium text-foreground",
   },
-  standby: { wire: "text-muted-foreground/60", width: 1, pill: "border-border" },
+  standby: { wire: "text-secondary-label", width: 1, pill: "border-border" },
   trying: { wire: "text-warning", width: 1, dash: "1 4", pill: "border-warning/60" },
-  down: { wire: "text-muted-foreground/60", width: 1, dash: "4 4", pill: "border-dashed" },
-  idle: { wire: "text-muted-foreground/40", width: 1, dash: "4 4", pill: "border-dashed" },
+  down: { wire: "text-secondary-label", width: 1, dash: "4 4", pill: "border-dashed" },
+  idle: { wire: "text-secondary-label", width: 1, dash: "4 4", pill: "border-dashed" },
   refused: {
     wire: "text-destructive/80",
     width: 1,
     dash: "4 4",
     pill: "border-dashed border-destructive/60 text-destructive",
   },
-  offered: { wire: "text-muted-foreground/50", width: 1, dash: "1 4", pill: "border-dotted" },
+  offered: { wire: "text-secondary-label", width: 1, dash: "1 4", pill: "border-dotted" },
 };
 
 function routeKindLabel(kind: ConnectionRouteKind, gt: GT): string {
@@ -1123,14 +1123,14 @@ function FleetLegend({ twoWay }: { readonly twoWay: boolean }) {
         {gt("Offline")}
       </li>
       <li className="flex items-center gap-1.5">
-        <svg aria-hidden viewBox="0 0 22 6" className="h-1.5 w-5.5 text-foreground/70">
+        <svg aria-hidden viewBox="0 0 22 6" className="h-1.5 w-5.5 text-muted-foreground">
           <path d="M0 3L22 0.5V5.5Z" fill="currentColor" />
         </svg>
         {gt("Link", { $context: "noun, in a map legend: a line joining two linked machines" })}
       </li>
       {twoWay ? (
         <li className="flex items-center gap-1.5">
-          <svg aria-hidden viewBox="0 0 22 8" className="h-2 w-5.5 text-foreground/70">
+          <svg aria-hidden viewBox="0 0 22 8" className="h-2 w-5.5 text-muted-foreground">
             <path d="M5 4H17" stroke="currentColor" strokeWidth="1.75" />
             <path d="M0 4L6 0.5V7.5ZM22 4L16 0.5V7.5Z" fill="currentColor" />
           </svg>
@@ -1423,7 +1423,7 @@ const FleetScene = memo(function FleetScene({
   const fadeName = (dimmed: boolean) =>
     cn(
       "transition-colors duration-150 motion-reduce:transition-none",
-      dimmed && "border-border-decorative font-normal text-muted-foreground/45",
+      dimmed && "border-border-decorative font-normal text-secondary-label",
     );
   const routeLit = (edge: FleetRouteEdge) => lit === null || lit.edges.has(edge.id);
   // Painted last, so the routes in focus lie over the ones that are not.
@@ -1918,7 +1918,7 @@ const FleetScene = memo(function FleetScene({
                 ) : (
                   <span className="flex items-center gap-1.5 text-2xs leading-4 text-muted-foreground">
                     {only !== undefined && stack.sources.length === 1 ? (
-                      <AccessMeter access={only.access} className="text-foreground/70" />
+                      <AccessMeter access={only.access} className="text-muted-foreground" />
                     ) : null}
                     <span className="whitespace-nowrap tabular-nums">
                       {gt("{machines, plural, one {# machine} other {# machines}}", {
@@ -2048,7 +2048,7 @@ const FleetScene = memo(function FleetScene({
               )}
               className={cn(
                 nodeClass(node.id),
-                "gap-2 border bg-card text-foreground/90 hover:border-foreground/50 hover:text-foreground",
+                "gap-2 border bg-card text-foreground hover:border-foreground/50 hover:text-foreground",
                 compact ? cn("rounded-md px-2", APPEAR) : "rounded-lg px-2.5",
                 first ? healthBorder(first.health) : "border-border",
               )}
@@ -2087,7 +2087,7 @@ const FleetScene = memo(function FleetScene({
                 )}
               </span>
               {compact || !shown ? null : (
-                <AccessMeter access={shown.link.access} className="text-foreground/70" />
+                <AccessMeter access={shown.link.access} className="text-muted-foreground" />
               )}
             </button>
           );
@@ -2104,7 +2104,7 @@ const FleetScene = memo(function FleetScene({
               {...focusProps(target, rect, `${node.label}, ${state}`)}
               className={cn(
                 nodeClass(node.id),
-                "gap-1.5 rounded-md border border-dashed border-foreground/25 bg-card px-2 text-foreground/90 hover:border-foreground/50 hover:text-foreground",
+                "gap-1.5 rounded-md border border-dashed border-foreground/25 bg-card px-2 text-foreground hover:border-foreground/50 hover:text-foreground",
                 APPEAR,
               )}
             >
@@ -2194,7 +2194,7 @@ const FleetScene = memo(function FleetScene({
             >
               <span
                 className={cn(
-                  "relative flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-foreground/80 forced-colors:border",
+                  "relative flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-foreground forced-colors:border",
                   dimmed && "opacity-60",
                 )}
               >

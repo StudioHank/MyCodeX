@@ -256,7 +256,7 @@ function SetupDetails({ snapshot }: { snapshot: WorktreeSetupSnapshot }) {
     <dl className="mt-1 mb-1.5 ml-8 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
       {snapshot.branch ? (
         <>
-          <dt className="text-foreground/80">
+          <dt className="text-foreground">
             <T>Branch</T>
           </dt>
           <dd className="min-w-0 font-mono">
@@ -266,7 +266,7 @@ function SetupDetails({ snapshot }: { snapshot: WorktreeSetupSnapshot }) {
       ) : null}
       {snapshot.baseRef ? (
         <>
-          <dt className="text-foreground/80">
+          <dt className="text-foreground">
             <T context="git base branch">Base</T>
           </dt>
           <dd className="min-w-0 font-mono">
@@ -276,7 +276,7 @@ function SetupDetails({ snapshot }: { snapshot: WorktreeSetupSnapshot }) {
       ) : null}
       {snapshot.worktreePath ? (
         <>
-          <dt className="text-foreground/80">
+          <dt className="text-foreground">
             <T>Path</T>
           </dt>
           <dd className="min-w-0 font-mono">
@@ -286,7 +286,7 @@ function SetupDetails({ snapshot }: { snapshot: WorktreeSetupSnapshot }) {
       ) : null}
       {snapshot.setupScript ? (
         <>
-          <dt className="text-foreground/80">
+          <dt className="text-foreground">
             <T context="setup script">Setup</T>
           </dt>
           <dd className="truncate font-mono">{snapshot.setupScript.command}</dd>

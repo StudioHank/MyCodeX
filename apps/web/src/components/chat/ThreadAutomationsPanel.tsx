@@ -208,7 +208,7 @@ export function ThreadAutomationsPanel(props: {
               }
               side="left"
             >
-              <span className="block truncate text-sm font-medium text-foreground/80">
+              <span className="block truncate text-sm font-medium text-foreground">
                 {task.title}
               </span>
               <p className="truncate text-2xs text-muted-foreground">

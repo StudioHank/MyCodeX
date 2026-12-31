@@ -845,7 +845,7 @@ function TimelineRow({
           <span
             className={cn(
               "min-w-0 truncate text-sm",
-              live || selected || current ? "font-medium text-foreground" : "text-foreground/75",
+              live || selected || current ? "font-medium text-foreground" : "text-muted-foreground",
             )}
           >
             {name}

@@ -276,7 +276,7 @@ function BotInlineModelChip({
           />
         }
       >
-        <span className="shrink-0 text-muted-foreground/80 group-hover/bot-model-chip:text-muted-foreground">
+        <span className="shrink-0 text-muted-foreground group-hover/bot-model-chip:text-muted-foreground">
           {slotLabel}
         </span>
         {activeRaw && matchedEntry ? (
@@ -306,7 +306,7 @@ function BotInlineModelChip({
             <span
               className={cn(
                 "min-w-0 truncate",
-                activeRaw ? "text-foreground/90" : "text-muted-foreground/75",
+                activeRaw ? "text-foreground" : "text-muted-foreground",
               )}
             />
           }
@@ -326,7 +326,7 @@ function BotInlineModelChip({
         ) : null}
         <ChevronDownIcon
           aria-hidden="true"
-          className="size-3 shrink-0 text-muted-foreground/70 transition-colors group-hover/bot-model-chip:text-foreground group-data-popup-open/bot-model-chip:text-foreground"
+          className="size-3 shrink-0 text-muted-foreground transition-colors group-hover/bot-model-chip:text-foreground group-data-popup-open/bot-model-chip:text-foreground"
         />
       </PopoverTrigger>
       <PopoverPopup

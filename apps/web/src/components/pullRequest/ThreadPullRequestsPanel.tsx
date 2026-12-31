@@ -265,7 +265,7 @@ function LinkRowImpl({
               {stack ? (
                 <SharedTooltipTrigger
                   render={
-                    <span className="inline-flex shrink-0 items-center gap-0.5 text-foreground/70" />
+                    <span className="inline-flex shrink-0 items-center gap-0.5 text-muted-foreground" />
                   }
                   label={
                     stack.kind === "native"
@@ -516,7 +516,7 @@ function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
   if (linkCount === 0 && issues.length === 0) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
-        <PullRequestGlyph.link aria-hidden className="size-6 text-muted-foreground/60" />
+        <PullRequestGlyph.link aria-hidden className="size-6 text-secondary-label" />
         <p className="text-sm font-medium">
           <T>No linked pull requests</T>
         </p>

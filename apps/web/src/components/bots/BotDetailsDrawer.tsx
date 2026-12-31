@@ -116,7 +116,7 @@ function DrilldownRow({
       <span className="flex min-w-0 items-center gap-2.5">
         <span
           className={cn(
-            "grid size-6.5 shrink-0 place-items-center rounded-md border border-border-decorative bg-background text-foreground/80",
+            "grid size-6.5 shrink-0 place-items-center rounded-md border border-border-decorative bg-background text-foreground",
             danger && "border-destructive/20 text-destructive",
           )}
         >
@@ -128,7 +128,7 @@ function DrilldownRow({
         {value !== undefined ? (
           <span className="max-w-32 truncate tabular-nums">{value}</span>
         ) : null}
-        {!danger ? <ChevronRightIcon className="size-3.5 text-muted-foreground/75" /> : null}
+        {!danger ? <ChevronRightIcon className="size-3.5 text-muted-foreground" /> : null}
       </span>
     </button>
   );
@@ -429,7 +429,7 @@ function BotModelsInspectorSubpage({
               ) : null}
             </div>
             {bot.evolvedSoul ? (
-              <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-xs leading-relaxed whitespace-pre-wrap text-foreground/90">
+              <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-xs leading-relaxed whitespace-pre-wrap text-foreground">
                 {bot.evolvedSoul}
               </p>
             ) : (
@@ -1092,7 +1092,7 @@ export function BotDetailsDrawer({
                       className="w-full resize-y border-0 bg-transparent py-0.5 text-xs leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60"
                     />
                   ) : (
-                    <p className="text-xs leading-relaxed whitespace-pre-wrap text-foreground/90">
+                    <p className="text-xs leading-relaxed whitespace-pre-wrap text-foreground">
                       {bot.soul.trim() || gt("暂未设置人设说明")}
                     </p>
                   )}
@@ -1168,7 +1168,7 @@ export function BotDetailsDrawer({
                   {onTogglePaused ? (
                     <div className="flex items-center justify-between gap-2.5 px-3 py-2.5">
                       <span className="flex items-center gap-2.5">
-                        <span className="grid size-6.5 shrink-0 place-items-center rounded-md border border-border-decorative bg-background text-foreground/80">
+                        <span className="grid size-6.5 shrink-0 place-items-center rounded-md border border-border-decorative bg-background text-foreground">
                           {bot.paused ? (
                             <PauseIcon className="size-3.5" />
                           ) : (
@@ -1457,7 +1457,7 @@ export function BotDetailsDrawer({
                     </div>
                     <div className="flex items-center justify-between gap-2 text-2xs text-muted-foreground">
                       <span className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded-full border border-border bg-background px-2 py-0.25 text-3xs text-muted-foreground">
+                        <span className="rounded-full border border-border bg-background px-2 py-0.25 text-2xs text-muted-foreground">
                           {categories[memory.category ?? "fact"]}
                         </span>
                         <span>· {memory.origin ? sources[memory.origin] : memory.source}</span>
@@ -1551,7 +1551,7 @@ export function BotDetailsDrawer({
                 <button
                   type="button"
                   onClick={() => copyToClipboard(bot.workspaceDir, undefined)}
-                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-2xs font-medium text-foreground/80 hover:text-foreground"
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-2xs font-medium text-foreground hover:text-foreground"
                 >
                   {isCopied ? (
                     <>

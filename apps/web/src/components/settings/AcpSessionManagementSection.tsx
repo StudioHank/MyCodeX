@@ -492,7 +492,7 @@ function InstanceSessionManagement(
                       <p className="truncate text-xs text-foreground">
                         {session.title ?? session.sessionId}
                       </p>
-                      <code className="block truncate text-3xs text-muted-foreground">
+                      <code className="block truncate text-2xs text-muted-foreground">
                         {session.sessionId}
                       </code>
                     </div>
@@ -630,7 +630,7 @@ function InstanceSessionManagement(
                         <p className="truncate text-xs font-medium text-foreground">
                           {provider.providerId}
                         </p>
-                        <p className="text-3xs text-muted-foreground">
+                        <p className="text-2xs text-muted-foreground">
                           {provider.current === null
                             ? gt("Disabled", { $context: "ACP provider status" })
                             : gt("Configured")}

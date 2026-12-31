@@ -49,7 +49,7 @@ export const accessLevel = (access: AuthMcpClientAccess) => ACCESS_LEVELS.indexO
 export function healthTone(health: PeerLinkHealth): string {
   if (health.kind === "expired" || health.kind === "failing") return "text-destructive";
   if (health.kind === "unreachable") return "text-muted-foreground";
-  return health.expiresInDays === null ? "text-foreground/70" : "text-warning";
+  return health.expiresInDays === null ? "text-muted-foreground" : "text-warning";
 }
 
 export function healthLabel(health: PeerLinkHealth, gt: GT): string {
@@ -299,11 +299,9 @@ function LinkButton({
         className="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-x-3 rounded-md px-1.5 py-1 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset lg:grid-cols-[auto_minmax(0,10rem)_minmax(0,10rem)_minmax(0,1fr)_auto]"
         onClick={() => onSelect({ kind: "edge", id: edge.id })}
       >
-        <AccessMeter access={edge.link.access} className="text-foreground/80" />
+        <AccessMeter access={edge.link.access} className="text-foreground" />
         <span className="truncate font-medium text-foreground">{label}</span>
-        <span className="truncate text-foreground/80">
-          {m(accessConfig[edge.link.access].label)}
-        </span>
+        <span className="truncate text-foreground">{m(accessConfig[edge.link.access].label)}</span>
         <span className="hidden truncate font-mono text-2xs text-muted-foreground lg:block">
           {edge.link.urls[0]}
         </span>
@@ -525,7 +523,7 @@ function MemberButton({
       onClick={() => onSelect({ kind: "node", id: member.id })}
     >
       <span className="truncate font-medium text-foreground">{member.label}</span>
-      <span className="truncate text-foreground/80">{member.detail}</span>
+      <span className="truncate text-foreground">{member.detail}</span>
       <span className="hidden truncate font-mono text-2xs text-muted-foreground lg:block">
         {member.address}
       </span>
@@ -855,7 +853,7 @@ function LinkDetails({
         <dt className={term}>{gt("Access", { $context: "access level" })}</dt>
         <dd>
           <span className="flex items-center gap-2 font-medium text-foreground">
-            <AccessMeter access={link.access} className="text-foreground/80" />
+            <AccessMeter access={link.access} className="text-foreground" />
             {m(access.label)}
           </span>
           <span className="text-muted-foreground">{m(access.description)}</span>

@@ -338,7 +338,7 @@ export function SettingInheritance({
                           ? "text-foreground"
                           : layer.set
                             ? "text-muted-foreground"
-                            : "text-muted-foreground/60",
+                            : "text-secondary-label",
                       )}
                     >
                       <span className="max-w-32 truncate">{layer.value}</span>

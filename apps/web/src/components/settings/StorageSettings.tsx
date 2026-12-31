@@ -318,13 +318,13 @@ function CleanupResults({
                   <span>
                     <T>Machine</T>
                   </span>
-                  <span className="text-foreground/80">{environmentLabel}</span>
+                  <span className="text-foreground">{environmentLabel}</span>
                   {entry.projectPath && (
                     <>
                       <span>
                         <T>Project</T>
                       </span>
-                      <code className="text-foreground/80">{entry.projectPath}</code>
+                      <code className="text-foreground">{entry.projectPath}</code>
                     </>
                   )}
                   {entry.path && (
@@ -332,7 +332,7 @@ function CleanupResults({
                       <span>
                         <T>Folder</T>
                       </span>
-                      <code className="text-foreground/80">{entry.path}</code>
+                      <code className="text-foreground">{entry.path}</code>
                     </>
                   )}
                   {entry.threadTitle && (

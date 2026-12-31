@@ -55,7 +55,7 @@ export function ThreadChipHoverCard(props: {
       {props.project ? (
         <div className="flex min-w-0 items-center gap-2">
           <ProjectFolderIcon className="size-3 shrink-0" />
-          <div className="min-w-0 truncate text-foreground/75">{props.project.title}</div>
+          <div className="min-w-0 truncate text-muted-foreground">{props.project.title}</div>
         </div>
       ) : null}
       {shell?.branch ? (
@@ -72,7 +72,7 @@ export function ThreadChipHoverCard(props: {
             acpRegistryIconUrl={provider.iconUrl}
             iconClassName="size-3 shrink-0 opacity-60"
           />
-          <div className="min-w-0 truncate text-foreground/75">{modelLabel}</div>
+          <div className="min-w-0 truncate text-muted-foreground">{modelLabel}</div>
         </div>
       ) : null}
       {props.unreadable ? (

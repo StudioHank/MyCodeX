@@ -981,7 +981,7 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
               {items.map((item) => renderBotItem(item, options?.showGroupBadge === true))}
             </ul>
           ) : isUnassignedDrop && draggedBotId !== null ? (
-            <p className="px-3 py-1.5 text-2xs text-sidebar-muted-foreground/80">
+            <p className="px-3 py-1.5 text-2xs text-sidebar-muted-foreground">
               {gt("松开以移出分组")}
             </p>
           ) : null
@@ -1036,7 +1036,7 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
           onClick={() => {
             if (creationEnvironmentId) openCreation(creationEnvironmentId);
           }}
-          className="grid size-8.5 shrink-0 cursor-pointer place-items-center rounded-full border border-border bg-card text-sidebar-foreground/80 transition-colors enabled:hover:bg-sidebar-control-surface focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring enabled:active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+          className="grid size-8.5 shrink-0 cursor-pointer place-items-center rounded-full border border-border bg-card text-sidebar-foreground transition-colors enabled:hover:bg-sidebar-control-surface focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring enabled:active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
         >
           <PlusIcon className="size-4" strokeWidth={2.3} />
         </button>
@@ -1227,7 +1227,7 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
             </Button>
           </div>
           {newGroupError ? (
-            <p role="alert" className="px-0.5 text-3xs text-destructive">
+            <p role="alert" className="px-0.5 text-2xs text-destructive">
               {newGroupError}
             </p>
           ) : null}
@@ -1276,7 +1276,7 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
             <div className="space-y-1.5">
               {botGroups.canEdit && !foldedQuery && prefs.filterMode === "all" ? (
                 <div className="flex items-center justify-between px-2">
-                  <span className="text-2xs font-medium text-sidebar-muted-foreground/80">
+                  <span className="text-2xs font-medium text-sidebar-muted-foreground">
                     {gt("分组")}
                   </span>
                   <button
@@ -1428,7 +1428,7 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
                         className="h-6 w-full rounded border border-ring bg-card px-1.5 text-xs font-medium text-foreground outline-none"
                       />
                       {renameGroupError ? (
-                        <p role="alert" className="text-3xs font-normal text-destructive">
+                        <p role="alert" className="text-2xs font-normal text-destructive">
                           {renameGroupError}
                         </p>
                       ) : null}
@@ -1463,7 +1463,7 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
                             role="img"
                             data-group-unread="true"
                             aria-label={gt("{count} 条未读", { count: groupUnreadCount })}
-                            className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-success-solid px-1 text-3xs leading-none font-bold text-success-solid-foreground tabular-nums"
+                            className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-success-solid px-1 text-2xs leading-none font-bold text-success-solid-foreground tabular-nums"
                           >
                             {groupUnreadCount > 99 ? "99+" : groupUnreadCount}
                           </span>
@@ -1574,13 +1574,13 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
                   items.length > 0 ? (
                     <ul className="space-y-0.5">{items.map((item) => renderBotItem(item))}</ul>
                   ) : (
-                    <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-2xs text-sidebar-muted-foreground/75">
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-2xs text-sidebar-muted-foreground">
                       <span>{gt("拖入 Bot 或点击添加")}</span>
                       {botGroups.canEdit ? (
                         <button
                           type="button"
                           onClick={() => setBatchAddGroupId(group.id)}
-                          className="shrink-0 cursor-pointer rounded px-1.5 py-0.5 text-2xs font-medium text-foreground/80 hover:bg-sidebar-row-hover hover:text-foreground"
+                          className="shrink-0 cursor-pointer rounded px-1.5 py-0.5 text-2xs font-medium text-foreground hover:bg-sidebar-row-hover hover:text-foreground"
                         >
                           {gt("添加 Bot")}
                         </button>

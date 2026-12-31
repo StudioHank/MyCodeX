@@ -227,7 +227,7 @@ export function BotComposerAttachmentStrip({
                   />
                 </button>
                 {(!ready || upload?.status === "uploading") && (
-                  <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-3xs text-foreground">
+                  <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-2xs text-foreground">
                     {upload?.status === "uploading" ? (
                       <BotAttachmentUploadProgress id={image.id} upload={upload} />
                     ) : (

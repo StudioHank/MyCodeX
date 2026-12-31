@@ -89,7 +89,7 @@ function SidebarVersionBadge({ className }: { className?: string }) {
   return (
     <span
       className={cn(
-        "max-w-28 truncate rounded-md border border-sidebar-border bg-sidebar-control-surface px-1.5 py-0.5 font-mono text-3xs font-medium leading-none text-sidebar-muted-foreground tabular-nums select-none",
+        "max-w-28 truncate rounded-md border border-sidebar-border bg-sidebar-control-surface px-1.5 py-0.5 font-mono text-2xs font-medium leading-none text-sidebar-muted-foreground tabular-nums select-none",
         className,
       )}
     >
