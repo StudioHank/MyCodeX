@@ -38,10 +38,6 @@
   <a href="https://github.com/StudioHank/MyCodeX/issues">反馈问题</a>
 </p>
 
-<p align="center">
-  <img src="./.github/readme/hero.webp" width="100%" alt="MXCode 桌面工作台与数字员工协作预览" />
-</p>
-
 ---
 
 **MXCode**（仓库名 `MyCodeX`）运行在你自己的电脑上，把平时分散在各家终端里的编程代理（Claude Code、Codex、Cursor、Antigravity 等）和长期驻留的**数字员工（Bots）**收拢到同一个高速工作台里。

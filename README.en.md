@@ -38,10 +38,6 @@
   <a href="https://github.com/StudioHank/MyCodeX/issues">Issues</a>
 </p>
 
-<p align="center">
-  <img src="./.github/readme/hero.webp" width="100%" alt="MXCode desktop workbench with Bots collaboration preview" />
-</p>
-
 ---
 
 **MXCode** (repository: `MyCodeX`) runs locally on your machine and brings your coding agents (Claude Code, Codex, Cursor, Antigravity, and more) together with persistent **AI teammates (Bots)** inside one fast desktop and web interface.
