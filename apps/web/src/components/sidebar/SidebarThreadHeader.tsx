@@ -123,7 +123,7 @@ export function SidebarThreadHeader({
             data-bell-dot={bellDotKind}
             className={cn(
               "absolute right-1 top-1 size-1.5 rounded-full",
-              bellDotKind === "attention" ? "bg-warning" : "bg-info",
+              bellDotKind === "attention" ? "bg-attention-dot animate-status-pulse" : "bg-info",
             )}
           />
         ) : null}
@@ -186,7 +186,7 @@ export function SidebarThreadHeader({
           <div
             role="tablist"
             aria-label={gt("Projects")}
-            className="grid min-w-0 flex-1 grid-cols-2 rounded-md bg-sidebar-control-surface p-0.5"
+            className="grid min-w-0 flex-1 grid-cols-2 gap-0.5 rounded-lg bg-sidebar-control-surface p-0.5 ring-1 ring-inset ring-sidebar-border"
           >
             <button
               type="button"
@@ -194,9 +194,9 @@ export function SidebarThreadHeader({
               aria-selected={activeTab === "projects"}
               onClick={() => onTabChange("projects")}
               className={cn(
-                "flex h-6 min-w-0 cursor-pointer items-center justify-center rounded-sm px-2 text-xs transition-[background-color,color,box-shadow] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                "flex h-6.5 min-w-0 cursor-pointer items-center justify-center rounded-md px-2 text-xs transition-[background-color,color,box-shadow] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                 activeTab === "projects"
-                  ? "bg-sidebar-row-selected font-medium text-sidebar-foreground shadow-2xs"
+                  ? "bg-background font-medium text-sidebar-foreground shadow-xs/5 ring-1 ring-inset ring-border-decorative"
                   : "font-normal text-sidebar-muted-foreground hover:text-sidebar-foreground",
               )}
             >
@@ -208,9 +208,9 @@ export function SidebarThreadHeader({
               aria-selected={activeTab === "bots"}
               onClick={() => onTabChange("bots")}
               className={cn(
-                "flex h-6 min-w-0 cursor-pointer items-center justify-center rounded-sm px-2 text-xs transition-[background-color,color,box-shadow] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                "flex h-6.5 min-w-0 cursor-pointer items-center justify-center rounded-md px-2 text-xs transition-[background-color,color,box-shadow] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                 activeTab === "bots"
-                  ? "bg-sidebar-row-selected font-medium text-sidebar-foreground shadow-2xs"
+                  ? "bg-background font-medium text-sidebar-foreground shadow-xs/5 ring-1 ring-inset ring-border-decorative"
                   : "font-normal text-sidebar-muted-foreground hover:text-sidebar-foreground",
               )}
             >

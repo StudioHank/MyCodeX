@@ -271,6 +271,7 @@ import { useSidebarBotsController } from "./bots/SidebarBotsSection";
 import { formatRelativeTimeLabel } from "../timestampFormat";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+import { SidebarInboxTrigger } from "./sidebar/SidebarInboxDialog";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
   composerDraftHasUserContent,
@@ -3561,6 +3562,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       fixedFooter={sidebarTab === "bots" ? bots.footer : fixedSettledFooter}
       fixedHeader={
         <SidebarGroup className="z-[1]">
+          <SidebarInboxTrigger
+            threads={searchableThreads}
+            localLastVisitedAt={localLastVisitedAt}
+            projectDisplayNameByKey={projectDisplayNameByKey}
+            onSelectThread={(threadRef) => navigateToThread(threadRef)}
+            onMarkThreadsRead={(threadKeys, visitedAt) => {
+              const store = useUiStateStore.getState();
+              for (const key of threadKeys) {
+                store.markThreadVisited(key, visitedAt);
+              }
+            }}
+          />
           <SidebarThreadHeader
             activeTab={sidebarTab}
             onTabChange={(tab) => {
@@ -3969,7 +3982,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           visibleDraftSessionCount === 0 &&
           pinnedThreads.length + activeThreads.length + snoozedThreads.length === 0 &&
           (settledCount === 0 || scopedProjectGroups.length > 0) ? (
-            <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
+            <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-secondary-label">
               {projects.length === 0 ? (
                 <>
                   <span>

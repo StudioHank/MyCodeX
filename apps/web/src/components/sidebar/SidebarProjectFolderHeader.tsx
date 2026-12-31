@@ -15,9 +15,9 @@ import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export const FOLDER_DOT_CLASS_NAME = {
-  attention: "bg-warning",
+  attention: "bg-attention-dot",
   failed: "bg-error",
-  unread: "bg-success",
+  unread: "bg-primary",
   working: "bg-info",
 } as const;
 
