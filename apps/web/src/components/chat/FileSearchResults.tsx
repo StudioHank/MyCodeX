@@ -66,9 +66,9 @@ function FilePath(props: { readonly path: string; readonly className?: string })
   return (
     <span className={props.className}>
       {slash >= 0 ? (
-        <span className="text-muted-foreground">{props.path.slice(0, slash + 1)}</span>
+        <span className="text-muted-foreground/70">{props.path.slice(0, slash + 1)}</span>
       ) : null}
-      <span className="text-foreground">{props.path.slice(slash + 1)}</span>
+      <span className="text-foreground/90">{props.path.slice(slash + 1)}</span>
     </span>
   );
 }
@@ -99,7 +99,7 @@ export function FileSearchResults(props: {
   return (
     <div
       className={cn(
-        "divide-y divide-border-decorative rounded-md border border-border/70 bg-muted/45",
+        "divide-y divide-border/60 rounded-md border border-border/70 bg-muted/45",
         resultsClassName,
       )}
     >
@@ -122,21 +122,21 @@ export function FileSearchResults(props: {
                 className="min-w-0 truncate"
               />
               {lines.length > 1 ? (
-                <span className="shrink-0 text-secondary-label tabular-nums">
+                <span className="shrink-0 text-muted-foreground/60 tabular-nums">
                   {gt("{count, plural, one {{count} match} other {{count} matches}}", {
                     count: lines.length,
                   })}
                 </span>
               ) : null}
               {inlineNote ? (
-                <span className="shrink-0 text-muted-foreground">{firstNote}</span>
+                <span className="shrink-0 text-muted-foreground/70">{firstNote}</span>
               ) : null}
             </div>
             {lines.length > 0 ? (
               <div className="mt-0.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
                 {lines.map((result) => (
                   <div key={`${result.line}:${result.column ?? ""}`} className="contents">
-                    <span className="text-right text-secondary-label tabular-nums select-none">
+                    <span className="text-right text-muted-foreground/45 tabular-nums select-none">
                       {result.line}
                     </span>
                     <span className="line-clamp-3 break-words whitespace-pre-wrap text-muted-foreground">

@@ -655,8 +655,8 @@ describe("context chip colors", () => {
 
   it("reads at 5:1 on the standard surfaces as index.css paints them", () => {
     const painted = {
-      light: ["#f8f8f8", "#ffffff", "#f4f4f5"],
-      dark: ["#0e0e10", "#141416", "#1b1b1f", "#212124", "#2a2a2d"],
+      light: ["#fcfcfc", "#ffffff", "#ebebed"],
+      dark: ["#000000", "#0a0a0a", "#111111", "#141414", "#1e1e1e"],
     } as const;
     const properties = new Map<string, string>();
     vi.stubGlobal("window", { localStorage: { getItem: () => null } });
@@ -727,8 +727,8 @@ describe("stored theme preferences", () => {
   it("lets built-in and published halves unlock an appearance the base theme lacks", () => {
     const lightOnly = parseThemeFile({
       version: THEME_FILE_VERSION,
-      id: "parchment",
-      name: "Parchment",
+      id: "paper",
+      name: "Paper",
       appearance: "light",
       colors: { canvas: "#f8fbff" },
     });
@@ -751,19 +751,17 @@ describe("stored theme preferences", () => {
     });
     invalidateCustomThemes();
     try {
-      expect(resolveThemeAppearance("parchment", true, true)).toBe("light");
+      expect(resolveThemeAppearance("paper", true, true)).toBe("light");
       const halves = { dark: GROVE_THEME.id };
-      expect(resolveThemeAppearance("parchment", true, true, undefined, halves)).toBe("dark");
-      expect(resolveThemeAppearance("parchment", false, false, "dark", halves)).toBe("dark");
-      expect(resolveDesktopTheme("parchment", true, undefined, halves)).toBe("system");
+      expect(resolveThemeAppearance("paper", true, true, undefined, halves)).toBe("dark");
+      expect(resolveThemeAppearance("paper", false, false, "dark", halves)).toBe("dark");
+      expect(resolveDesktopTheme("paper", true, undefined, halves)).toBe("system");
 
       expect(getThemeDefinition("constructor")).toEqual(publishedTheme);
       expect(canonicalThemePreference("constructor")).toBe("constructor");
       const publishedHalves = parseThemeHalves(JSON.stringify({ dark: "constructor" }));
       expect(publishedHalves).toEqual({ dark: "constructor" });
-      expect(resolveThemeAppearance("parchment", true, true, undefined, publishedHalves)).toBe(
-        "dark",
-      );
+      expect(resolveThemeAppearance("paper", true, true, undefined, publishedHalves)).toBe("dark");
     } finally {
       vi.unstubAllGlobals();
       invalidateCustomThemes();

@@ -304,7 +304,7 @@ export const listen: Effect.Effect<
           show: false,
           title: m(msg("MX Code could not start")),
           autoHideMenuBar: true,
-          backgroundColor: shouldUseDarkColors ? "#141416" : "#ffffff",
+          backgroundColor: shouldUseDarkColors ? "#000000" : "#ffffff",
           webPreferences: {
             contextIsolation: true,
             nodeIntegration: false,

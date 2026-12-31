@@ -84,13 +84,13 @@ function reviewDecisionPresentation(decision: PullRequestReviewDecision) {
       return {
         Icon: UserRoundXIcon,
         label: msg("Changes requested"),
-        toneClassName: "text-warning-foreground",
+        toneClassName: "text-amber-600/90 dark:text-amber-400/80",
       };
     case "review-required":
       return {
         Icon: UserRoundIcon,
         label: msg("Awaiting review"),
-        toneClassName: "text-secondary-label",
+        toneClassName: "text-muted-foreground/60",
       };
   }
 }
@@ -219,17 +219,17 @@ const CHECK_STATUS_PRESENTATION = {
   pending: {
     label: msg("Running", { $context: "check status" }),
     Icon: Spinner,
-    toneClassName: "text-warning-foreground",
+    toneClassName: "text-amber-500",
   },
   "action-required": {
     label: msg("Awaiting action"),
     Icon: CircleDotIcon,
-    toneClassName: "text-attention",
+    toneClassName: "text-amber-600 dark:text-amber-400/90",
   },
   success: {
     label: msg("Passed", { $context: "check status" }),
     Icon: CircleCheckIcon,
-    toneClassName: "text-success-foreground",
+    toneClassName: "text-emerald-600 dark:text-emerald-300/90",
   },
   failure: {
     label: msg("Failed", { $context: "check status" }),
@@ -239,17 +239,17 @@ const CHECK_STATUS_PRESENTATION = {
   cancelled: {
     label: msg("Cancelled", { $context: "check status" }),
     Icon: OctagonXIcon,
-    toneClassName: "text-muted-foreground",
+    toneClassName: "text-muted-foreground/70",
   },
   skipped: {
     label: msg("Skipped", { $context: "check status" }),
     Icon: CircleSlashIcon,
-    toneClassName: "text-muted-foreground",
+    toneClassName: "text-muted-foreground/70",
   },
   neutral: {
     label: msg("Neutral", { $context: "check status" }),
     Icon: CircleDashedIcon,
-    toneClassName: "text-muted-foreground",
+    toneClassName: "text-muted-foreground/70",
   },
 } as const satisfies Record<
   PullRequestCheckStatus,
@@ -297,7 +297,7 @@ const CHECKS_STATE_PRESENTATION = {
   pending: {
     label: msg("Some checks haven't completed yet"),
     Icon: CircleDotIcon,
-    toneClassName: "text-warning-foreground",
+    toneClassName: "text-amber-600 dark:text-amber-400/90",
   },
 } as const satisfies Record<
   PullRequestChecksState,
@@ -329,10 +329,11 @@ const REVIEW_OUTCOME_PRESENTATION = {
       $context: "tooltip: this approval was given before the latest commits were pushed",
     }),
     Icon: CircleCheckIcon,
-    toneClassName: "text-success-foreground",
-    ringClassName: "ring-2 ring-success",
-    staleRingClassName: "ring-2 ring-success/35",
-    fillClassName: "fill-success",
+    toneClassName: "text-emerald-600 dark:text-emerald-300/90",
+    ringClassName: "ring-2 ring-emerald-500 dark:ring-emerald-400",
+    staleRingClassName:
+      "ring-2 ring-[color-mix(in_srgb,var(--color-emerald-500)_35%,var(--background))] dark:ring-[color-mix(in_srgb,var(--color-emerald-400)_35%,var(--background))]",
+    fillClassName: "fill-emerald-500 dark:fill-emerald-400",
     badgeVariant: "success",
   },
   "changes-requested": {
@@ -354,7 +355,7 @@ const REVIEW_OUTCOME_PRESENTATION = {
       $context: "tooltip: a review of an older version, before the latest commits, was dismissed",
     }),
     Icon: CircleDashedIcon,
-    toneClassName: "text-muted-foreground",
+    toneClassName: "text-muted-foreground/70",
     ringClassName: "ring-2 ring-muted-foreground/60",
     staleRingClassName:
       "ring-2 ring-[color-mix(in_srgb,var(--contrast-muted-foreground)_30%,var(--background))]",
@@ -594,7 +595,7 @@ export function PullRequestMetaLine({
           : [
               <span
                 aria-hidden
-                className="shrink-0 text-secondary-label"
+                className="shrink-0 text-muted-foreground/50"
                 key={separatorKey(segment)}
               >
                 ·

@@ -59,9 +59,9 @@ function pullRequestStatusTone(state: string | undefined): string {
     case "merged":
       return "text-violet-600 dark:text-violet-300/90";
     case "closed":
-      return "text-muted-foreground";
+      return "text-zinc-500 dark:text-zinc-400/80";
     case "open":
-      return "text-success-foreground";
+      return "text-emerald-600 dark:text-emerald-300/90";
     default:
       return "text-muted-foreground";
   }

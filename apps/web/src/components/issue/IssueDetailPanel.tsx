@@ -966,7 +966,7 @@ export function IssueDetailPanel({
                 <article
                   key={`c:${item.comment.id}`}
                   className={cn(
-                    "flex flex-col gap-2 rounded-lg border border-border-decorative p-3",
+                    "flex flex-col gap-2 rounded-lg border border-border/60 p-3",
                     item.comment.internal && "border-warning/32 bg-warning-surface",
                   )}
                 >

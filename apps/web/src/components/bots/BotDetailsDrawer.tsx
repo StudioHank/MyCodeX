@@ -116,7 +116,7 @@ function DrilldownRow({
       <span className="flex min-w-0 items-center gap-2.5">
         <span
           className={cn(
-            "grid size-6.5 shrink-0 place-items-center rounded-md border border-border-decorative bg-background text-foreground",
+            "grid size-6.5 shrink-0 place-items-center rounded-md border border-border/50 bg-background text-foreground/80",
             danger && "border-destructive/20 text-destructive",
           )}
         >
@@ -128,7 +128,7 @@ function DrilldownRow({
         {value !== undefined ? (
           <span className="max-w-32 truncate tabular-nums">{value}</span>
         ) : null}
-        {!danger ? <ChevronRightIcon className="size-3.5 text-muted-foreground" /> : null}
+        {!danger ? <ChevronRightIcon className="size-3.5 text-muted-foreground/75" /> : null}
       </span>
     </button>
   );
@@ -253,7 +253,7 @@ function BotModelsInspectorSubpage({
         <div className="px-1.5 text-2xs font-semibold text-muted-foreground">
           <T>主模型与撞限额兜底模型</T>
         </div>
-        <div className="divide-y divide-border-decorative rounded-2xl border border-border-decorative bg-card">
+        <div className="divide-y divide-border/50 rounded-2xl border border-border/70 bg-card">
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
             <div>
               <div className="text-xs font-medium text-foreground">
@@ -345,7 +345,7 @@ function BotModelsInspectorSubpage({
         <div className="px-1.5 text-2xs font-semibold text-muted-foreground">
           <T>反思与成长模型</T>
         </div>
-        <div className="divide-y divide-border-decorative rounded-2xl border border-border-decorative bg-card">
+        <div className="divide-y divide-border/50 rounded-2xl border border-border/70 bg-card">
           <div className="flex items-center justify-between gap-2 px-3 py-2.5">
             <div>
               <div className="text-xs font-medium text-foreground">
@@ -429,7 +429,7 @@ function BotModelsInspectorSubpage({
               ) : null}
             </div>
             {bot.evolvedSoul ? (
-              <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-xs leading-relaxed whitespace-pre-wrap text-foreground">
+              <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-xs leading-relaxed whitespace-pre-wrap text-foreground/90">
                 {bot.evolvedSoul}
               </p>
             ) : (
@@ -492,7 +492,7 @@ export function BotDetailsDrawer({
   const gt = useGT();
   const m = useMessages();
   const fieldIdPrefix = useId();
-  const isMobile = useMediaQuery("(max-width: 767px)");
+  const isMobile = useMediaQuery("(max-width: 760px)");
   const { durationMs: configuredDurationMs } = usePanelAnimationSettings();
   const effectiveDurationMs = animationDurationMs ?? configuredDurationMs;
   const upsertBot = useAtomCommand(serverEnvironment.upsertBot);
@@ -669,7 +669,7 @@ export function BotDetailsDrawer({
       case "paused":
         return { label: gt("已暂停"), badgeVariant: "secondary" as const };
       case "needs_confirmation":
-        return { label: gt("待确认"), badgeVariant: "attention" as const };
+        return { label: gt("待确认"), badgeVariant: "warning" as const };
       case "completed":
         return { label: gt("已回复"), badgeVariant: "success" as const };
       case "failed":
@@ -774,7 +774,7 @@ export function BotDetailsDrawer({
       className="flex h-full min-h-0 flex-col bg-sidebar text-foreground"
     >
       {/* Prototype 50px Inspector Header */}
-      <div className="flex h-(--workspace-topbar-height) shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3.5">
+      <div className="flex h-12.5 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3.5">
         <div className="flex min-w-0 items-center gap-1.5">
           {activePage !== "home" ? (
             <button
@@ -937,7 +937,7 @@ export function BotDetailsDrawer({
                       </div>
                     </div>
 
-                    <div className="border-t border-border-decorative pt-2">
+                    <div className="border-t border-border/60 pt-2">
                       <div className="mb-1.5 px-1 text-2xs font-semibold text-muted-foreground">
                         <T>主题色（同步驱动用户气泡底色）</T>
                       </div>
@@ -970,7 +970,7 @@ export function BotDetailsDrawer({
                       ) : null}
                     </div>
 
-                    <div className="border-t border-border-decorative pt-1.5">
+                    <div className="border-t border-border/60 pt-1.5">
                       <button
                         type="button"
                         onClick={() => avatarFileInputRef.current?.click()}
@@ -995,7 +995,7 @@ export function BotDetailsDrawer({
               <div className="px-1.5 text-2xs font-semibold text-muted-foreground">
                 <T>基础身份</T>
               </div>
-              <div className="divide-y divide-border-decorative overflow-hidden rounded-2xl border border-border-decorative bg-card">
+              <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/70 bg-card">
                 <div className="space-y-1 px-3 py-2.5">
                   <label
                     htmlFor={`${fieldIdPrefix}-name-input`}
@@ -1092,7 +1092,7 @@ export function BotDetailsDrawer({
                       className="w-full resize-y border-0 bg-transparent py-0.5 text-xs leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60"
                     />
                   ) : (
-                    <p className="text-xs leading-relaxed whitespace-pre-wrap text-foreground">
+                    <p className="text-xs leading-relaxed whitespace-pre-wrap text-foreground/90">
                       {bot.soul.trim() || gt("暂未设置人设说明")}
                     </p>
                   )}
@@ -1106,7 +1106,7 @@ export function BotDetailsDrawer({
                 <div className="px-1.5 text-2xs font-semibold text-muted-foreground">
                   <T>大脑与模型</T>
                 </div>
-                <div className="divide-y divide-border-decorative overflow-hidden rounded-2xl border border-border-decorative bg-card">
+                <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/70 bg-card">
                   <DrilldownRow
                     icon={<CpuIcon className="size-3.5" />}
                     title={<T>主模型</T>}
@@ -1128,7 +1128,7 @@ export function BotDetailsDrawer({
               <div className="px-1.5 text-2xs font-semibold text-muted-foreground">
                 <T>资产与进化</T>
               </div>
-              <div className="divide-y divide-border-decorative overflow-hidden rounded-2xl border border-border-decorative bg-card">
+              <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/70 bg-card">
                 <DrilldownRow
                   icon={<BookOpenIcon className="size-3.5" />}
                   title={<T>知识资料库（knowledge/）</T>}
@@ -1164,11 +1164,11 @@ export function BotDetailsDrawer({
                 <div className="px-1.5 text-2xs font-semibold text-muted-foreground">
                   <T>运行控制</T>
                 </div>
-                <div className="divide-y divide-border-decorative overflow-hidden rounded-2xl border border-border-decorative bg-card">
+                <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/70 bg-card">
                   {onTogglePaused ? (
                     <div className="flex items-center justify-between gap-2.5 px-3 py-2.5">
                       <span className="flex items-center gap-2.5">
-                        <span className="grid size-6.5 shrink-0 place-items-center rounded-md border border-border-decorative bg-background text-foreground">
+                        <span className="grid size-6.5 shrink-0 place-items-center rounded-md border border-border/50 bg-background text-foreground/80">
                           {bot.paused ? (
                             <PauseIcon className="size-3.5" />
                           ) : (
@@ -1317,7 +1317,7 @@ export function BotDetailsDrawer({
               </p>
             ) : null}
 
-            <div className="divide-y divide-border-decorative overflow-hidden rounded-2xl border border-border-decorative bg-card">
+            <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/70 bg-card">
               {bot.knowledgeFiles.length === 0 ? (
                 <div className="px-3 py-6 text-center text-muted-foreground">
                   <T>暂无资料（支持上传课件、指标口径 SQL 或说明文档）</T>
@@ -1444,7 +1444,7 @@ export function BotDetailsDrawer({
               />
             )}
 
-            <div className="divide-y divide-border-decorative overflow-hidden rounded-2xl border border-border-decorative bg-card">
+            <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/70 bg-card">
               {visibleMemories.length === 0 ? (
                 <div className="px-3 py-6 text-center text-muted-foreground">
                   <T>暂无长期记忆记录</T>
@@ -1457,7 +1457,7 @@ export function BotDetailsDrawer({
                     </div>
                     <div className="flex items-center justify-between gap-2 text-2xs text-muted-foreground">
                       <span className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded-full border border-border bg-background px-2 py-0.25 text-2xs text-muted-foreground">
+                        <span className="rounded-full border border-border bg-background px-2 py-0.25 text-3xs text-muted-foreground">
                           {categories[memory.category ?? "fact"]}
                         </span>
                         <span>· {memory.origin ? sources[memory.origin] : memory.source}</span>
@@ -1511,7 +1511,7 @@ export function BotDetailsDrawer({
               <div className="px-1.5 text-2xs font-semibold text-muted-foreground">
                 <T>触发方式</T>
               </div>
-              <div className="divide-y divide-border-decorative overflow-hidden rounded-2xl border border-border-decorative bg-card">
+              <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/70 bg-card">
                 {bot.triggers.map((trigger) => (
                   <div
                     key={trigger.id}
@@ -1551,7 +1551,7 @@ export function BotDetailsDrawer({
                 <button
                   type="button"
                   onClick={() => copyToClipboard(bot.workspaceDir, undefined)}
-                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-2xs font-medium text-foreground hover:text-foreground"
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-2xs font-medium text-foreground/80 hover:text-foreground"
                 >
                   {isCopied ? (
                     <>
@@ -1572,7 +1572,7 @@ export function BotDetailsDrawer({
               <div className="px-1.5 text-2xs font-semibold text-muted-foreground">
                 <T>最近协作调度</T>
               </div>
-              <div className="divide-y divide-border-decorative overflow-hidden rounded-2xl border border-border-decorative bg-card">
+              <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/70 bg-card">
                 {recentDispatches.length === 0 ? (
                   <p className="px-3 py-4 text-center text-muted-foreground">
                     <T>暂无协作调度记录</T>

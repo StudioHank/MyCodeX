@@ -86,7 +86,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
         </div>
         {props.isSelected ? <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" /> : null}
         {props.subProvider ? (
-          <span className="min-w-0 shrink truncate text-xs text-muted-foreground">
+          <span className="min-w-0 shrink truncate text-xs text-muted-foreground/70">
             {props.subProvider}
           </span>
         ) : null}
@@ -111,7 +111,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
             render={
               <span
                 data-model-speed-support={props.speedSupport}
-                className="inline-flex shrink-0 items-center text-muted-foreground group-hover:text-foreground/80 group-data-highlighted:text-foreground"
+                className="inline-flex shrink-0 items-center text-muted-foreground/80 group-hover:text-foreground/80 group-data-highlighted:text-foreground"
               />
             }
             label={

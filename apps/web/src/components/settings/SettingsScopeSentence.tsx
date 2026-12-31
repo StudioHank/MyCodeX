@@ -53,7 +53,6 @@ export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/settings/appearance",
   "/settings/chat",
   "/settings/diffs",
-  "/settings/keybindings",
   "/settings/connections",
   // Access picks its environment on the page itself.
   "/settings/access",
@@ -72,18 +71,7 @@ export function SettingsScopeSentence() {
   const scope = useOptionalSettingsScope();
   const pathname = useRenderedSettingsPathname();
   const { environments } = useEnvironments();
-  if (scope === null) return null;
-  if (SETTINGS_DEVICE_ONLY_PATHS.has(pathname)) {
-    return (
-      <p
-        data-slot="settings-device-scope"
-        className="flex min-w-0 items-center gap-1.5 px-3 text-xs text-muted-foreground sm:px-4"
-      >
-        <span className="inline-block size-1.5 shrink-0 rounded-full bg-secondary-label" />
-        <T>Only affects this device.</T>
-      </p>
-    );
-  }
+  if (scope === null || SETTINGS_DEVICE_ONLY_PATHS.has(pathname)) return null;
   const props: SettingsScopeMenuProps = {
     value: scope.search,
     singleEnvironment: scope.singleEnvironment,

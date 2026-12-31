@@ -78,8 +78,8 @@ export function RightPanelSheet(props: {
         }
         className={cn(
           props.resizable
-            ? "min-w-80 max-w-[85vw] max-[767px]:!w-[min(88vw,24rem)] max-[767px]:min-w-0"
-            : "w-[min(42vw,28rem)] min-w-80 max-w-[28rem] max-[767px]:w-[min(88vw,24rem)] max-[767px]:min-w-0",
+            ? "min-w-80 max-w-[85vw] max-[760px]:!w-[min(88vw,24rem)] max-[760px]:min-w-0"
+            : "w-[min(42vw,28rem)] min-w-80 max-w-[28rem] max-[760px]:w-[min(88vw,24rem)] max-[760px]:min-w-0",
           "wco:mt-(--workspace-topbar-height) wco:h-[calc(100%-var(--workspace-topbar-height))] wco:max-h-[calc(100%-var(--workspace-topbar-height))]",
         )}
       >
@@ -111,7 +111,7 @@ export function RightPanelSheet(props: {
               }
             }}
             className={cn(
-              "absolute inset-y-0 left-0 z-20 hidden w-1.5 cursor-col-resize outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring min-[768px]:block",
+              "absolute inset-y-0 left-0 z-20 hidden w-1.5 cursor-col-resize transition-colors min-[761px]:block",
               dragging ? "bg-primary/50" : "hover:bg-primary/30",
             )}
           />

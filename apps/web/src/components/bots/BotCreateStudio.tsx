@@ -252,7 +252,7 @@ export function BotCreateStudio({
       {/* Prototype .studio-header */}
       <WorkspacePageHeader
         electron={isElectron}
-        className="h-(--workspace-topbar-height) justify-between border-b border-border/70 bg-background px-4 sm:px-5"
+        className="h-12.5 justify-between border-b border-border/70 bg-background px-4 sm:px-5"
       >
         <div className="flex items-center gap-2 [-webkit-app-region:no-drag]">
           <button
@@ -268,7 +268,7 @@ export function BotCreateStudio({
             <T>新建数字员工 Bot</T>
           </span>
         </div>
-        <span className="text-2xs text-muted-foreground [-webkit-app-region:no-drag]">
+        <span className="text-2xs text-muted-foreground/80 [-webkit-app-region:no-drag]">
           /bots/new · <T>模板化引导</T>
         </span>
       </WorkspacePageHeader>
@@ -464,7 +464,7 @@ export function BotCreateStudio({
                         </div>
                       </div>
 
-                      <div className="border-t border-border-decorative pt-2">
+                      <div className="border-t border-border/60 pt-2">
                         <div className="mb-1.5 px-1 text-2xs font-semibold text-muted-foreground">
                           <T>主题色（同步驱动用户气泡底色）</T>
                         </div>
@@ -491,7 +491,7 @@ export function BotCreateStudio({
                         </div>
                       </div>
 
-                      <div className="border-t border-border-decorative pt-1.5">
+                      <div className="border-t border-border/60 pt-1.5">
                         <button
                           type="button"
                           onClick={() => fileInputRef.current?.click()}

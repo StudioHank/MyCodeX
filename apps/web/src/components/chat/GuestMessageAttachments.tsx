@@ -9,7 +9,7 @@ import { AttachmentImage } from "../media/AttachmentImage";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 
 const IMAGE_FRAME =
-  "size-22 shrink-0 overflow-clip rounded-xl border border-border-decorative bg-card";
+  "size-22 shrink-0 overflow-clip rounded-xl border border-border/80 bg-background/70";
 const FILE_ROW = "flex min-w-0 items-center gap-2 py-1 text-sm";
 
 /**
@@ -57,7 +57,7 @@ export function GuestMessageAttachments(props: {
                     />
                   </button>
                 ) : (
-                  <div className="flex size-full items-center justify-center p-2 text-center text-2xs text-muted-foreground">
+                  <div className="flex size-full items-center justify-center p-2 text-center text-2xs text-muted-foreground/70">
                     <span className="line-clamp-3 break-all">{image.name}</span>
                   </div>
                 )}

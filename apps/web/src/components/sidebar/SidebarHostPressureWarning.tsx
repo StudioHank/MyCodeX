@@ -116,7 +116,7 @@ export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarni
             <AgentList environmentId={only.environmentId} pressure={only.pressure} />
           </>
         )}
-        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border-decorative pt-2 text-xs">
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2 text-xs">
           <span className="text-muted-foreground">
             <T>Dismiss notice</T>
           </span>
@@ -221,7 +221,7 @@ function MachinesDetails(props: { readonly strained: ReadonlyArray<Strained> }) 
     <>
       <KindExplanations kinds={kinds} pressure={null} machineName={null} />
       {props.strained.map((entry) => (
-        <section key={entry.environmentId} className="mt-3 border-t border-border-decorative pt-2">
+        <section key={entry.environmentId} className="mt-3 border-t border-border/60 pt-2">
           <p className="truncate text-xs font-medium">{entry.label}</p>
           {kinds.length > 1 ? (
             <p className="mt-0.5 text-2xs text-muted-foreground">

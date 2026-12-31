@@ -314,17 +314,17 @@ function CleanupResults({
                 <span className={`block ${entry.outcome === "failed" ? "text-destructive" : ""}`}>
                   {entry.reason}
                 </span>
-                <span className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 border-l border-border-decorative pl-3">
+                <span className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 border-l border-border/60 pl-3">
                   <span>
                     <T>Machine</T>
                   </span>
-                  <span className="text-foreground">{environmentLabel}</span>
+                  <span className="text-foreground/80">{environmentLabel}</span>
                   {entry.projectPath && (
                     <>
                       <span>
                         <T>Project</T>
                       </span>
-                      <code className="text-foreground">{entry.projectPath}</code>
+                      <code className="text-foreground/80">{entry.projectPath}</code>
                     </>
                   )}
                   {entry.path && (
@@ -332,7 +332,7 @@ function CleanupResults({
                       <span>
                         <T>Folder</T>
                       </span>
-                      <code className="text-foreground">{entry.path}</code>
+                      <code className="text-foreground/80">{entry.path}</code>
                     </>
                   )}
                   {entry.threadTitle && (

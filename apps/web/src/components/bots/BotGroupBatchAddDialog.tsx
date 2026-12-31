@@ -113,7 +113,7 @@ export function BotGroupBatchAddDialog({
                           </span>
                         </span>
                         {currentGroup ? (
-                          <span className="max-w-24 shrink-0 truncate rounded-sm border border-border/70 bg-card px-1.5 py-0.5 text-2xs text-muted-foreground">
+                          <span className="max-w-24 shrink-0 truncate rounded-sm border border-border/70 bg-card px-1.5 py-0.5 text-3xs text-muted-foreground">
                             {currentGroup.name}
                           </span>
                         ) : null}

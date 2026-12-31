@@ -509,7 +509,7 @@ function BotTimelineMessageRow({
       className={cn(samePrev ? "mt-0.5" : idx > 0 ? "mt-3" : undefined)}
     >
       {showDivider ? (
-        <div className="my-3.5 text-center text-2xs text-muted-foreground tabular-nums select-none">
+        <div className="my-3.5 text-center text-2xs text-muted-foreground/75 tabular-nums select-none">
           {formatDayTimeDivider(msg.createdAt, todayLabel, yesterdayLabel)}
         </div>
       ) : null}
@@ -526,7 +526,7 @@ function BotTimelineMessageRow({
             className="my-1 inline-flex max-w-[min(90%,560px)] items-center gap-2 rounded-full bg-muted/60 px-3 py-1 text-xs text-muted-foreground"
           >
             <span className="truncate">{msg.text}</span>
-            <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
+            <span className="shrink-0 text-2xs text-muted-foreground/75 tabular-nums">
               {formatMessageTime(msg.createdAt)}
             </span>
           </div>
@@ -575,7 +575,7 @@ function BotTimelineMessageRow({
                           <CopyIcon className="size-3" />
                         )}
                       </button>
-                      <span className="text-2xs text-muted-foreground tabular-nums">
+                      <span className="text-2xs text-muted-foreground/75 tabular-nums">
                         {formatMessageTime(msg.createdAt)}
                       </span>
                     </div>
@@ -640,7 +640,7 @@ function BotTimelineMessageRow({
                     />
                   </div>
                   <div className="mb-1 flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover/msg:opacity-100">
-                    <span className="text-2xs text-muted-foreground tabular-nums">
+                    <span className="text-2xs text-muted-foreground/75 tabular-nums">
                       {formatMessageTime(msg.createdAt)}
                     </span>
                     <button
@@ -723,7 +723,7 @@ function BotTimelineMessageRow({
                       <summary className="w-fit cursor-pointer text-2xs font-medium text-muted-foreground hover:text-foreground">
                         {gt("查看详情")}
                       </summary>
-                      <pre className="mt-1.5 max-h-56 overflow-auto rounded-lg border border-border-decorative bg-background/80 p-2 font-mono text-2xs leading-relaxed whitespace-pre-wrap break-all text-foreground">
+                      <pre className="mt-1.5 max-h-56 overflow-auto rounded-lg border border-border/60 bg-background/80 p-2 font-mono text-2xs leading-relaxed whitespace-pre-wrap break-all text-foreground/85">
                         {rawFailureDetail}
                       </pre>
                     </details>
@@ -2629,7 +2629,7 @@ export function BotWorkspacePanel({
         <WorkspacePageHeader
           electron={isElectron}
           className={cn(
-            "h-(--workspace-topbar-height) justify-between gap-2.5 border-b border-border/70 px-3.5",
+            "h-12.5 justify-between gap-2.5 border-b border-border/70 px-3.5",
             hasVisibleHeaderTabs ? "bg-accent dark:bg-card" : "bg-background",
           )}
         >
@@ -2791,7 +2791,7 @@ export function BotWorkspacePanel({
                                 className={cn(
                                   "grid size-4 shrink-0 place-items-center rounded-sm transition-opacity hover:bg-foreground/10 hover:text-foreground disabled:pointer-events-none disabled:opacity-35",
                                   isSelected
-                                    ? "text-muted-foreground"
+                                    ? "text-foreground/60"
                                     : "text-muted-foreground pointer-fine:opacity-0 pointer-fine:group-hover/tab:opacity-100 pointer-fine:group-focus-within/tab:opacity-100",
                                 )}
                               >
@@ -2829,7 +2829,7 @@ export function BotWorkspacePanel({
                         type="button"
                         aria-label={gt("关闭协作标签")}
                         onClick={() => selectConversation({ sessionId: mainSessionId })}
-                        className="grid size-4 shrink-0 cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+                        className="grid size-4 shrink-0 cursor-pointer place-items-center rounded-sm text-foreground/60 hover:bg-foreground/10 hover:text-foreground"
                       >
                         <XIcon className="size-3" />
                       </button>
@@ -2916,7 +2916,7 @@ export function BotWorkspacePanel({
           ) : null}
 
           {collaboration && source ? (
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-decorative bg-card px-4 py-2 text-xs text-muted-foreground">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 bg-card px-4 py-2 text-xs text-muted-foreground">
               <span className="truncate">
                 <T>
                   来自{" "}
@@ -3011,7 +3011,7 @@ export function BotWorkspacePanel({
                         }}
                         className="space-y-2 py-2"
                       >
-                        <div className="my-2 text-center text-2xs text-muted-foreground tabular-nums">
+                        <div className="my-2 text-center text-2xs text-muted-foreground/75 tabular-nums">
                           {collaborationLabels?.sourceName} · {formatSessionTime(card.createdAt)}
                         </div>
                         {card.attachments?.length ? (
@@ -3085,7 +3085,7 @@ export function BotWorkspacePanel({
                                 type="button"
                                 disabled={isSessionBusy}
                                 onClick={() => void sendTextPayload(promptText)}
-                                className="bot-starter-chip inline-flex cursor-pointer items-center gap-2 rounded-2xl border border-border bg-card px-3.5 py-2 text-left text-xs text-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-97 disabled:opacity-50"
+                                className="bot-starter-chip inline-flex cursor-pointer items-center gap-2 rounded-2xl border border-border bg-card px-3.5 py-2 text-left text-xs text-foreground/85 transition-colors hover:bg-accent hover:text-foreground active:scale-97 disabled:opacity-50"
                               >
                                 <SparkleIcon
                                   aria-hidden
@@ -3238,7 +3238,7 @@ export function BotWorkspacePanel({
                                 type="button"
                                 disabled={isSessionBusy}
                                 onClick={() => void sendTextPayload(promptText)}
-                                className="bot-starter-chip inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-border bg-card px-3 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-97 disabled:opacity-50"
+                                className="bot-starter-chip inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-border bg-card px-3 py-1.5 text-left text-xs text-foreground/85 transition-colors hover:bg-accent hover:text-foreground active:scale-97 disabled:opacity-50"
                               >
                                 <SparkleIcon
                                   aria-hidden

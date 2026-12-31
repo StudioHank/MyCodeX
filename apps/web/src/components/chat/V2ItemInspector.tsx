@@ -274,7 +274,7 @@ function ToolCallBody(
       <ToolOutputImages {...props} />
       {call.command ? <ShellCommandBlock command={call.command} /> : null}
       {call.args ? (
-        <div className="text-foreground">
+        <div className="text-foreground/85">
           {call.args.map((argument) => {
             const { key, text, inlineJson } = argument;
             const language = toolArgumentLanguage(argument, props.tool);
@@ -411,11 +411,11 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
       ) : null}
 
       {item.type === "file_search" && fileSearchInspectorShowsPattern(item) ? (
-        <div className={cn("text-foreground", monoClassName)}>{item.pattern}</div>
+        <div className={cn("text-foreground/85", monoClassName)}>{item.pattern}</div>
       ) : null}
 
       {item.type === "web_search" && item.patterns?.length ? (
-        <div className={cn("text-foreground", monoClassName)}>{item.patterns.join("\n")}</div>
+        <div className={cn("text-foreground/85", monoClassName)}>{item.patterns.join("\n")}</div>
       ) : null}
 
       {fileSearchFailure ? (

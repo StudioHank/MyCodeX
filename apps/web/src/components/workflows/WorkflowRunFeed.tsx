@@ -136,11 +136,11 @@ export function RelativeLabel({ value }: { readonly value: string }) {
 }
 
 const CHIP_TONES = [
-  "bg-attention-dot/12 text-attention",
+  "bg-sky-500/15 text-sky-700 dark:text-sky-300",
   "bg-violet-500/15 text-violet-700 dark:text-violet-300",
-  "bg-warning/15 text-warning-foreground",
-  "bg-success/15 text-success-foreground",
-  "bg-error/15 text-error-foreground",
+  "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  "bg-rose-500/15 text-rose-700 dark:text-rose-300",
 ] as const;
 
 /** Which workflow a run is of, at a glance: the same letters and colour wherever it shows. */
@@ -845,7 +845,7 @@ function TimelineRow({
           <span
             className={cn(
               "min-w-0 truncate text-sm",
-              live || selected || current ? "font-medium text-foreground" : "text-muted-foreground",
+              live || selected || current ? "font-medium text-foreground" : "text-foreground/75",
             )}
           >
             {name}
@@ -1792,7 +1792,7 @@ function WorkflowAgentCard({
       ) : null}
       {summary.said === null ? null : (
         // Set off from the head, so headings in the reply read as the agent's, not the page's.
-        <div className="mt-3 border-t border-border-decorative pt-3">
+        <div className="mt-3 border-t border-border/60 pt-3">
           <ChatMarkdown
             text={start !== null && !all ? start : summary.said}
             cwd={undefined}

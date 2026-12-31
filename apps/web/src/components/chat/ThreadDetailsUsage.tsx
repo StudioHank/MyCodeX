@@ -436,7 +436,7 @@ export function UsageRow({
                 ? "text-warning-foreground"
                 : fill === null
                   ? "text-muted-foreground"
-                  : "text-foreground",
+                  : "text-foreground/80",
           )}
         >
           {value}

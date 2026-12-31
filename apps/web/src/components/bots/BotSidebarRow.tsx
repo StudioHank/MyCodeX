@@ -41,7 +41,6 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "../ui/menu";
-import { Button } from "../ui/button";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { BotAvatar } from "./BotAvatar";
@@ -167,7 +166,7 @@ function ConversationStatusIcon({ status }: { status: ConversationPrimaryStatus 
               role="img"
               aria-label={label}
               data-conversation-status="needs_confirmation"
-              className="grid size-3.5 shrink-0 place-items-center rounded-full bg-attention-dot text-3xs leading-none font-bold text-white motion-safe:animate-status-pulse"
+              className="grid size-3.5 shrink-0 place-items-center rounded-full bg-warning text-3xs leading-none font-bold text-foreground dark:text-background"
             >
               !
             </span>
@@ -250,7 +249,7 @@ function ConversationStatusIcon({ status }: { status: ConversationPrimaryStatus 
             >
               <ClockIcon aria-hidden className="size-3.5 shrink-0" strokeWidth={1.9} />
               {count > 1 ? (
-                <span className="text-2xs leading-none font-medium tabular-nums">{count}</span>
+                <span className="text-3xs leading-none font-medium tabular-nums">{count}</span>
               ) : null}
             </span>
           }
@@ -307,7 +306,7 @@ function QueuedCountBadge({ tasks }: { tasks: readonly QueuedTaskInfo[] }) {
           role="img"
           aria-label={label}
           data-conversation-queued-count={tasks.length}
-          className="inline-flex shrink-0 items-center rounded-sm border border-border-decorative bg-sidebar-control-surface px-1 py-0.5 text-2xs leading-none font-medium text-muted-foreground tabular-nums"
+          className="inline-flex shrink-0 items-center rounded-sm border border-border/60 bg-sidebar-control-surface px-1 py-0.5 text-3xs leading-none font-medium text-muted-foreground tabular-nums"
         >
           +{tasks.length}
         </span>
@@ -732,7 +731,7 @@ export function BotSidebarRow({
               </span>
               <span
                 className={cn(
-                  "shrink-0 text-right text-2xs text-sidebar-muted-foreground tabular-nums",
+                  "shrink-0 text-right text-2xs text-sidebar-muted-foreground/80 tabular-nums",
                   showActionsAlways
                     ? cn("invisible", actionSpacerClass)
                     : cn(
@@ -742,7 +741,7 @@ export function BotSidebarRow({
                 )}
               >
                 {needsConfirmation ? (
-                  <span className="inline-flex h-4.5 items-center rounded-full bg-attention-dot/12 px-1.5 text-2xs font-semibold text-attention">
+                  <span className="inline-flex h-4.5 items-center rounded-full bg-warning/15 px-1.5 text-3xs font-semibold text-warning">
                     {gt("待确认")}
                   </span>
                 ) : (
@@ -756,7 +755,7 @@ export function BotSidebarRow({
                 className={cn(
                   "flex min-w-0 flex-1 items-center gap-1",
                   isStalled
-                    ? "font-medium text-attention"
+                    ? "font-medium text-warning"
                     : unreadCount > 0
                       ? "font-medium text-sidebar-foreground"
                       : "text-sidebar-muted-foreground",
@@ -765,13 +764,13 @@ export function BotSidebarRow({
                 {pinned && !needsConfirmation ? (
                   <PinIcon
                     aria-label={gt("已置顶")}
-                    className="size-3 shrink-0 text-sidebar-muted-foreground"
+                    className="size-3 shrink-0 text-sidebar-muted-foreground/70"
                   />
                 ) : null}
                 {groupLabel ? (
                   <span
                     data-bot-group-badge="true"
-                    className="max-w-20 shrink-0 truncate rounded-sm border border-border/70 bg-card px-1 py-0.5 text-2xs leading-none font-medium text-muted-foreground"
+                    className="max-w-20 shrink-0 truncate rounded-sm border border-border/70 bg-card px-1 py-0.5 text-3xs leading-none font-medium text-muted-foreground"
                   >
                     {groupLabel}
                   </span>
@@ -783,7 +782,7 @@ export function BotSidebarRow({
                   role="img"
                   aria-label={gt("{count} 条未读", { count: unreadCount })}
                   data-row-unread="true"
-                  className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-success-solid px-1 text-2xs leading-none font-bold text-success-solid-foreground tabular-nums"
+                  className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-success-solid px-1 text-3xs leading-none font-bold text-success-solid-foreground tabular-nums"
                 >
                   {unreadCount > 99 ? "99+" : unreadCount}
                 </span>
@@ -968,7 +967,6 @@ export function BotSidebarRow({
                                 if (inlineGroupError) setInlineGroupError(null);
                               }}
                               onKeyDown={(event) => {
-                                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                                 if (event.key === "Enter") {
                                   event.preventDefault();
                                   void submitInlineCreateAndMove();
@@ -981,16 +979,17 @@ export function BotSidebarRow({
                               }}
                               className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none focus:border-ring placeholder:text-muted-foreground/70"
                             />
-                            <Button
-                              size="sm"
+                            <button
+                              type="button"
                               disabled={inlineGroupBusy}
                               onClick={() => void submitInlineCreateAndMove()}
+                              className="h-7 shrink-0 cursor-pointer rounded-md bg-primary px-2 text-2xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
                             >
                               {gt("创建并移入")}
-                            </Button>
+                            </button>
                           </div>
                           {inlineGroupError ? (
-                            <p role="alert" className="px-0.5 text-2xs text-destructive">
+                            <p role="alert" className="px-0.5 text-3xs text-destructive">
                               {inlineGroupError}
                             </p>
                           ) : null}
@@ -1153,14 +1152,14 @@ export function BotSidebarRow({
                         <QueuedCountBadge tasks={runningQueuedTasks} />
                       ) : null}
                       {entry.kind === "collaboration" ? (
-                        <span className="shrink-0 rounded-sm bg-card px-1.5 py-0.5 text-2xs leading-none text-muted-foreground">
+                        <span className="shrink-0 rounded-sm bg-card px-1.5 py-0.5 text-3xs leading-none text-muted-foreground">
                           {gt("协作")}
                         </span>
                       ) : null}
                     </span>
                     <span
                       className={cn(
-                        "shrink-0 text-2xs text-sidebar-muted-foreground tabular-nums",
+                        "shrink-0 text-3xs text-sidebar-muted-foreground/75 tabular-nums",
                         showHoverArchive &&
                           "pointer-coarse:invisible pointer-fine:group-hover/sub-row:invisible pointer-fine:group-focus-within/sub-row:invisible",
                         showHoverArchive && isSubMenuTarget && "invisible",
@@ -1277,7 +1276,7 @@ export function BotSidebarRow({
                             event.stopPropagation();
                             onRestoreConversation(entry);
                           }}
-                          className="shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 text-2xs font-medium text-sidebar-muted-foreground hover:bg-card hover:text-sidebar-foreground focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-45"
+                          className="shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 text-3xs font-medium text-sidebar-muted-foreground hover:bg-card hover:text-sidebar-foreground focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-45"
                         >
                           {gt("恢复")}
                         </button>

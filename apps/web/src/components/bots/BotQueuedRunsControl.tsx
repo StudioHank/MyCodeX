@@ -261,16 +261,16 @@ export function BotQueuedRunsControl({
                 className="group/queued flex w-full flex-col items-center gap-1"
               >
                 <div className="my-0.5 inline-flex max-w-[min(94%,620px)] flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full bg-muted/60 px-3 py-1 text-xs text-muted-foreground">
-                  <span className="shrink-0 rounded-full bg-background/80 px-1.5 py-0.5 text-2xs font-medium text-foreground">
+                  <span className="shrink-0 rounded-full bg-background/80 px-1.5 py-0.5 text-2xs font-medium text-foreground/80">
                     <T>待处理</T>
                   </span>
-                  <span className="min-w-0 wrap-break-word text-foreground">{item.text}</span>
+                  <span className="min-w-0 wrap-break-word text-foreground/90">{item.text}</span>
                   {item.held && !props.isRunning ? (
-                    <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-2xs font-medium text-muted-foreground">
+                    <span className="shrink-0 rounded-sm bg-background/70 px-1.5 py-0.5 text-2xs font-medium text-muted-foreground">
                       <T>已暂停</T>
                     </span>
                   ) : null}
-                  <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
+                  <span className="shrink-0 text-2xs text-muted-foreground/75 tabular-nums">
                     {formatBotMessageTime(item.createdAt)}
                   </span>
                   <span className="inline-flex shrink-0 items-center gap-0.5">

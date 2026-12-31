@@ -522,14 +522,14 @@ function EnvironmentTools({
               <AlertDescription>{error || toolsQuery.error}</AlertDescription>
             </Alert>
           )}
-          <div className="grid min-h-96 gap-0 overflow-hidden rounded-xl border border-border-decorative bg-card shadow-xs/5 lg:grid-cols-[minmax(16.5rem,18rem)_minmax(0,1fr)]">
+          <div className="grid min-h-96 gap-0 overflow-hidden rounded-xl border border-border/60 bg-card/40 shadow-xs/5 lg:grid-cols-[minmax(16.5rem,18rem)_minmax(0,1fr)]">
             <aside
               className={cn(
-                "flex flex-col border-b border-border-decorative lg:border-r lg:border-b-0",
+                "flex flex-col border-b border-border/60 lg:border-r lg:border-b-0",
                 mobileView === "detail" && !isEmpty && "hidden lg:flex",
               )}
             >
-              <div className="space-y-3 border-b border-border-decorative p-3">
+              <div className="space-y-3 border-b border-border/60 p-3">
                 <ToggleGroup
                   aria-label={gt("Tool category")}
                   className="w-full"
@@ -678,7 +678,7 @@ function EnvironmentTools({
               )}
             >
               {!isEmpty && active && (
-                <div className="flex items-center gap-2 border-b border-border-decorative pb-3 lg:hidden">
+                <div className="flex items-center gap-2 border-b border-border/60 pb-3 lg:hidden">
                   <Button size="xs" variant="ghost" onClick={() => requestSwitch({ kind: "back" })}>
                     <ArrowLeftIcon />
                     <T>Back to list</T>

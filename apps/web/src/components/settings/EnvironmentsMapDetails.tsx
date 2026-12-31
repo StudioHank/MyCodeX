@@ -49,7 +49,7 @@ export const accessLevel = (access: AuthMcpClientAccess) => ACCESS_LEVELS.indexO
 export function healthTone(health: PeerLinkHealth): string {
   if (health.kind === "expired" || health.kind === "failing") return "text-destructive";
   if (health.kind === "unreachable") return "text-muted-foreground";
-  return health.expiresInDays === null ? "text-muted-foreground" : "text-warning";
+  return health.expiresInDays === null ? "text-foreground/70" : "text-warning";
 }
 
 export function healthLabel(health: PeerLinkHealth, gt: GT): string {
@@ -160,7 +160,7 @@ export function FleetDetails(props: FleetDetailsProps) {
       tabIndex={-1}
       role="group"
       aria-label={gt("Details")}
-      className="min-h-20 border-t border-border-decorative text-xs outline-none"
+      className="min-h-20 border-t border-border/60 text-xs outline-none"
       onKeyDown={(event) => {
         if (event.key !== "Escape" || selection === null || event.target !== panel.current) return;
         // Base UI's dialog closes on a document Esc listener.
@@ -170,7 +170,7 @@ export function FleetDetails(props: FleetDetailsProps) {
       }}
     >
       {connectProblem ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border-decorative px-3 py-2 sm:px-4">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border/60 px-3 py-2 sm:px-4">
           <p className="min-w-0 flex-1 text-muted-foreground">
             <span className="font-medium text-destructive">
               <T>Could not load MX Connect environments</T>
@@ -299,9 +299,11 @@ function LinkButton({
         className="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-x-3 rounded-md px-1.5 py-1 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset lg:grid-cols-[auto_minmax(0,10rem)_minmax(0,10rem)_minmax(0,1fr)_auto]"
         onClick={() => onSelect({ kind: "edge", id: edge.id })}
       >
-        <AccessMeter access={edge.link.access} className="text-foreground" />
+        <AccessMeter access={edge.link.access} className="text-foreground/80" />
         <span className="truncate font-medium text-foreground">{label}</span>
-        <span className="truncate text-foreground">{m(accessConfig[edge.link.access].label)}</span>
+        <span className="truncate text-foreground/80">
+          {m(accessConfig[edge.link.access].label)}
+        </span>
         <span className="hidden truncate font-mono text-2xs text-muted-foreground lg:block">
           {edge.link.urls[0]}
         </span>
@@ -523,7 +525,7 @@ function MemberButton({
       onClick={() => onSelect({ kind: "node", id: member.id })}
     >
       <span className="truncate font-medium text-foreground">{member.label}</span>
-      <span className="truncate text-foreground">{member.detail}</span>
+      <span className="truncate text-foreground/80">{member.detail}</span>
       <span className="hidden truncate font-mono text-2xs text-muted-foreground lg:block">
         {member.address}
       </span>
@@ -690,7 +692,7 @@ function NodeDetails({
     return (
       <>
         {renderConnectMachine(node.environmentId)}
-        <div className={cn(SECTION, "space-y-3 border-t border-border-decorative")}>
+        <div className={cn(SECTION, "space-y-3 border-t border-border/60")}>
           <p className="max-w-2xl text-muted-foreground">
             {gt("Add {label} to this app to connect to it.", { label: node.label })}
           </p>
@@ -754,7 +756,7 @@ function NodeDetails({
             }
           />
         ) : null)}
-      <div className={cn(SECTION, "space-y-3 border-t border-border-decorative")}>
+      <div className={cn(SECTION, "space-y-3 border-t border-border/60")}>
         {environment && saved !== null ? <Reconnect environment={environment} /> : null}
         {note ? <p className="max-w-2xl text-muted-foreground">{note}</p> : null}
         <LinkList
@@ -853,7 +855,7 @@ function LinkDetails({
         <dt className={term}>{gt("Access", { $context: "access level" })}</dt>
         <dd>
           <span className="flex items-center gap-2 font-medium text-foreground">
-            <AccessMeter access={link.access} className="text-foreground" />
+            <AccessMeter access={link.access} className="text-foreground/80" />
             {m(access.label)}
           </span>
           <span className="text-muted-foreground">{m(access.description)}</span>

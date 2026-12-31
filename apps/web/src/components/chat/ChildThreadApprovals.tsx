@@ -29,13 +29,9 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
   return (
     <section
       aria-label={gt("Approval from {title}", { title: entry.title })}
-      className="attention-ring rounded-xl border border-attention-dot/40 bg-card p-3 text-xs"
+      className="rounded-lg border border-border bg-background p-3 text-xs"
     >
-      <p className="mb-2 flex items-center gap-1.5 font-medium text-foreground">
-        <span
-          aria-hidden
-          className="size-1.5 shrink-0 rounded-full bg-attention-dot motion-safe:animate-status-pulse"
-        />
+      <p className="mb-2 font-medium">
         <T>
           Approval needed from <Var>{entry.title}</Var>
         </T>

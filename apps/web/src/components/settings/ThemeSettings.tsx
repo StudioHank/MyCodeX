@@ -24,13 +24,9 @@ import {
   type ThemeHalves,
   T3_CHAT_THEME,
   EMBER_THEME,
-  FROSTED_THEME,
   GROVE_THEME,
-  HIGH_CONTRAST_THEME,
   IRIS_THEME,
   OCEAN_THEME,
-  PAPER_THEME,
-  RETRO_THEME,
 } from "../../themePalette";
 import {
   AlertDialog,
@@ -65,10 +61,6 @@ const MAINTAINER_THEMES: ReadonlyArray<ThemeDefinition> = [
   OCEAN_THEME,
   EMBER_THEME,
   IRIS_THEME,
-  PAPER_THEME,
-  FROSTED_THEME,
-  HIGH_CONTRAST_THEME,
-  RETRO_THEME,
 ];
 
 function collectionVariantLabels(themes: ReadonlyArray<ThemeDefinition>): ReadonlyArray<string> {
@@ -165,7 +157,7 @@ function ThemeLibraryCard({
       render={
         <div
           className={cn(
-            "cursor-pointer overflow-hidden rounded-xl border border-border-decorative bg-card transition-colors hover:bg-accent/10",
+            "cursor-pointer overflow-hidden rounded-xl border border-border/70 bg-card/60 transition-colors hover:bg-accent/10",
             isActive && "bg-accent/30",
           )}
           data-theme-library-card={theme.id}
@@ -267,7 +259,7 @@ function ThemeLibraryCard({
                       >
                         <span className="truncate">{selected.option.label}</span>
                         {options.length > 1 ? (
-                          <span className="shrink-0 rounded-full bg-muted px-1 text-2xs text-muted-foreground">
+                          <span className="shrink-0 rounded-full bg-muted px-1 text-3xs text-muted-foreground">
                             +{options.length - 1}
                           </span>
                         ) : null}
@@ -764,7 +756,7 @@ export function ThemeLibrary({
               "flex cursor-pointer flex-col items-stretch gap-1.5 rounded-xl border p-2 outline-none transition-colors focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-7 focus-visible:outline-foreground/60",
               isActive
                 ? "border-transparent bg-accent/30 ring-2 ring-inset ring-ring"
-                : "border-border-decorative bg-card hover:bg-accent/10",
+                : "border-border/70 bg-card/60 hover:bg-accent/10",
             )}
             key={mode}
             onClick={() => setMode(mode)}

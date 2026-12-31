@@ -324,7 +324,7 @@ function CodexArtifactTemplateCard(props: {
       aria-label={gt("{name} template", { name: props.template.displayName })}
       dir={textDirection(props.template.displayName)}
       data-chat-markdown-artifact-template
-      className="my-[0.65rem] flex w-full min-w-0 items-center gap-3 rounded-xl border border-border-decorative bg-card px-3 py-2.5 text-foreground shadow-xs"
+      className="my-[0.65rem] flex w-full min-w-0 items-center gap-3 rounded-xl border border-border/70 bg-card/60 px-3 py-2.5 text-foreground shadow-xs"
       data-artifact-kind={props.template.artifactKind}
       data-markdown-copy={`${props.template.displayName} (${presentationLabel})\n\n`}
       data-skill-name={props.template.skillName}
@@ -388,14 +388,14 @@ const GITHUB_ALERT_PRESENTATIONS: Record<
   note: {
     label: msg("Note"),
     Icon: InfoIcon,
-    borderClassName: "border-attention-dot/70",
-    titleClassName: "text-attention",
+    borderClassName: "border-blue-500/70",
+    titleClassName: "text-blue-600 dark:text-blue-400",
   },
   tip: {
     label: msg("Tip"),
     Icon: LightbulbIcon,
-    borderClassName: "border-success/70",
-    titleClassName: "text-success-foreground",
+    borderClassName: "border-emerald-500/70",
+    titleClassName: "text-emerald-600 dark:text-emerald-400",
   },
   important: {
     label: msg("Important"),
@@ -406,14 +406,14 @@ const GITHUB_ALERT_PRESENTATIONS: Record<
   warning: {
     label: msg("Warning"),
     Icon: TriangleAlertIcon,
-    borderClassName: "border-warning/70",
-    titleClassName: "text-warning-foreground",
+    borderClassName: "border-amber-500/70",
+    titleClassName: "text-amber-600 dark:text-amber-500",
   },
   caution: {
     label: msg("Caution"),
     Icon: OctagonAlertIcon,
-    borderClassName: "border-error/70",
-    titleClassName: "text-error-foreground",
+    borderClassName: "border-red-500/70",
+    titleClassName: "text-red-600 dark:text-red-400",
   },
 };
 
@@ -2291,7 +2291,8 @@ function ChatMarkdown({
       ref={bindMarkdownRef}
       className={cn(
         "chat-markdown w-full min-w-0 [overflow-wrap:anywhere] [word-break:break-word]",
-        !inline && "text-sm leading-relaxed text-foreground",
+        !inline &&
+          "text-sm leading-relaxed text-foreground/[calc(90%+var(--appearance-contrast-boost)/10)]",
         className,
       )}
       data-streaming={

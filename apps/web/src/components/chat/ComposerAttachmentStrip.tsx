@@ -203,7 +203,7 @@ export function ComposerAttachmentMediaRow({
               />
             )}
             {(!ready || upload?.status === "uploading") && (
-              <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-2xs text-foreground">
+              <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-3xs text-foreground">
                 {upload?.status === "uploading" ? (
                   <ComposerAttachmentUploadProgress id={image.id} upload={upload} />
                 ) : (
@@ -283,7 +283,7 @@ export function ComposerAttachmentMediaRow({
               <PlayIcon className="relative z-10 size-4 fill-current drop-shadow-md" />
             </button>
             {upload?.status === "uploading" && (
-              <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-2xs text-foreground">
+              <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-3xs text-foreground">
                 <ComposerAttachmentUploadProgress id={file.id} upload={upload} />
               </span>
             )}
@@ -590,7 +590,7 @@ export function ComposerQueuedAttachmentRow({
           {attachment.type === "image" && url ? (
             <img src={url} alt={attachment.name} className="h-full w-full object-cover" />
           ) : (
-            <div className="flex h-full w-full items-center justify-center px-1 text-center text-2xs text-secondary-label">
+            <div className="flex h-full w-full items-center justify-center px-1 text-center text-3xs text-secondary-label">
               {attachment.name}
             </div>
           )}

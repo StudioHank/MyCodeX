@@ -38,8 +38,8 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const STATUS_DOT_CLASS: Record<ScheduledTask["lastRunStatus"], string> = {
   never: "bg-muted-foreground/40",
-  running: "bg-info",
-  succeeded: "bg-success",
+  running: "bg-sky-500",
+  succeeded: "bg-emerald-500",
   failed: "bg-destructive",
 };
 
@@ -208,7 +208,7 @@ export function ThreadAutomationsPanel(props: {
               }
               side="left"
             >
-              <span className="block truncate text-sm font-medium text-foreground">
+              <span className="block truncate text-sm font-medium text-foreground/80">
                 {task.title}
               </span>
               <p className="truncate text-2xs text-muted-foreground">

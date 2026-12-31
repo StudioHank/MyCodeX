@@ -150,7 +150,7 @@ export function PullRequestDetailGhost({
         !seed && "motion-safe:animate-skeleton",
       )}
     >
-      <div className="@container/pr-header grid min-w-0 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 border-b border-border-decorative">
+      <div className="@container/pr-header grid min-w-0 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 border-b border-border/60">
         <div className="pl-4 grid h-7 min-w-0 items-center overflow-hidden">
           <div className="flex min-w-0 items-center gap-1 text-sm text-muted-foreground sm:text-xs">
             {onBack ? (
@@ -422,7 +422,10 @@ export function PullRequestDetailGhost({
               <span>
                 <T>Description</T>
               </span>
-              <ChevronRightIcon aria-hidden className="size-3.5 rotate-90 text-secondary-label" />
+              <ChevronRightIcon
+                aria-hidden
+                className="size-3.5 rotate-90 text-muted-foreground/60"
+              />
             </div>
           </div>
           <div className="space-y-3 px-4 pb-4">

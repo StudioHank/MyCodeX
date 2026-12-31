@@ -121,7 +121,7 @@ function LicenseNoticeRow({
         <CollapsiblePanel>
           {open ? (
             <div className="px-9 pt-1 pb-4 sm:px-10">
-              <pre className="max-w-[76ch] whitespace-pre-wrap break-words font-mono text-xs/5 text-foreground">
+              <pre className="max-w-[76ch] whitespace-pre-wrap break-words font-mono text-xs/5 text-foreground/80">
                 {entry.noticeText}
               </pre>
             </div>
@@ -239,7 +239,7 @@ function LicenseManifestError({ message, onRetry }: { message: string; onRetry: 
         <h3 className="text-sm font-medium text-foreground">
           <T>Open-source notices are unavailable</T>
         </h3>
-        <p className="max-w-[70ch] text-pretty text-xs leading-normal text-muted-foreground">
+        <p className="max-w-[70ch] text-pretty text-xs leading-normal text-muted-foreground/80">
           {message}
         </p>
       </div>

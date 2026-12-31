@@ -630,7 +630,7 @@ export function ThreadPullRequestsMiniList({
               onOpenPullRequest={onOpenPullRequest}
             >
               {line.stack ? (
-                <span className="ml-auto shrink-0 pl-1 text-2xs">
+                <span className="ml-auto shrink-0 pl-1 text-3xs">
                   {line.stack.kind === "native" ? (
                     <T context="a native stack of pull requests">stack</T>
                   ) : (
@@ -676,7 +676,7 @@ function ThreadPullRequestMiniListItem({
         className={cn("size-3 shrink-0", presentation?.toneClassName ?? "stroke-muted-foreground")}
       />
       <span className="shrink-0 font-mono tabular-nums">#{number}</span>
-      <span className="min-w-0 truncate text-muted-foreground">{title}</span>
+      <span className="min-w-0 truncate text-foreground/75">{title}</span>
       {children}
     </>
   );
@@ -929,7 +929,7 @@ function ThreadStatusLabel({
         <span
           role="img"
           aria-label={label}
-          className={`inline-flex items-center gap-1 text-2xs ${status.colorClass}`}
+          className={`inline-flex items-center gap-1 text-3xs ${status.colorClass}`}
         />
       }
       label={label}
@@ -1098,7 +1098,10 @@ export function ThreadRowTrailingStatus({ thread }: { thread: SidebarThreadSumma
           }
           label={threadEnvironmentLabel}
         >
-          <EnvironmentMachineIcon kind={remoteMachine} className="size-3 text-secondary-label" />
+          <EnvironmentMachineIcon
+            kind={remoteMachine}
+            className="size-3 text-muted-foreground/60"
+          />
         </SharedTooltipTrigger>
       ) : null}
     </span>
@@ -1108,13 +1111,13 @@ export function ThreadRowTrailingStatus({ thread }: { thread: SidebarThreadSumma
 function settledPrHoverColorClass(state: ThreadPullRequestBadge["state"]): string {
   switch (state) {
     case "draft":
-      return "group-hover/sidebar-row:text-muted-foreground";
+      return "group-hover/sidebar-row:text-zinc-500 dark:group-hover/sidebar-row:text-zinc-400/80";
     case "open":
-      return "group-hover/sidebar-row:text-success-foreground";
+      return "group-hover/sidebar-row:text-emerald-600 dark:group-hover/sidebar-row:text-emerald-300/90";
     case "merged":
       return "group-hover/sidebar-row:text-violet-600 dark:group-hover/sidebar-row:text-violet-300/90";
     case "closed":
-      return "group-hover/sidebar-row:text-error-foreground";
+      return "group-hover/sidebar-row:text-red-600 dark:group-hover/sidebar-row:text-red-300/90";
   }
 }
 

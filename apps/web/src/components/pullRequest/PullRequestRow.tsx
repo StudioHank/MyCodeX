@@ -219,7 +219,7 @@ function PullRequestRowImpl({
               {matchedElsewhere ? (
                 <SharedTooltipTrigger
                   render={
-                    <span className="flex min-w-6 items-center gap-1 overflow-hidden rounded-full border border-border-decorative px-1 text-2xs" />
+                    <span className="flex min-w-6 items-center gap-1 overflow-hidden rounded-full border border-border/60 px-1 text-3xs" />
                   }
                   label={
                     <>

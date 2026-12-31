@@ -152,7 +152,7 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
               />
             ))}
             {agents.length > 3 ? (
-              <span className="relative inline-flex size-6 items-center justify-center rounded-full bg-muted text-2xs font-medium text-muted-foreground ring-2 ring-background">
+              <span className="relative inline-flex size-6 items-center justify-center rounded-full bg-muted text-3xs font-medium text-muted-foreground ring-2 ring-background">
                 +{agents.length - 3}
               </span>
             ) : null}
@@ -161,7 +161,7 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
             <span className="block text-xs font-semibold">{label}</span>
             <span
               className={cn(
-                "block truncate text-2xs text-muted-foreground",
+                "block truncate text-3xs text-muted-foreground",
                 summary.active ? "text-info" : summary.failed && "text-destructive",
               )}
             >
@@ -182,7 +182,7 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
         {/* Virtualized rows must settle before disclosure scroll anchoring resumes. */}
         <CollapsiblePanel animate={false}>
           {expanded ? (
-            <div className="mt-1 mb-1 rounded-lg border border-border-decorative bg-card p-1">
+            <div className="mt-1 mb-1 rounded-lg border border-border/60 bg-card/30 p-1">
               {members.map((item) => (
                 <V2LifecycleRow
                   environmentId={ctx.activeThreadEnvironmentId}
