@@ -120,7 +120,7 @@ function UserFileCard({
     gt("File", { $context: "file type badge when the name has no extension" });
   const identity = (
     <>
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-background/60">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-card">
         <PierreEntryIcon pathValue={file.name} kind="file" theme={ctx.resolvedTheme} />
       </span>
       <span className="min-w-0 flex-1">
@@ -772,7 +772,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           <div
             key={image.id}
             className={cn(
-              "size-22 shrink-0 overflow-clip rounded-xl bg-background/70",
+              "size-22 shrink-0 overflow-clip rounded-xl bg-card",
               standaloneMedia ? MEDIA_EDGE_CLASS_NAME : "border border-border/80",
             )}
           >

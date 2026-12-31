@@ -882,7 +882,7 @@ function FleetCanvas({
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-t-xl border-b border-border/60 bg-background/50 px-3 py-1.5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-t-xl border-b border-border-decorative bg-card px-3 py-1.5">
         <div className="w-48">
           <InputGroup>
             <InputGroupAddon>
@@ -1012,7 +1012,7 @@ function FleetCanvas({
         ref={setCanvas}
         data-dragging={dragging || undefined}
         data-glide={glide || undefined}
-        className="relative min-h-45 cursor-grab touch-none overflow-clip bg-background/50 select-none data-dragging:cursor-grabbing data-glide:transition-[height,background-size,background-position] data-glide:duration-200 data-glide:ease-out motion-reduce:transition-none"
+        className="relative min-h-45 cursor-grab touch-none overflow-clip bg-background select-none data-dragging:cursor-grabbing data-glide:transition-[height,background-size,background-position] data-glide:duration-200 data-glide:ease-out motion-reduce:transition-none"
         style={
           view === null || size === null
             ? undefined
@@ -1058,9 +1058,9 @@ function FleetCanvas({
         )}
       </div>
       {/* Below the canvas, not over it: nothing on the map can end up under the controls. */}
-      <div className="flex items-center justify-between gap-3 bg-background/50 px-3 py-1">
+      <div className="flex items-center justify-between gap-3 bg-card px-3 py-1">
         <FleetLegend twoWay={fleetTwoWayLinks(graph).size > 0} />
-        <div className="flex shrink-0 items-center gap-1 rounded-lg border border-border/60 bg-popover/90 p-0.5 shadow-xs/5">
+        <div className="flex shrink-0 items-center gap-1 rounded-lg border border-border-decorative bg-popover p-0.5 shadow-xs/5">
           <Button
             size="icon-xs"
             variant="ghost"
@@ -1267,7 +1267,7 @@ function CodeOnlyNotice({
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border/60 bg-background/50 px-3 py-2 text-xs"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border-decorative bg-card px-3 py-2 text-xs"
     >
       <p className="min-w-0 flex-1 basis-64 text-muted-foreground">
         {needsCodeText(machines.length, gt)}
@@ -1423,7 +1423,7 @@ const FleetScene = memo(function FleetScene({
   const fadeName = (dimmed: boolean) =>
     cn(
       "transition-colors duration-150 motion-reduce:transition-none",
-      dimmed && "border-border/50 font-normal text-muted-foreground/45",
+      dimmed && "border-border-decorative font-normal text-muted-foreground/45",
     );
   const routeLit = (edge: FleetRouteEdge) => lit === null || lit.edges.has(edge.id);
   // Painted last, so the routes in focus lie over the ones that are not.
@@ -2136,7 +2136,7 @@ const FleetScene = memo(function FleetScene({
               )}
               className={cn(
                 nodeClass(node.id),
-                "gap-2 rounded-lg border border-dashed border-foreground/30 bg-card/60 px-2.5 hover:border-foreground/55",
+                "gap-2 rounded-lg border border-dashed border-foreground/30 bg-card px-2.5 hover:border-foreground/55",
               )}
             >
               <CloudIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />

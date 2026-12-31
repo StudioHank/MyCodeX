@@ -282,7 +282,7 @@ export function BotGrowthTimeline({
       <div className="overflow-hidden rounded-2xl border border-border/70 bg-card">
         <div className="flex items-center justify-between gap-2.5 px-3 py-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="grid size-6.5 shrink-0 place-items-center rounded-md border border-border/50 bg-background text-foreground/80">
+            <span className="grid size-6.5 shrink-0 place-items-center rounded-md border border-border-decorative bg-background text-foreground/80">
               <HistoryIcon className="size-3.5" />
             </span>
             <div className="min-w-0">
@@ -362,7 +362,7 @@ export function BotGrowthTimeline({
         <div className="px-1.5 text-2xs font-semibold text-muted-foreground">
           <T>成长记录时间线</T>
         </div>
-        <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/70 bg-card">
+        <div className="divide-y divide-border-decorative overflow-hidden rounded-2xl border border-border/70 bg-card">
           {events.length === 0 ? (
             <p className="px-3 py-6 text-center text-muted-foreground/80">
               <T>No growth history yet.</T>

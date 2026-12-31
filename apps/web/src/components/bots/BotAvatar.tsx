@@ -119,7 +119,7 @@ export function BotAvatar({
         <span
           aria-hidden
           className={cn(
-            "absolute grid size-4 place-items-center rounded-full bg-warning text-3xs leading-none font-bold text-warning-foreground ring-2 ring-sidebar",
+            "absolute grid size-4 place-items-center rounded-full bg-attention-dot text-3xs leading-none font-bold text-white ring-2 ring-sidebar motion-safe:animate-pulse",
             hasCornerBadge ? "-top-1 -right-1" : "-right-0.5 -bottom-0.5",
           )}
         >

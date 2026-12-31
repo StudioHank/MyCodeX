@@ -41,6 +41,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "../ui/menu";
+import { Button } from "../ui/button";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { BotAvatar } from "./BotAvatar";
@@ -166,7 +167,7 @@ function ConversationStatusIcon({ status }: { status: ConversationPrimaryStatus 
               role="img"
               aria-label={label}
               data-conversation-status="needs_confirmation"
-              className="grid size-3.5 shrink-0 place-items-center rounded-full bg-warning text-3xs leading-none font-bold text-foreground dark:text-background"
+              className="grid size-3.5 shrink-0 place-items-center rounded-full bg-attention-dot text-3xs leading-none font-bold text-white motion-safe:animate-status-pulse"
             >
               !
             </span>
@@ -306,7 +307,7 @@ function QueuedCountBadge({ tasks }: { tasks: readonly QueuedTaskInfo[] }) {
           role="img"
           aria-label={label}
           data-conversation-queued-count={tasks.length}
-          className="inline-flex shrink-0 items-center rounded-sm border border-border/60 bg-sidebar-control-surface px-1 py-0.5 text-3xs leading-none font-medium text-muted-foreground tabular-nums"
+          className="inline-flex shrink-0 items-center rounded-sm border border-border-decorative bg-sidebar-control-surface px-1 py-0.5 text-3xs leading-none font-medium text-muted-foreground tabular-nums"
         >
           +{tasks.length}
         </span>
@@ -741,7 +742,7 @@ export function BotSidebarRow({
                 )}
               >
                 {needsConfirmation ? (
-                  <span className="inline-flex h-4.5 items-center rounded-full bg-warning/15 px-1.5 text-3xs font-semibold text-warning">
+                  <span className="inline-flex h-4.5 items-center rounded-full bg-attention-dot/12 px-1.5 text-3xs font-semibold text-attention">
                     {gt("待确认")}
                   </span>
                 ) : (
@@ -755,7 +756,7 @@ export function BotSidebarRow({
                 className={cn(
                   "flex min-w-0 flex-1 items-center gap-1",
                   isStalled
-                    ? "font-medium text-warning"
+                    ? "font-medium text-attention"
                     : unreadCount > 0
                       ? "font-medium text-sidebar-foreground"
                       : "text-sidebar-muted-foreground",
@@ -967,6 +968,7 @@ export function BotSidebarRow({
                                 if (inlineGroupError) setInlineGroupError(null);
                               }}
                               onKeyDown={(event) => {
+                                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                                 if (event.key === "Enter") {
                                   event.preventDefault();
                                   void submitInlineCreateAndMove();
@@ -979,14 +981,13 @@ export function BotSidebarRow({
                               }}
                               className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none focus:border-ring placeholder:text-muted-foreground/70"
                             />
-                            <button
-                              type="button"
+                            <Button
+                              size="sm"
                               disabled={inlineGroupBusy}
                               onClick={() => void submitInlineCreateAndMove()}
-                              className="h-7 shrink-0 cursor-pointer rounded-md bg-primary px-2 text-2xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
                             >
                               {gt("创建并移入")}
-                            </button>
+                            </Button>
                           </div>
                           {inlineGroupError ? (
                             <p role="alert" className="px-0.5 text-3xs text-destructive">

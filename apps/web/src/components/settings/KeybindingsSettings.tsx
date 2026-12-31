@@ -379,7 +379,7 @@ function WhenExpressionNodeEditor({
       : [condition.identifier];
 
     return (
-      <div className="flex items-center gap-2 rounded-md border border-border/70 bg-background/60 px-2 py-2">
+      <div className="flex items-center gap-2 rounded-md border border-border-decorative bg-card px-2 py-2">
         <Toggle
           pressed={condition.negated}
           onPressedChange={(pressed) => onChange(setConditionNegated(node, pressed))}
@@ -411,7 +411,7 @@ function WhenExpressionNodeEditor({
       <div
         className={cn(
           "space-y-2 rounded-lg border border-border/70 bg-muted/20 p-2",
-          depth > 0 && "border-border/50 bg-background/50",
+          depth > 0 && "border-border-decorative bg-muted/40",
         )}
       >
         <div className="flex items-center gap-2">
@@ -512,8 +512,8 @@ function WhenExpressionNodeEditor({
   return (
     <div
       className={cn(
-        "space-y-2 rounded-lg border border-border/60 bg-muted/10 p-2",
-        depth > 0 && "border-border/70 bg-background/55",
+        "space-y-2 rounded-lg border border-border-decorative bg-card p-2",
+        depth > 0 && "border-border-decorative bg-muted/30",
       )}
     >
       <div className="flex flex-wrap items-center gap-2">

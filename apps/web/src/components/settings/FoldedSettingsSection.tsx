@@ -89,10 +89,10 @@ export function FoldedSettingsSection({
           ) : null}
         </div>
         {!open && collapsedContent ? (
-          <div className="border-t border-border/50 empty:hidden">{collapsedContent}</div>
+          <div className="border-t border-border-decorative empty:hidden">{collapsedContent}</div>
         ) : null}
         <CollapsiblePanel>
-          <div className="border-t border-border/50 *:not-first:border-t *:not-first:border-border/50">
+          <div className="border-t border-border-decorative *:not-first:border-t *:not-first:border-border-decorative">
             {children}
           </div>
         </CollapsiblePanel>

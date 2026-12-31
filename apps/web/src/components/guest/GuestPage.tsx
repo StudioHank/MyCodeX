@@ -664,7 +664,7 @@ function GuestComposer({
           {files.map((staged) => (
             <li
               key={staged.key}
-              className="flex h-14 min-w-0 items-center gap-2 overflow-hidden rounded-lg border border-border/80 bg-background/70 pe-1"
+              className="flex h-14 min-w-0 items-center gap-2 overflow-hidden rounded-lg border border-border-decorative bg-card pe-1"
             >
               {staged.file.type.startsWith("image/") ? (
                 <span className="size-14 shrink-0">

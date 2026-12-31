@@ -94,7 +94,11 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {canRespond ? (
             <>
-              <span className="inline-flex items-center gap-1 text-warning">
+              <span className="inline-flex items-center gap-1.5 text-attention">
+                <span
+                  aria-hidden
+                  className="size-1.5 shrink-0 rounded-full bg-attention-dot motion-safe:animate-status-pulse"
+                />
                 <ShieldIcon aria-hidden className="size-3 shrink-0" />
                 <T>Waiting for approval</T>
               </span>

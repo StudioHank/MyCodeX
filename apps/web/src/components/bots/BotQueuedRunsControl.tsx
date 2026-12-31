@@ -266,7 +266,7 @@ export function BotQueuedRunsControl({
                   </span>
                   <span className="min-w-0 wrap-break-word text-foreground/90">{item.text}</span>
                   {item.held && !props.isRunning ? (
-                    <span className="shrink-0 rounded-sm bg-background/70 px-1.5 py-0.5 text-2xs font-medium text-muted-foreground">
+                    <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-2xs font-medium text-muted-foreground">
                       <T>已暂停</T>
                     </span>
                   ) : null}

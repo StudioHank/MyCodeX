@@ -102,7 +102,7 @@ export function EnvironmentRoutesList({
   };
 
   return (
-    <div className="mt-2 border-t border-border/50 py-2">
+    <div className="mt-2 border-t border-border-decorative py-2">
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}

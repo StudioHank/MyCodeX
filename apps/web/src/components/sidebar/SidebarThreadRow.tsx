@@ -364,7 +364,7 @@ function SidebarThreadTooltip({
         title={thread.title}
         footer={
           supportsMultiplePullRequests && thread.pullRequests.length > 0 ? (
-            <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
+            <div className="border-t border-border-decorative pt-2 pl-0.5 text-xs text-muted-foreground">
               <ThreadPullRequestsMiniList pullRequests={thread.pullRequests} />
             </div>
           ) : null
@@ -757,14 +757,14 @@ function useSidebarThreadTopStatus(input: {
     return {
       label: gt("Approval", { $context: "thread status: needs approval" }),
       icon: "approval",
-      className: "text-warning-foreground",
+      className: "text-attention",
     };
   }
   if (status === "input") {
     return {
       label: gt("Input", { $context: "thread status: needs user input" }),
       icon: "input",
-      className: "text-indigo-600 dark:text-indigo-300",
+      className: "text-attention",
     };
   }
   if (status === "request") {

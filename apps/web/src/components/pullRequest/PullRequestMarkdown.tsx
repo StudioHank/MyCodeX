@@ -85,7 +85,7 @@ function PullRequestHostMedia({
       originalUrl={url}
       label={label ?? gt("Pull request video")}
       className="w-full"
-      videoClassName="rounded-lg border border-border/60"
+      videoClassName="rounded-lg border border-border-decorative"
       onRetry={refreshAssetUrl}
     />
   );
@@ -217,7 +217,7 @@ function PullRequestBodySegmentView({
       originalUrl={segment.url}
       label={segment.label ?? gt("Pull request video")}
       className="w-full"
-      videoClassName="rounded-lg border border-border/60"
+      videoClassName="rounded-lg border border-border-decorative"
     />
   );
 }
@@ -237,7 +237,7 @@ function PullRequestAttachmentLink({
       href={attachmentUrl}
       rel="noreferrer noopener"
       target="_blank"
-      className="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-sm hover:bg-muted/60"
+      className="flex items-center gap-2 rounded-lg border border-border-decorative bg-muted/30 px-3 py-2 text-sm hover:bg-muted/60"
     >
       <PaperclipIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate">

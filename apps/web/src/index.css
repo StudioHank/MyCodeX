@@ -1,3 +1,26 @@
+/* Three-band CJK weight lock: stops dark-mode fallback to wispy Light glyphs. */
+@font-face {
+  font-family: "Platform Chinese";
+  font-weight: 300 449;
+  src:
+    local("PingFang SC Regular"), local("PingFangSC-Regular"), local("Microsoft YaHei"),
+    local("MicrosoftYaHei"), local("Noto Sans CJK SC Regular"), local("NotoSansCJKsc-Regular");
+}
+@font-face {
+  font-family: "Platform Chinese";
+  font-weight: 450 549;
+  src:
+    local("PingFang SC Medium"), local("PingFangSC-Medium"), local("Microsoft YaHei"),
+    local("MicrosoftYaHei"), local("Noto Sans CJK SC Medium"), local("NotoSansCJKsc-Medium");
+}
+@font-face {
+  font-family: "Platform Chinese";
+  font-weight: 550 700;
+  src:
+    local("PingFang SC Semibold"), local("PingFangSC-Semibold"), local("Microsoft YaHei Bold"),
+    local("MicrosoftYaHei-Bold"), local("Noto Sans CJK SC Bold"), local("NotoSansCJKsc-Bold");
+}
+
 /* Clerk injects its component styles into the clerk layer (clerkAppearance.cssLayerName). */
 @layer theme, base, clerk, components, utilities;
 @import "tailwindcss";
@@ -89,13 +112,30 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 }
 
 :root {
+  color-scheme: light dark;
+  --ui-px: 13;
+  --ui-scale: calc(var(--ui-px) / 13);
   --app-scrollbar-width: 6px;
   --appearance-contrast-base: 100%;
   --appearance-contrast-boost: 0%;
   --appearance-contrast-border-boost: 0%;
   --appearance-contrast-target: black;
-  --app-scrollbar-thumb: rgb(217 217 217);
-  --app-scrollbar-thumb-hover: rgb(191 191 191);
+  --app-scrollbar-thumb: #86868e;
+  --app-scrollbar-thumb-hover: #636363;
+  --scrollbar-thumb: var(--app-scrollbar-thumb);
+  --scrollbar-thumb-hover: var(--app-scrollbar-thumb-hover);
+  --scrollbar-thumb-active: rgb(0 0 0 / 56%);
+  --scrollbar-track: transparent;
+  --motion-scale: 1;
+  --motion-easing: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out-quart: cubic-bezier(0.165, 0.84, 0.44, 1);
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-fold: cubic-bezier(0.32, 0.72, 0, 1);
+  --duration-fast: calc(150ms * var(--motion-scale));
+  --duration-base: calc(180ms * var(--motion-scale));
+  --duration-slow: calc(220ms * var(--motion-scale));
+  --app-mark: #306aff;
   /*
    * Compact UI geometry. Keep these values semantic so sidebar, palette,
    * tooltip, and toolbar controls cannot quietly drift apart.
@@ -120,7 +160,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --glass-opacity: 80%;
   --glass-saturation: 1.14;
   --desktop-window-right-resize-inset: 0px;
-  --workspace-topbar-height: 52px;
+  --workspace-topbar-height: 44px;
   --workspace-controls-top: 0px;
   --workspace-controls-left: calc(env(safe-area-inset-left) + 0.75rem);
   --workspace-controls-right: calc(env(safe-area-inset-right) + 0.75rem);
@@ -145,11 +185,31 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
   @variant dark {
     --appearance-contrast-target: white;
-    /* Keeps the idle thumb above 3:1 (WCAG 1.4.11) on #000; 35% renders as gray 89, just under. */
-    --app-scrollbar-thumb: rgb(255 255 255 / 36%);
-    --app-scrollbar-thumb-hover: rgb(255 255 255 / 45%);
+    /* Keeps the idle thumb above 3:1 (WCAG 1.4.11) on #141416 and #212124. */
+    --app-scrollbar-thumb: rgb(255 255 255 / 42%);
+    --app-scrollbar-thumb-hover: rgb(255 255 255 / 54%);
+    --scrollbar-thumb-active: rgb(255 255 255 / 64%);
     --glass-blur: 16px;
     --glass-saturation: 1.08;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-scale: 0 !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-blur: 0px !important;
+    --glass-opacity: 100% !important;
+  }
+  *,
+  ::before,
+  ::after {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 }
 
@@ -171,9 +231,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    default stacks are mirrored in `appearanceFonts.ts`. */
 @theme {
   --font-sans:
-    -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
+    -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "Platform Chinese", "PingFang SC",
+    "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-greeting:
+    "Source Serif 4", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", STSong, Georgia,
+    serif;
   --font-mono:
-    ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+    "JetBrains Mono Variable", "JetBrains Mono", "SF Mono", "SFMono-Regular", "Cascadia Code",
+    Menlo, Consolas, "Liberation Mono", "Platform Chinese", monospace;
 }
 
 @theme inline {
@@ -199,8 +264,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   /* The composer's elevation: a soft drop pulled in under the surface, shared
      by the composer, its context strip and attached banners. */
-  --shadow-composer: 0 1px 2px rgb(0 0 0 / 5%);
-  --shadow-composer-dark: 0 14px 32px -18px rgb(0 0 0 / 75%);
+  --shadow-composer: 0 1px 2px rgb(0 0 0 / 5%), 0 10px 24px -10px rgb(0 0 0 / 12%);
+  --shadow-composer-dark: 0 16px 36px -16px rgb(0 0 0 / 70%);
   /* Overlap the lower toolbar backdrop by one pixel to cover the composer seam. */
   --spacing-composer-seam: calc(var(--spacing) * 4 - 1px);
   /* Dark-mode shade where an attached surface meets the composer: 10px of
@@ -276,6 +341,13 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-primary-tint: var(--primary-tint);
+  --color-primary-tint-hover: var(--primary-tint-hover);
+  --color-primary-tint-foreground: var(--primary-tint-foreground);
+  --color-attention: var(--attention);
+  --color-attention-dot: var(--attention-dot);
+  --color-border-decorative: var(--border-decorative);
+  --color-border-control: var(--border-control);
   --color-popover-foreground: var(--contrast-popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--contrast-card-foreground);
@@ -455,21 +527,18 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
 /* Paint find results without changing rendered markdown or copied text. */
 ::highlight(t3-thread-find) {
-  color: var(--app-theme-search-match-foreground, oklch(0.216164 0.028283 77.423));
-  background-color: var(--app-theme-search-match-background, oklch(0.915 0.11 85));
+  color: var(--app-theme-search-match-foreground, #21180a);
+  background-color: var(--app-theme-search-match-background, #fde68a);
 
   @variant dark {
-    color: var(--app-theme-search-match-foreground, oklch(0.970151 0 0));
-    background-color: var(--app-theme-search-match-background, oklch(0.55 0.1 85));
+    color: var(--app-theme-search-match-foreground, #fde68a);
+    background-color: var(--app-theme-search-match-background, #5c4814);
   }
 }
 
 ::highlight(t3-thread-find-active) {
-  color: var(--app-theme-search-match-active-foreground, oklch(0.216164 0.028283 77.423));
-  background-color: var(
-    --app-theme-search-match-active-background,
-    oklch(0.774202 0.151946 74.331)
-  );
+  color: var(--app-theme-search-match-active-foreground, #ffffff);
+  background-color: var(--app-theme-search-match-active-background, #0060e2);
 }
 
 @utility dialog-glass {
@@ -783,6 +852,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     [data-slot="popover-popup"]
   ):focus-visible {
     @apply outline-none ring-0;
+  }
+  /* Keep selection tinted with MX Blue across the workbench. */
+  ::selection {
+    background: var(--selection);
   }
   html,
   body {
@@ -1175,169 +1248,234 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 :root {
   color-scheme: light;
   --radius: 0.5rem;
-  --background: var(--color-zinc-25);
-  --app-chrome-background: var(--background);
-  --toolbar-background: var(--app-chrome-background);
+  /* MX Code v3.0 semantic aliases (quiet light desk + floating sheets). */
+  --bg-sidebar: #f8f8f8;
+  --bg-app: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f4f4f5;
+  --bg-raised: #ffffff;
+  --bg-code-inline: rgb(0 96 226 / 9%);
+  --bg-code-block: #f5f5f7;
+  --border-subtle: rgb(0 0 0 / 6%);
+  --border-default: rgb(0 0 0 / 10%);
+  --border-strong: rgb(0 0 0 / 16%);
+  --border-decorative: var(--border-default);
+  --border-control: #86868e;
+  --selection: rgb(0 96 226 / 18%);
+  --code-inline: #0a59cc;
+  --focus: #0060e2;
+  --send: #0060e2;
+  --attention: #0a59cc;
+  --attention-dot: #0060e2;
+  --primary-tint: color-mix(in srgb, var(--primary) 9%, transparent);
+  --primary-tint-hover: color-mix(in srgb, var(--primary) 14%, transparent);
+  --primary-tint-foreground: #0a59cc;
+  --attention-ring-shadow:
+    0 0 0 1px color-mix(in srgb, var(--attention-dot) 45%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--attention-dot) 12%, transparent),
+    0 16px 36px -22px rgb(30 45 70 / 25%);
+
+  --background: var(--bg-app);
+  --app-chrome-background: var(--bg-sidebar);
+  --toolbar-background: var(--bg-app);
   --toolbar-foreground: var(--foreground);
   --toolbar-border: var(--border);
   --toolbar-control: var(--popover);
   --toolbar-control-foreground: var(--foreground);
   --toolbar-control-hover: var(--accent);
-  --surface-raised: color-mix(in srgb, var(--card) 20%, transparent);
-  --foreground: var(--color-zinc-900);
-  --card: var(--color-white);
-  --card-foreground: var(--color-zinc-900);
-  --popover: var(--color-white);
-  --popover-foreground: var(--color-zinc-900);
-  --primary: oklch(0.488 0.217 264);
-  --primary-foreground: var(--color-white);
-  --secondary: var(--color-zinc-50);
-  --secondary-foreground: var(--color-zinc-800);
-  --muted: var(--color-zinc-50);
-  --muted-foreground: var(--color-zinc-500);
-  --placeholder: var(--muted-foreground);
-  --secondary-label: var(--muted-foreground);
-  --icon-muted: var(--muted-foreground);
+  --surface-raised: var(--bg-raised);
+  --foreground: #383838;
+  --card: var(--bg-surface);
+  --card-foreground: #383838;
+  --popover: var(--bg-surface);
+  --popover-foreground: #383838;
+  --primary: #0060e2;
+  --primary-foreground: #ffffff;
+  --secondary: var(--bg-subtle);
+  --secondary-foreground: #383838;
+  --muted: var(--bg-subtle);
+  --muted-foreground: #5c5c5c;
+  --placeholder: #686868;
+  --secondary-label: #686868;
+  --icon-muted: #636363;
   /* Neutral IM bubble & borderless card surface for Bot workspace (independent of user message tint). */
   --bot-surface: color-mix(in srgb, var(--foreground) 5.5%, var(--background));
-  /* One step past the accent, so a user turn stands off the near-white canvas. */
-  --message-surface: color-mix(in srgb, var(--color-zinc-200) 55%, var(--color-zinc-100));
+  /* Quiet user message bubble (matches spec rgb(0 0 0 / 4%) on white). */
+  --message-surface: #f4f4f5;
   --message-foreground: var(--foreground);
   --message-border: transparent;
-  --message-action: var(--primary);
-  --message-action-foreground: var(--primary-foreground);
-  --message-action-hover: color-mix(in srgb, var(--primary) 90%, var(--background));
-  --accent: var(--color-zinc-100);
-  --accent-foreground: var(--color-zinc-900);
-  --error: var(--color-red-500);
-  --error-foreground: var(--color-red-700);
-  --tool-error-icon: var(--error);
-  --error-surface: color-mix(in srgb, var(--error) 8%, transparent);
+  --message-action: var(--send);
+  --message-action-foreground: #ffffff;
+  --message-action-hover: #0a59cc;
+  --accent: rgb(0 0 0 / 4%);
+  --accent-foreground: #383838;
+  --error: #ac3b2d;
+  --error-foreground: #ac3b2d;
+  --tool-error-icon: #cf222e;
+  --error-surface: #faf3f2;
   --destructive: var(--error);
-  --border: var(--color-zinc-200);
-  --input: var(--color-zinc-300);
-  --ring: var(--primary);
+  --border: var(--border-decorative);
+  --input: var(--border-control);
+  --ring: var(--focus);
   --destructive-foreground: var(--error-foreground);
-  --info: var(--color-blue-500);
-  --info-foreground: var(--color-blue-700);
+  --info: #48525f;
+  --info-foreground: #38414d;
   /* Messages from a guest link, and the sidebar Request status. */
   --guest: var(--color-fuchsia-500);
   --guest-foreground: var(--color-fuchsia-600);
   --guest-surface: color-mix(in srgb, var(--guest) 14%, var(--message-surface));
-  --success: var(--color-emerald-500);
-  --success-foreground: var(--color-emerald-700);
-  --success-solid: var(--color-emerald-700);
-  --success-solid-foreground: var(--color-white);
-  --warning: var(--color-amber-500);
-  --warning-foreground: var(--color-amber-700);
-  --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
-  --update: var(--primary);
-  --update-foreground: var(--primary);
+  --success: #2e7550;
+  --success-foreground: #2e7550;
+  --success-solid: #2e7550;
+  --success-solid-foreground: #ffffff;
+  --warning: #936600;
+  --warning-foreground: #936600;
+  --warning-surface: #f9f6f0;
+  --update: #0060e2;
+  --update-foreground: #0a59cc;
   /* Keep every sidebar primitive on the same light surface hierarchy, including
      portaled mobile sheets and settings navigation outside the app sidebar. */
-  --sidebar: var(--color-zinc-50);
+  --sidebar: var(--bg-sidebar);
   --sidebar-foreground: var(--foreground);
   --sidebar-muted-foreground: var(--muted-foreground);
-  --sidebar-control-surface: var(--color-zinc-100);
-  --sidebar-row-hover: var(--color-zinc-25);
-  --sidebar-row-active: var(--color-white);
-  --sidebar-row-selected: var(--color-white);
-  --sidebar-border: var(--border);
-  --code-background: color-mix(in srgb, var(--card) 90%, var(--background));
+  --sidebar-control-surface: rgb(0 0 0 / 4%);
+  --sidebar-row-hover: rgb(0 0 0 / 4%);
+  --sidebar-row-active: rgb(0 0 0 / 6%);
+  --sidebar-row-selected: rgb(0 0 0 / 6%);
+  --sidebar-border: var(--border-subtle);
+  --code-background: var(--bg-code-block);
   --code-foreground: var(--foreground);
-  --terminal-background: var(--background);
+  --terminal-background: var(--bg-app);
   --terminal-foreground: var(--foreground);
-  --terminal-cursor: rgb(38 56 78);
-  --terminal-selection-background: rgb(37 63 99 / 20%);
+  --terminal-cursor: #0060e2;
+  --terminal-selection-background: rgb(0 96 226 / 18%);
 
   @variant dark {
     color-scheme: dark;
-    /* The canvas is true black, matching the sidebar. Raised surfaces keep the tone they had
-       over neutral-950, so cards, popovers, and the composer still lift. Borders and hover
-       states provide separation without milky gray fills. */
-    --background: #000;
-    --surface-raised: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
-    --foreground: var(--color-neutral-100);
-    --card: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
-    --card-foreground: var(--color-neutral-100);
-    --popover: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
-    --popover-foreground: var(--color-neutral-100);
-    --primary: oklch(0.571 0.21 264);
-    --secondary: --alpha(var(--color-white) / 3%);
-    --secondary-foreground: var(--color-neutral-100);
-    --muted: --alpha(var(--color-white) / 3%);
-    --muted-foreground: var(--color-neutral-400);
-    --accent: --alpha(var(--color-white) / 4%);
-    --accent-foreground: var(--color-neutral-100);
+    /* Four-step luminance ladder: sidebar #0e0e10 -> app #141416 -> code #1b1b1f -> surface #212124 -> raised #2a2a2d. */
+    --bg-sidebar: #0e0e10;
+    --bg-app: #141416;
+    --bg-surface: #212124;
+    --bg-subtle: #2a2a2d;
+    --bg-raised: #2a2a2d;
+    --bg-code-inline: rgb(91 154 255 / 14%);
+    --bg-code-block: #1b1b1f;
+    --border-subtle: rgb(255 255 255 / 8%);
+    --border-default: rgb(255 255 255 / 12%);
+    --border-strong: rgb(255 255 255 / 18%);
+    --border-decorative: var(--border-default);
+    --border-control: #767680;
+    --selection: rgb(91 154 255 / 26%);
+    --code-inline: #9bc2ff;
+    --focus: #5b9aff;
+    --send: #2563eb;
+    --attention: #7db2ff;
+    --attention-dot: #5b9aff;
+    --primary-tint: color-mix(in srgb, var(--primary) 16%, transparent);
+    --primary-tint-hover: color-mix(in srgb, var(--primary) 23%, transparent);
+    --primary-tint-foreground: #a3c6ff;
+    --attention-ring-shadow:
+      0 0 0 1px color-mix(in srgb, var(--attention-dot) 48%, transparent),
+      0 0 0 4px color-mix(in srgb, var(--attention-dot) 14%, transparent), 0 0 #0000;
+
+    --background: var(--bg-app);
+    --app-chrome-background: var(--bg-sidebar);
+    --toolbar-background: var(--bg-app);
+    --surface-raised: var(--bg-raised);
+    --foreground: #d0d0d0;
+    --card: var(--bg-surface);
+    --card-foreground: #d0d0d0;
+    --popover: var(--bg-surface);
+    --popover-foreground: #d0d0d0;
+    --primary: #5b9aff;
+    --primary-foreground: #0e1726;
+    --secondary: var(--bg-subtle);
+    --secondary-foreground: #d0d0d0;
+    --muted: var(--bg-subtle);
+    --muted-foreground: #ababad;
+    --placeholder: #98989b;
+    --secondary-label: #98989b;
+    --icon-muted: #a5a5a7;
+    --accent: rgb(255 255 255 / 6%);
+    --accent-foreground: #d0d0d0;
     --bot-surface: color-mix(in srgb, var(--foreground) 9%, var(--background));
-    /* A user turn sits above the composer tone, level with the selected sidebar row. */
-    --message-surface: color-mix(in srgb, var(--color-neutral-950) 92%, var(--color-white));
-    --error: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
-    --error-foreground: var(--color-red-400);
-    --tool-error-icon: #fca5a5;
-    --error-surface: color-mix(in srgb, var(--error) 16%, transparent);
-    --border: --alpha(var(--color-white) / 8%);
-    --input: --alpha(var(--color-white) / 11%);
-    --info-foreground: var(--color-blue-400);
+    --message-surface: #232327;
+    --message-action: var(--send);
+    --message-action-foreground: #ffffff;
+    --message-action-hover: #1d4ed8;
+    --error: #ea8a7d;
+    --error-foreground: #ea8a7d;
+    --tool-error-icon: #ff7b72;
+    --error-surface: #28282f;
+    --border: var(--border-decorative);
+    --input: var(--border-control);
+    --info: #aeb6c1;
+    --info-foreground: #c4cbd6;
     --guest-foreground: var(--color-fuchsia-300);
-    --success-foreground: var(--color-emerald-400);
-    --warning-foreground: var(--color-amber-400);
-    --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
-    --update-foreground: var(--color-blue-400);
-    --sidebar: var(--card);
-    --sidebar-control-surface: var(--muted);
-    --sidebar-row-hover: var(--accent);
-    --sidebar-row-active: var(--accent);
-    --sidebar-row-selected: var(--muted);
-    --terminal-cursor: rgb(180 203 255);
-    --terminal-selection-background: rgb(180 203 255 / 25%);
+    --success: #6fbf8f;
+    --success-foreground: #6fbf8f;
+    --success-solid: #2e7550;
+    --warning: #d9b463;
+    --warning-foreground: #d9b463;
+    --warning-surface: #272b2d;
+    --update: #5b9aff;
+    --update-foreground: #7db2ff;
+    --sidebar: var(--bg-sidebar);
+    --sidebar-control-surface: rgb(255 255 255 / 6%);
+    --sidebar-row-hover: rgb(255 255 255 / 6%);
+    --sidebar-row-active: rgb(255 255 255 / 8%);
+    --sidebar-row-selected: rgb(255 255 255 / 8%);
+    --sidebar-border: var(--border-subtle);
+    --code-background: var(--bg-code-block);
+    --terminal-background: var(--bg-app);
+    --terminal-cursor: #5b9aff;
+    --terminal-selection-background: rgb(91 154 255 / 26%);
   }
 }
 
-/* Keep both sidebar implementations (default and legacy) on the same quiet
-   zinc hierarchy: zinc-50 navigation, zinc-25 hover, and white selected/raised
-   surfaces. */
+/* Keep both sidebar implementations (default and legacy) on the quiet MX Code
+   desk hierarchy: #f8f8f8 / #0e0e10 navigation with translucent hover/selected fills. */
 [data-app-sidebar] {
-  --background: var(--color-zinc-25);
-  --foreground: var(--color-zinc-900);
-  --card: var(--color-white);
-  --card-foreground: var(--color-zinc-900);
-  --accent: var(--color-zinc-100);
-  --accent-foreground: var(--color-zinc-900);
-  --muted: var(--color-zinc-50);
-  --muted-foreground: var(--color-zinc-500);
-  --border: var(--color-zinc-200);
-  --input: var(--color-zinc-300);
-  --sidebar: var(--color-zinc-50);
-  --sidebar-foreground: var(--color-zinc-900);
-  --sidebar-muted-foreground: var(--color-zinc-500);
-  --sidebar-control-surface: var(--color-zinc-100);
-  --sidebar-row-hover: var(--color-zinc-25);
-  --sidebar-row-active: var(--color-white);
-  --sidebar-row-selected: var(--color-white);
-  --sidebar-border: var(--color-zinc-200);
+  --background: var(--bg-app);
+  --foreground: #383838;
+  --card: #ffffff;
+  --card-foreground: #383838;
+  --accent: rgb(0 0 0 / 4%);
+  --accent-foreground: #383838;
+  --muted: #f4f4f5;
+  --muted-foreground: #5c5c5c;
+  --border: rgb(0 0 0 / 10%);
+  --input: #86868e;
+  --sidebar: #f8f8f8;
+  --sidebar-foreground: #383838;
+  --sidebar-muted-foreground: #5c5c5c;
+  --sidebar-control-surface: rgb(0 0 0 / 4%);
+  --sidebar-row-hover: rgb(0 0 0 / 4%);
+  --sidebar-row-active: rgb(0 0 0 / 6%);
+  --sidebar-row-selected: rgb(0 0 0 / 6%);
+  --sidebar-border: rgb(0 0 0 / 6%);
 
   @variant dark {
-    --background: #000;
-    --foreground: #f1f3f7;
-    --card: #000;
+    --background: #141416;
+    --foreground: #d0d0d0;
+    --card: #212124;
     --card-foreground: var(--foreground);
-    --accent: #191a1d;
-    --accent-foreground: #f7f9ff;
-    --muted: #0a0a0a;
-    --muted-foreground: #a3a3a3;
-    --border: rgb(255 255 255 / 8%);
-    --input: rgb(255 255 255 / 18%);
-    --sidebar: var(--card);
+    --accent: rgb(255 255 255 / 6%);
+    --accent-foreground: #e5e5e7;
+    --muted: #2a2a2d;
+    --muted-foreground: #ababad;
+    --border: rgb(255 255 255 / 10%);
+    --input: #767680;
+    --sidebar: #0e0e10;
     --sidebar-foreground: var(--foreground);
     --sidebar-muted-foreground: var(--muted-foreground);
-    --sidebar-control-surface: var(--muted);
-    --sidebar-row-hover: color-mix(in srgb, var(--contrast-foreground) 8%, transparent);
-    --sidebar-row-active: color-mix(in srgb, var(--contrast-foreground) 11%, transparent);
-    --sidebar-row-selected: color-mix(in srgb, var(--contrast-foreground) 7%, transparent);
-    --sidebar-border: var(--border);
-    /* Row metadata sits a step below read titles (75% white). */
-    --secondary-label: #8f8f8f;
+    --sidebar-control-surface: rgb(255 255 255 / 6%);
+    --sidebar-row-hover: rgb(255 255 255 / 6%);
+    --sidebar-row-active: rgb(255 255 255 / 9%);
+    --sidebar-row-selected: rgb(255 255 255 / 8%);
+    --sidebar-border: rgb(255 255 255 / 8%);
+    /* Row metadata sits a step below read titles. */
+    --secondary-label: #98989b;
   }
 }
 
@@ -1407,6 +1545,16 @@ html[data-theme-id]:not([data-theme-id=""]) {
      a distinct action color make these identical. */
   --primary: var(--app-theme-message-action);
   --primary-foreground: var(--app-theme-message-action-foreground);
+  --primary-tint: color-mix(in srgb, var(--app-theme-focus) 14%, transparent);
+  --primary-tint-hover: color-mix(in srgb, var(--app-theme-focus) 22%, transparent);
+  --primary-tint-foreground: color-mix(in srgb, var(--app-theme-focus) 85%, var(--app-theme-text));
+  --attention: var(--app-theme-focus);
+  --attention-dot: var(--app-theme-focus);
+  --border-decorative: var(--app-theme-border);
+  --border-control: var(--app-theme-input);
+  --bg-code-inline: color-mix(in srgb, var(--app-theme-focus) 12%, transparent);
+  --code-inline: var(--app-theme-code-foreground);
+  --selection: color-mix(in srgb, var(--app-theme-focus) 22%, transparent);
   --secondary: var(--app-theme-secondary);
   --secondary-foreground: var(--app-theme-secondary-foreground);
   --muted: var(--app-theme-muted);
@@ -2035,21 +2183,28 @@ code {
 }
 
 /* Keep parent scrollbar styles off iframe owners to avoid WebKit resize loops: https://webkit.org/b/324485 */
-:where(:not(iframe))::-webkit-scrollbar {
-  width: var(--app-scrollbar-width);
+:where(:not(iframe)) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--app-scrollbar-thumb) transparent;
 }
-
-:where(:not(iframe))::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-:where(:not(iframe))::-webkit-scrollbar-thumb {
-  background: var(--app-scrollbar-thumb);
-  border-radius: 3px;
-}
-
-:where(:not(iframe))::-webkit-scrollbar-thumb:hover {
-  background: var(--app-scrollbar-thumb-hover);
+@supports not (scrollbar-color: auto) {
+  :where(:not(iframe)) {
+    scrollbar-width: auto;
+  }
+  :where(:not(iframe))::-webkit-scrollbar {
+    width: var(--app-scrollbar-width);
+    height: var(--app-scrollbar-width);
+  }
+  :where(:not(iframe))::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  :where(:not(iframe))::-webkit-scrollbar-thumb {
+    background: var(--app-scrollbar-thumb);
+    border-radius: 9999px;
+  }
+  :where(:not(iframe))::-webkit-scrollbar-thumb:hover {
+    background: var(--app-scrollbar-thumb-hover);
+  }
 }
 
 /* Chat markdown rendering */
@@ -2428,9 +2583,9 @@ code {
   border-radius: 0.25rem;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
-  background: color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
+  background: var(--bg-code-inline);
   padding: 0.1em 0.35em;
-  color: var(--contrast-foreground);
+  color: var(--code-inline);
   font-size: 0.85em;
 }
 
@@ -2446,12 +2601,12 @@ code {
 .chat-markdown pre {
   max-width: 100%;
   overflow-x: auto;
-  border: 1px solid var(--contrast-border);
-  border-radius: 0.5rem;
-  background: var(--muted);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.625rem;
+  background: var(--code-background);
   padding: 0.8rem 0.9rem;
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--contrast-border) 78%, transparent) transparent;
+  scrollbar-color: var(--app-scrollbar-thumb) transparent;
 }
 
 .chat-markdown pre code {
@@ -3013,6 +3168,62 @@ code {
 
 .messages-timeline-scroll:focus-visible {
   outline: none;
+}
+
+@utility attention-ring {
+  box-shadow: var(--attention-ring-shadow);
+}
+
+/* Four spec theme presets: Paper Serif, Frosted Glass, High Contrast Compact, Retro Terminal. */
+html[data-theme-id="paper"] {
+  --font-sans: "Inter Variable", "Inter", "Platform Chinese", "PingFang SC", system-ui, sans-serif;
+  --control-radius: 0.375rem;
+  --radius: 0.375rem;
+  --message-border: #d6c5ab;
+  & .chat-markdown {
+    font-family: var(--font-greeting);
+    font-size: 1.06em;
+    line-height: 1.75;
+  }
+}
+
+html[data-theme-id="frosted"] {
+  --glass-blur: 14px;
+  --glass-opacity: 84%;
+  --control-radius: 0.625rem;
+  --radius: 0.625rem;
+  --message-border: #bfd3eb;
+  & body {
+    background-image:
+      radial-gradient(circle at 12% 8%, rgb(110 175 255 / 22%), transparent 46%),
+      radial-gradient(circle at 88% 92%, rgb(145 200 255 / 18%), transparent 48%);
+  }
+}
+
+html[data-theme-id="high-contrast"] {
+  --motion-scale: 0 !important;
+  --control-radius: 0.25rem;
+  --radius: 0.25rem;
+  --message-border: #003d99;
+  --border-decorative: #787887;
+  --border-control: #525260;
+}
+
+html[data-theme-id="retro"] {
+  --font-sans: var(--font-mono);
+  --font-greeting: var(--font-mono);
+  --control-radius: 0.125rem;
+  --radius: 0.125rem;
+  --message-border: #286137;
+  & body {
+    background-image: repeating-linear-gradient(
+      0deg,
+      rgb(125 255 154 / 2.5%) 0px,
+      rgb(125 255 154 / 2.5%) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+  }
 }
 
 /* OpenBot-style Bot workspace accents, surface polish, and restrained motion. */

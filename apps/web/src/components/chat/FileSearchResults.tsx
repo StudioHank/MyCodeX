@@ -99,7 +99,7 @@ export function FileSearchResults(props: {
   return (
     <div
       className={cn(
-        "divide-y divide-border/60 rounded-md border border-border/70 bg-muted/45",
+        "divide-y divide-border-decorative rounded-md border border-border/70 bg-muted/45",
         resultsClassName,
       )}
     >

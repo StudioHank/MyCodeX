@@ -10,9 +10,13 @@ import { converter, parse } from "culori/fn";
 import {
   BUILT_IN_THEMES,
   EMBER_THEME,
+  FROSTED_THEME,
   GROVE_THEME,
+  HIGH_CONTRAST_THEME,
   IRIS_THEME,
   OCEAN_THEME,
+  PAPER_THEME,
+  RETRO_THEME,
   T3_CHAT_THEME,
   T3_CODE_LIGHT_THEME_COLORS,
   T3_CODE_DARK_THEME_COLORS,
@@ -36,7 +40,18 @@ import { applyThemeBackground } from "./themeBackground";
 import { applyThemeCss } from "./themeCss";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 
-export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, T3_CHAT_THEME, THEME_COLOR_ROLES };
+export {
+  EMBER_THEME,
+  FROSTED_THEME,
+  GROVE_THEME,
+  HIGH_CONTRAST_THEME,
+  IRIS_THEME,
+  OCEAN_THEME,
+  PAPER_THEME,
+  RETRO_THEME,
+  T3_CHAT_THEME,
+  THEME_COLOR_ROLES,
+};
 export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
 
 const T3_CHAT_THEME_ID = "t3-chat" as const;
@@ -430,18 +445,15 @@ function legacyThemeMode(theme: ThemePreference): ThemeAppearance | null {
 
 export function getStandardThemeColors(appearance: ThemeAppearance): ThemeColors {
   if (appearance === "dark") {
-    return (standardDarkThemeColors ??= decodeThemeColors({
-      ...T3_CODE_DARK_THEME_COLORS,
-      canvas: "#000000",
-    }));
+    return (standardDarkThemeColors ??= decodeThemeColors(T3_CODE_DARK_THEME_COLORS));
   }
   return (standardLightThemeColors ??= decodeThemeColors(T3_CODE_LIGHT_THEME_COLORS));
 }
 
-// index.css paints the light bubble a step darker than the shared palette mobile uses.
+// Match the painted canvas and user message bubble in index.css.
 const STANDARD_WEB_PAINTED_COLORS: Record<ThemeAppearance, Partial<ThemeColors>> = {
-  light: { messageSurface: "#ebebed" },
-  dark: { canvas: "#000000", messageSurface: "#1e1e1e" },
+  light: { messageSurface: "#f4f4f5" },
+  dark: { canvas: "#141416", messageSurface: "#232327" },
 };
 
 /** The standard theme as index.css paints it, for solves that measure the page. */

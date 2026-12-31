@@ -60,7 +60,7 @@ function BotTurnFoldRow({
   readonly onToggle: () => void;
 }) {
   return (
-    <div className="group/timeline-row border-b border-border/60 pt-1 pb-2 pe-0.5">
+    <div className="group/timeline-row border-b border-border-decorative pt-1 pb-2 pe-0.5">
       <div className="relative flex items-center gap-1">
         <button
           type="button"

@@ -904,7 +904,7 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
     key: string,
     title: string,
     items: readonly SidebarBotEntry[],
-    tone: "default" | "warning" = "default",
+    tone: "default" | "warning" | "attention" = "default",
     options?: { readonly showGroupBadge?: boolean; readonly unassignedDropTarget?: boolean },
   ) => {
     const isUnassignedDrop = options?.unassignedDropTarget === true;
@@ -962,9 +962,11 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
           onClick={() => setCollapsedSpecial((prev) => ({ ...prev, [key]: !collapsed }))}
           className={cn(
             "flex w-full items-center gap-1 rounded-md px-2 py-1 text-left text-2xs font-semibold transition-colors",
-            tone === "warning"
-              ? "text-warning"
-              : "text-sidebar-muted-foreground hover:text-sidebar-foreground",
+            tone === "attention"
+              ? "text-attention"
+              : tone === "warning"
+                ? "text-warning"
+                : "text-sidebar-muted-foreground hover:text-sidebar-foreground",
           )}
         >
           <ChevronDownIcon
@@ -1082,7 +1084,7 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
                 className={cn(
                   "grid h-4.5 min-w-4.5 place-items-center rounded-full px-1 text-2xs font-semibold tabular-nums",
                   hasAnyWaiting
-                    ? "bg-warning/15 text-warning"
+                    ? "bg-attention-dot/12 text-attention"
                     : "bg-sidebar-control-surface text-sidebar-muted-foreground",
                 )}
               >
@@ -1261,7 +1263,7 @@ export function useSidebarBotsController({ onEnsureExpanded }: { onEnsureExpande
         )
       ) : (
         <div className="space-y-2.5">
-          {renderCollapsibleSection("waiting", gt("等待你处理"), waitingItems, "warning", {
+          {renderCollapsibleSection("waiting", gt("等待你处理"), waitingItems, "attention", {
             showGroupBadge: true,
           })}
           {renderCollapsibleSection("pinned", gt("已置顶"), pinnedItems, "default", {

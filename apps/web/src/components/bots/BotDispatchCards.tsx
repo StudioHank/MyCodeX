@@ -118,7 +118,7 @@ function PreviousAttemptsHistory({
   const gt = useGT();
   if (attempts.length === 0) return null;
   return (
-    <details className="mt-2 rounded-xl border border-border/60 bg-background/60 px-3 py-2 text-xs">
+    <details className="mt-2 rounded-xl border border-border-decorative bg-card px-3 py-2 text-xs">
       <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
         <T>
           历史执行记录（<Var>{attempts.length}</Var> 次）
@@ -128,7 +128,7 @@ function PreviousAttemptsHistory({
         {attempts.map((attempt, index) => (
           <div
             key={`${attempt.settledAt}:${attempt.startedAt ?? ""}:${attempt.status}:${attempt.result?.slice(0, 24) ?? ""}`}
-            className="rounded-lg border border-border/50 bg-background px-2.5 py-2"
+            className="rounded-lg border border-border-decorative bg-background px-2.5 py-2"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 text-2xs text-muted-foreground">
               <span className="font-medium text-foreground">
@@ -206,7 +206,8 @@ export function BotDispatchCard({
     cancelled: gt("已取消"),
   }[card.status];
   const pendingUserInputs = card.status === "running" ? (card.pendingUserInputs ?? []) : [];
-  const awaitingAction = card.status === "paused" || card.status === "needs_confirmation";
+  const isNeedsConfirmation = card.status === "needs_confirmation";
+  const awaitingAction = card.status === "paused" || isNeedsConfirmation;
   const isClosedCompact =
     !isDirectMention &&
     !showConversation &&
@@ -388,6 +389,7 @@ export function BotDispatchCard({
     <section
       className={cn(
         "bot-bubble-in rounded-3xl bg-bot-surface px-4 py-3.5 text-sm transition-colors",
+        isNeedsConfirmation && "attention-ring border border-primary/35",
         awaitingAction && !isDirectMention && !showConversation && "max-w-md",
       )}
     >
@@ -397,10 +399,14 @@ export function BotDispatchCard({
           style={!awaitingAction && !isStalled ? { color: targetAccent } : undefined}
           className={cn(
             "mt-0.5 grid size-5 place-items-center",
-            (awaitingAction || isStalled) && "text-warning",
+            isNeedsConfirmation
+              ? "text-attention"
+              : (awaitingAction || isStalled) && "text-warning",
           )}
         >
-          {awaitingAction || isStalled ? (
+          {isNeedsConfirmation ? (
+            <span className="size-2 rounded-full bg-attention-dot motion-safe:animate-pulse" />
+          ) : awaitingAction || isStalled ? (
             <AlertTriangleIcon className="size-4" />
           ) : (
             <MessageSquareIcon className="size-4" />
@@ -425,7 +431,7 @@ export function BotDispatchCard({
               className={cn(
                 "shrink-0 rounded-full px-2 py-0.5 text-2xs font-medium",
                 card.status === "needs_confirmation"
-                  ? "bg-warning/15 text-warning"
+                  ? "bg-attention-dot/12 text-attention"
                   : card.status === "running"
                     ? isStalled
                       ? "bg-warning/15 text-warning"

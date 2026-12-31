@@ -9,7 +9,7 @@ import { AttachmentImage } from "../media/AttachmentImage";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 
 const IMAGE_FRAME =
-  "size-22 shrink-0 overflow-clip rounded-xl border border-border/80 bg-background/70";
+  "size-22 shrink-0 overflow-clip rounded-xl border border-border-decorative bg-card";
 const FILE_ROW = "flex min-w-0 items-center gap-2 py-1 text-sm";
 
 /**

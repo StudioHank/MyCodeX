@@ -723,7 +723,7 @@ function BotTimelineMessageRow({
                       <summary className="w-fit cursor-pointer text-2xs font-medium text-muted-foreground hover:text-foreground">
                         {gt("查看详情")}
                       </summary>
-                      <pre className="mt-1.5 max-h-56 overflow-auto rounded-lg border border-border/60 bg-background/80 p-2 font-mono text-2xs leading-relaxed whitespace-pre-wrap break-all text-foreground/85">
+                      <pre className="mt-1.5 max-h-56 overflow-auto rounded-lg border border-border-decorative bg-background/80 p-2 font-mono text-2xs leading-relaxed whitespace-pre-wrap break-all text-foreground/85">
                         {rawFailureDetail}
                       </pre>
                     </details>
@@ -2629,7 +2629,7 @@ export function BotWorkspacePanel({
         <WorkspacePageHeader
           electron={isElectron}
           className={cn(
-            "h-12.5 justify-between gap-2.5 border-b border-border/70 px-3.5",
+            "h-(--workspace-topbar-height) justify-between gap-2.5 border-b border-border/70 px-3.5",
             hasVisibleHeaderTabs ? "bg-accent dark:bg-card" : "bg-background",
           )}
         >
@@ -2916,7 +2916,7 @@ export function BotWorkspacePanel({
           ) : null}
 
           {collaboration && source ? (
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 bg-card px-4 py-2 text-xs text-muted-foreground">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-decorative bg-card px-4 py-2 text-xs text-muted-foreground">
               <span className="truncate">
                 <T>
                   来自{" "}
