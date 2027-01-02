@@ -122,6 +122,7 @@ vi.mock("../../state/use-atom-command", () => ({
 import { BotDetailsDrawerHost } from "./BotDetailsDrawerHost";
 import { closeBotInspector } from "./botInspectorStore";
 import { formatBotMention } from "./botMentions";
+import { BotPromptEditor } from "./BotPromptEditor";
 import { BotWorkspacePanel } from "./BotWorkspacePanel";
 
 function makeBot(input: {
@@ -414,4 +415,109 @@ it("closes the overlay drawer cleanly after deleting the inspected bot", async (
     environmentId: ENV_ID,
     input: { id: daisy.id },
   });
+});
+
+it("renders @Bot labels without truncation in composers and standalone user message bubbles", async () => {
+  const { alam, daisy } = setup();
+  const initialValue = `${formatBotMention(daisy)}`;
+  await using screen = await render(
+    <ToastProvider>
+      <SharedTooltipProvider>
+        <ComposerContextActionsContext
+          value={{
+            environmentId: ENV_ID,
+            expandImage: () => {},
+            expandVideo: () => {},
+            openFile: () => {},
+            openMention: () => {},
+            openPullRequest: () => {},
+          }}
+        >
+          <div data-testid="project-composer-wrap" className="w-80">
+            <ComposerPromptEditorTiptap
+              editorRef={{ current: null }}
+              value={initialValue}
+              cursor={initialValue.length}
+              contextRecords={EMPTY_COMPOSER_CONTEXT_RECORDS}
+              skills={[]}
+              disabled={false}
+              placeholder="Type a message"
+              ariaLabel="Project composer"
+              onChange={() => {}}
+              onPaste={() => {}}
+            />
+          </div>
+          <div data-testid="bot-composer-wrap" className="w-80">
+            <BotPromptEditor
+              botId={alam.id}
+              bots={[alam, daisy]}
+              value={initialValue}
+              onChange={() => {}}
+              onSend={() => {}}
+              disabled={false}
+            />
+          </div>
+          <div className="flex flex-col items-end gap-2">
+            <div
+              data-testid="single-bot-bubble"
+              data-user-message-bubble=""
+              className="relative min-w-0 max-w-[80%] rounded-2xl bg-message p-3 text-message-foreground ring-1 ring-inset ring-message-border"
+            >
+              <ComposerContextReferenceChip
+                kind="bot"
+                contextId={`bot:${alam.mentionToken}`}
+                label={`@${alam.name}`}
+                environmentId={ENV_ID}
+              />
+            </div>
+            <div
+              data-testid="long-bot-bubble"
+              data-user-message-bubble=""
+              className="relative min-w-0 max-w-[80%] rounded-2xl bg-message p-3 text-message-foreground ring-1 ring-inset ring-message-border"
+            >
+              请协同{" "}
+              <ComposerContextReferenceChip
+                kind="bot"
+                contextId={`bot:${daisy.mentionToken}`}
+                label={`@${daisy.name}`}
+                environmentId={ENV_ID}
+              />{" "}
+              核对本季度核心指标口径、字段血缘与异常波动归因
+            </div>
+          </div>
+        </ComposerContextActionsContext>
+      </SharedTooltipProvider>
+    </ToastProvider>,
+  );
+
+  const assertNotTruncated = (label: HTMLElement, context: string) => {
+    expect(
+      label.scrollWidth,
+      `${context} should not truncate "${label.textContent}"`,
+    ).toBeLessThanOrEqual(label.clientWidth);
+  };
+
+  const composerLabel = screen
+    .getByTestId("project-composer-wrap")
+    .element()
+    .querySelector<HTMLElement>('[data-slot="context-chip-label"]')!;
+  assertNotTruncated(composerLabel, "project composer");
+
+  const botComposerLabel = screen
+    .getByTestId("bot-composer-wrap")
+    .element()
+    .querySelector<HTMLElement>('[data-slot="context-chip-label"]')!;
+  assertNotTruncated(botComposerLabel, "bot composer");
+
+  const bubbleLabel = screen
+    .getByTestId("single-bot-bubble")
+    .element()
+    .querySelector<HTMLElement>('[data-slot="context-chip-label"]')!;
+  assertNotTruncated(bubbleLabel, "single-bot user bubble");
+
+  const longBubbleLabel = screen
+    .getByTestId("long-bot-bubble")
+    .element()
+    .querySelector<HTMLElement>('[data-slot="context-chip-label"]')!;
+  assertNotTruncated(longBubbleLabel, "long user bubble");
 });

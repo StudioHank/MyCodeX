@@ -699,7 +699,7 @@ function BotMentionChip(props: {
       aria-label={gt("查看 {name} 配置", {
         name: bot?.name ?? props.label.replace(/^@/, ""),
       })}
-      className="-mx-0.5 px-0.5 transition-colors hover:bg-muted/70"
+      className="px-0.5 transition-colors hover:bg-muted/70"
       {...pressHandlers}
     >
       <BotAvatar {...bot} size="inline" />

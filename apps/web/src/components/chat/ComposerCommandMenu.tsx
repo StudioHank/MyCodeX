@@ -255,13 +255,26 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
   onSelect: (item: ComposerCommandItem) => void;
 }) {
   const gt = useGT();
+  const isBotItem = props.item.type === "bot";
+  const hasDescription = Boolean(props.item.description);
   const isPausedBot = props.item.type === "bot" && props.item.paused;
   const skillSourceKind =
     props.item.type === "skill" ? resolveProviderSkillSourceKind(props.item.skill) : null;
+  const labelRef = useRef<HTMLSpanElement>(null);
   const descriptionRef = useRef<HTMLSpanElement>(null);
+  const [labelTruncated, setLabelTruncated] = useState(false);
+  const [labelHovered, setLabelHovered] = useState(false);
   const [descriptionTruncated, setDescriptionTruncated] = useState(false);
-  // oxlint-disable-next-line mxcode/no-unreasoned-state-sync -- measures the rendered description so only cut-off text gets a tooltip
+  // oxlint-disable-next-line mxcode/no-unreasoned-state-sync -- measures the rendered label and description so only cut-off text gets a tooltip
   useLayoutEffect(() => {
+    const label = labelRef.current;
+    setLabelTruncated(
+      isBotItem &&
+        props.isActive &&
+        Boolean(props.item.label) &&
+        !!label &&
+        label.scrollWidth > label.clientWidth,
+    );
     const description = descriptionRef.current;
     setDescriptionTruncated(
       props.isActive &&
@@ -269,7 +282,16 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
         !!description &&
         description.scrollWidth > description.clientWidth,
     );
-  }, [props.isActive, props.item.description]);
+  }, [isBotItem, props.isActive, props.item.description, props.item.label]);
+  const labelTooltipOpen =
+    isBotItem &&
+    labelTruncated &&
+    (labelHovered || (props.isActive && !descriptionTruncated && !props.descriptionDismissed));
+  const labelClassName = cn(
+    "min-w-0 truncate whitespace-nowrap font-sans text-xs font-medium",
+    isBotItem ? (hasDescription ? "max-w-3/5 shrink-0" : "flex-1") : "max-w-[45%] shrink-0",
+    isPausedBot && "text-secondary-label",
+  );
 
   return (
     <CommandItem
@@ -323,29 +345,52 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
         />
       ) : null}
       <span className="flex min-w-0 flex-1 items-center gap-2">
-        <span
-          className={cn(
-            "min-w-0 max-w-[45%] shrink-0 truncate whitespace-nowrap font-sans text-xs font-medium",
-            isPausedBot && "text-secondary-label",
-          )}
-        >
-          {props.item.label}
-          {props.item.type === "mcp" ? "：" : null}
-        </span>
-        <Tooltip open={descriptionTruncated && !props.descriptionDismissed}>
-          <TooltipTrigger
-            tabIndex={-1}
-            render={
-              <span
-                ref={descriptionRef}
-                className="min-w-0 flex-1 truncate text-left text-secondary-label text-xs"
-              />
-            }
-          >
-            {props.item.description}
-          </TooltipTrigger>
-          <TooltipPopup>{props.item.description}</TooltipPopup>
-        </Tooltip>
+        {isBotItem ? (
+          <Tooltip open={labelTooltipOpen}>
+            <TooltipTrigger
+              tabIndex={-1}
+              render={
+                <span
+                  ref={labelRef}
+                  className={labelClassName}
+                  onPointerEnter={(event) => {
+                    setLabelTruncated(
+                      event.currentTarget.scrollWidth > event.currentTarget.clientWidth,
+                    );
+                    setLabelHovered(true);
+                  }}
+                  onPointerLeave={() => {
+                    setLabelHovered(false);
+                  }}
+                />
+              }
+            >
+              {props.item.label}
+            </TooltipTrigger>
+            <TooltipPopup>{props.item.label}</TooltipPopup>
+          </Tooltip>
+        ) : (
+          <span className={labelClassName}>
+            {props.item.label}
+            {props.item.type === "mcp" ? "：" : null}
+          </span>
+        )}
+        {!isBotItem || hasDescription ? (
+          <Tooltip open={descriptionTruncated && !props.descriptionDismissed && !labelHovered}>
+            <TooltipTrigger
+              tabIndex={-1}
+              render={
+                <span
+                  ref={descriptionRef}
+                  className="min-w-0 flex-1 truncate text-left text-secondary-label text-xs"
+                />
+              }
+            >
+              {props.item.description}
+            </TooltipTrigger>
+            <TooltipPopup>{props.item.description}</TooltipPopup>
+          </Tooltip>
+        ) : null}
         {props.item.type === "mcp" || props.item.type === "bot" ? (
           <span className="shrink-0 whitespace-nowrap text-right text-xs text-secondary-label">
             {props.item.type === "mcp"

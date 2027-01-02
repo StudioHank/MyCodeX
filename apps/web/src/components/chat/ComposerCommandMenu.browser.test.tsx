@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
@@ -16,9 +17,9 @@ const items: ComposerCommandItem[] = Array.from({ length: 30 }, (_, index) => ({
   description: `${LONG} ${index}`,
 }));
 
-function Menu(props: { activeItemId: string; items?: ComposerCommandItem[] }) {
+function Menu(props: { activeItemId: string; items?: ComposerCommandItem[]; widthClass?: string }) {
   return (
-    <div className="w-80">
+    <div className={props.widthClass ?? "w-80"}>
       <ComposerCommandMenu
         listId="suggestions"
         items={props.items ?? items}
@@ -122,6 +123,68 @@ it("renders unified bot rows with right-aligned status and preserves paused role
     "text-secondary-label",
   );
   expect(rows[1]!.querySelector("svg")).toBeNull();
+});
+
+it("gives bot names full remaining width when description is empty and shows a tooltip only when truncated", async () => {
+  const longName = "数据分析与指标口径核查专员助手";
+  const bots: ComposerCommandItem[] = [
+    {
+      id: "bot:long-no-desc",
+      type: "bot",
+      name: longName,
+      avatar: "mascot:A1",
+      mentionToken: "long_no_desc",
+      label: `@${longName}`,
+      description: "",
+      paused: false,
+    },
+    {
+      id: "bot:long-with-desc",
+      type: "bot",
+      name: longName,
+      avatar: "mascot:A2",
+      mentionToken: "long_with_desc",
+      label: `@${longName}`,
+      description: "负责数据治理",
+      paused: true,
+    },
+    {
+      id: "bot:short-no-desc",
+      type: "bot",
+      name: "Bob",
+      avatar: "mascot:A3",
+      mentionToken: "short_no_desc",
+      label: "@Bob",
+      description: "",
+      paused: false,
+    },
+  ];
+  await using screen = await render(<Menu activeItemId={bots[0]!.id} items={bots} />);
+  const rows = viewport().querySelectorAll("[data-composer-item-id]");
+  const nameOf = (i: number) =>
+    rows[i]!.querySelector<HTMLElement>("span.flex > span:first-child")!;
+  const statusOf = (i: number) =>
+    rows[i]!.querySelector<HTMLElement>("span.flex")!.lastElementChild!;
+
+  // Without description, the bot name uses the remaining space up to the status instead of stopping at 45%.
+  expect(nameOf(0).scrollWidth).toBeLessThanOrEqual(nameOf(0).clientWidth);
+  expect(statusOf(0).getBoundingClientRect().right).toBe(statusOf(1).getBoundingClientRect().right);
+  expect(statusOf(1).getBoundingClientRect().right).toBe(statusOf(2).getBoundingClientRect().right);
+  await vi.waitFor(() => expect(tooltipText()).toBeNull());
+
+  // With a description at w-80, the long name truncates and shows a tooltip with the full name on hover.
+  await screen.rerender(<Menu activeItemId={bots[1]!.id} items={bots} />);
+  expect(nameOf(1).scrollWidth).toBeGreaterThan(nameOf(1).clientWidth);
+  await userEvent.hover(nameOf(1));
+  await vi.waitFor(() => expect(tooltipText()).toBe(`@${longName}`));
+
+  // Narrow menu: even without description, a truly overflowing bot name truncates and reveals its full name tooltip.
+  await screen.rerender(<Menu activeItemId={bots[0]!.id} items={bots} widthClass="w-44" />);
+  expect(nameOf(0).scrollWidth).toBeGreaterThan(nameOf(0).clientWidth);
+  expect(statusOf(0).getBoundingClientRect().right).toBeLessThanOrEqual(
+    rows[0]!.getBoundingClientRect().right,
+  );
+  await vi.waitFor(() => expect(tooltipText()).toBe(`@${longName}`));
 });
 
 it("closes the highlighted row's description tooltip when the menu scrolls", async () => {
