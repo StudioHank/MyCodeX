@@ -9,8 +9,11 @@ import {
   FileJsonIcon,
   MinusIcon,
   PlusIcon,
+  RotateCcwIcon,
   SearchIcon,
+  Trash2Icon,
   TriangleAlertIcon,
+  UnlinkIcon,
   XIcon,
 } from "lucide-react";
 import { useLocation } from "@tanstack/react-router";
@@ -56,7 +59,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Kbd, KbdGroup } from "../ui/kbd";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import {
   Combobox,
@@ -1031,16 +1034,20 @@ function KeybindingRowMenu({
       <MenuPopup align="end">
         {canReset ? (
           <MenuItem disabled={isSaving} onClick={() => onReset(row)}>
+            <RotateCcwIcon aria-hidden="true" />
             <T>Reset to default</T>
           </MenuItem>
         ) : null}
+        {canReset && (canUnassign || canRemove) ? <MenuSeparator /> : null}
         {canUnassign ? (
           <MenuItem variant="destructive" disabled={isSaving} onClick={() => onUnassign(row)}>
+            <UnlinkIcon aria-hidden="true" />
             {gt("Unassign", { $context: "verb, removes the key from a keyboard shortcut" })}
           </MenuItem>
         ) : null}
         {canRemove ? (
           <MenuItem variant="destructive" disabled={isSaving} onClick={() => onRemove(row)}>
+            <Trash2Icon aria-hidden="true" />
             {gt("Remove", { $context: "verb, removes a keybinding" })}
           </MenuItem>
         ) : null}

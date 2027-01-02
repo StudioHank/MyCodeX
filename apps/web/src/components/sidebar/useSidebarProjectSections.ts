@@ -114,10 +114,21 @@ export function useSidebarProjectSections(environmentId: EnvironmentId | null) {
       const result = await settlePromise(() =>
         api.contextMenu.show(
           [
-            { id: "rename", label: gt("Rename section") },
-            { id: "up", label: gt("Move section up"), disabled: !previous },
-            { id: "down", label: gt("Move section down"), disabled: !following },
-            { id: "delete", label: gt("Delete section"), destructive: true, separatorBefore: true },
+            { id: "rename", label: gt("Rename section"), icon: "pencil" },
+            { id: "up", label: gt("Move section up"), icon: "arrow-up", disabled: !previous },
+            {
+              id: "down",
+              label: gt("Move section down"),
+              icon: "arrow-down",
+              disabled: !following,
+            },
+            {
+              id: "delete",
+              label: gt("Delete section"),
+              icon: "trash",
+              destructive: true,
+              separatorBefore: true,
+            },
           ],
           position,
           source,
@@ -166,6 +177,7 @@ export function useSidebarProjectSections(environmentId: EnvironmentId | null) {
       {
         id: "project-section-menu",
         label: gt("Move to section"),
+        icon: "folder-input",
         children: [
           ...sections.map(({ id, name }) => ({
             id: `move-to-project-section:${id}`,
@@ -174,10 +186,17 @@ export function useSidebarProjectSections(environmentId: EnvironmentId | null) {
           })),
           ...(assigned === undefined
             ? []
-            : [{ id: "remove-from-project-section", label: gt("Remove from section") }]),
+            : [
+                {
+                  id: "remove-from-project-section",
+                  label: gt("Remove from section"),
+                  icon: "folder-minus",
+                },
+              ]),
           {
             id: CREATE_PROJECT_SECTION_ITEM,
             label: gt("New section"),
+            icon: "folder-plus",
             separatorBefore: sections.length > 0,
           },
         ],

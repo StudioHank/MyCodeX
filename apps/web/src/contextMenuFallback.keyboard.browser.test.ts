@@ -210,3 +210,37 @@ it("closes an open menu and submenu on Escape before a Base UI dialog beneath it
   await userEvent.keyboard("{Escape}");
   await expect.element(dialog).not.toBeInTheDocument();
 });
+
+it("renders icons, destructive tone, and closes the previous menu on blur or a new contextmenu", async () => {
+  using _fixture = setup();
+  const first = showContextMenuFallback(
+    [
+      { id: "rename", label: "Rename", icon: "pencil" },
+      { id: "delete", label: "Delete", icon: "trash", destructive: true, separatorBefore: true },
+    ],
+    { x: 1200, y: 780 },
+  );
+  const firstMenu = document.querySelector<HTMLElement>(
+    '[data-context-menu="true"][data-level="0"]',
+  )!;
+  expect(firstMenu.style.getPropertyValue("-webkit-app-region")).toBe("no-drag");
+  const deleteButton = [...firstMenu.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent === "Delete",
+  )!;
+  expect(deleteButton.querySelector("svg")).not.toBeNull();
+  expect(deleteButton.style.color).toBe("var(--destructive-foreground)");
+  expect(firstMenu.querySelector('[data-context-menu-separator="true"]')).not.toBeNull();
+
+  // Opening a second menu dismisses the first cleanly with no duplicate menu left behind.
+  const second = showContextMenuFallback([{ id: "copy", label: "Copy", icon: "copy" }], {
+    x: 40,
+    y: 40,
+  });
+  await expect(first).resolves.toBeNull();
+  expect(document.querySelectorAll('[data-context-menu="true"]').length).toBe(1);
+
+  // Window blur dismisses the active menu cleanly.
+  window.dispatchEvent(new Event("blur"));
+  await expect(second).resolves.toBeNull();
+  expect(document.querySelectorAll('[data-context-menu="true"]').length).toBe(0);
+});

@@ -51,6 +51,7 @@ import {
   FolderGit2Icon,
   GitBranchIcon,
   MessageCircleQuestionIcon,
+  PencilIcon,
   PinIcon,
   PinOffIcon,
   ShieldQuestionIcon,
@@ -517,6 +518,7 @@ function SnoozeMenuButton(props: {
               if (picked) onSnooze(picked);
             }}
           >
+            <ClockIcon aria-hidden="true" />
             {preset.label}
             <MenuItemDetail>{preset.whenLabel}</MenuItemDetail>
           </MenuItem>
@@ -529,6 +531,7 @@ function SnoozeMenuButton(props: {
             if (choice) onSnooze(choice);
           }}
         >
+          <PencilIcon aria-hidden="true" />
           <T>Custom…</T>
         </MenuItem>
       </MenuPopup>

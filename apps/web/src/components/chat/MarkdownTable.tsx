@@ -1,5 +1,13 @@
 import { T, useGT } from "gt-react";
-import { CheckIcon, CopyIcon } from "lucide-react";
+import {
+  CheckIcon,
+  CodeIcon,
+  CopyIcon,
+  FileCodeIcon,
+  FileSpreadsheetIcon,
+  ImageIcon,
+  MessageSquareIcon,
+} from "lucide-react";
 import { useRef, type ComponentProps } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
@@ -97,19 +105,24 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
           </SharedTooltipTrigger>
           <MenuPopup align="end">
             <MenuItem onClick={() => handleCopy("markdown")}>
+              <FileCodeIcon aria-hidden="true" />
               <T>Copy as Markdown</T>
             </MenuItem>
             <MenuItem onClick={() => handleCopy("csv")}>
+              <FileSpreadsheetIcon aria-hidden="true" />
               <T>Copy as CSV</T>
             </MenuItem>
             <MenuItem onClick={() => handleCopy("html")}>
+              <CodeIcon aria-hidden="true" />
               <T>Copy as HTML</T>
             </MenuItem>
             <MenuItem onClick={handleCopyForChat}>
+              <MessageSquareIcon aria-hidden="true" />
               <T>Copy for chat apps</T>
             </MenuItem>
             {canCopyPng ? (
               <MenuItem onClick={handleCopyPng}>
+                <ImageIcon aria-hidden="true" />
                 <T>Copy as PNG</T>
               </MenuItem>
             ) : null}

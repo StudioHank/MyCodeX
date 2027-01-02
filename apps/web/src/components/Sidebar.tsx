@@ -1444,8 +1444,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             [
-              { id: "new-thread", label: gt("New thread") },
-              { id: "copy-path", label: gt("Copy path") },
+              { id: "new-thread", label: gt("New thread"), icon: "message-square-plus" },
+              { id: "copy-path", label: gt("Copy path"), icon: "copy" },
               ...(canPinProject(group)
                 ? [
                     group.pinned
@@ -2703,6 +2703,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             {
               id: "settle",
               label: gt("Settle ({count})", { count: settlingThreads.length }),
+              icon: "circle-check",
               disabled: settlingThreads.length === 0 || !canOperateThreads(settlingThreads, true),
             },
             ...(canSnoozeSelection
@@ -2710,17 +2711,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   {
                     id: "snooze",
                     label: gt("Snooze ({count})", { count }),
+                    icon: "clock",
                     disabled: !canOperateThreads(selectedThreads, true),
                     children: [
                       ...snoozePresets.map((preset) => ({
                         id: `snooze:${preset.id}`,
                         label: preset.label,
                         detail: preset.whenLabel,
+                        icon: "clock",
                         disabled: !canOperateThreads(selectedThreads, true),
                       })),
                       {
                         id: "snooze:custom",
                         label: gt("Custom…"),
+                        icon: "pencil",
                         separatorBefore: snoozePresets.length > 0,
                         disabled: !canOperateThreads(selectedThreads, true),
                       },
@@ -2743,13 +2747,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   {
                     id: "mark-unread" as const,
                     label: gt("Mark unread ({count})", { count: markUnreadThreads.length }),
+                    icon: "mail-open",
                   },
                 ]
               : []),
             {
               id: "delete",
               label: gt("Delete ({count})", { count }),
+              icon: "trash",
               destructive: true,
+              separatorBefore: true,
               disabled: !canOperateThreads(selectedThreads),
             },
           ],

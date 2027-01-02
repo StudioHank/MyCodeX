@@ -3,9 +3,12 @@ import { SessionPermissions } from "./SessionPermissions";
 import {
   ChevronRightIcon,
   ChevronsLeftRightEllipsisIcon,
+  CopyIcon,
   EllipsisIcon,
+  HashIcon,
   PencilIcon,
   RouteIcon,
+  Trash2Icon,
 } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -476,16 +479,19 @@ export function SavedBackendListRow({
           </MenuItem>
           {mcpUrl ? (
             <MenuItem onClick={() => copyMcpUrl(mcpUrl, { url: mcpUrl })}>
+              <CopyIcon aria-hidden="true" />
               <T>Copy MCP URL</T>
             </MenuItem>
           ) : null}
           {errorTraceId ? (
             <MenuItem onClick={() => copyTraceId(errorTraceId)}>
+              <HashIcon aria-hidden="true" />
               <T>Copy trace ID</T>
             </MenuItem>
           ) : null}
           <MenuSeparator />
           <MenuItem variant="destructive" onClick={() => onRemove(environment)}>
+            <Trash2Icon aria-hidden="true" />
             {isRemoving ? gt("Removing…") : gt("Remove from this device…")}
           </MenuItem>
         </MenuPopup>

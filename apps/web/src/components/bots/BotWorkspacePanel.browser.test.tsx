@@ -1912,36 +1912,36 @@ it("shows side tab close context menu on Web, blocks native edit menu, handles n
     .poll(() => screen.container.querySelector("header")?.textContent)
     .toContain("支线三");
 
-  // Right-click non-current 支线二 while viewing 支线三 and choose 关闭左侧 -> closes 支线一, keeps current 支线三.
-  // Then verify Desktop bridge path + snapshot ordering when live order changes while popup is open.
+  // Right-click non-current 支线二 while viewing 支线三 and choose 关闭其他 -> uses in-app menu even on desktopBridge.
   const previousDesktopBridge = window.desktopBridge;
-  let capturedItems: ReadonlyArray<{
-    readonly id: string;
-    readonly label: string;
-    readonly disabled?: boolean;
-  }> = [];
-  const resolveMenu = Promise.withResolvers<string | null>();
+  const nativeShowContextMenu = vi.fn(async () => null);
   window.desktopBridge = {
     ...(previousDesktopBridge ?? ({} as NonNullable<typeof window.desktopBridge>)),
-    showContextMenu: vi.fn(async (items) => {
-      capturedItems = items;
-      return resolveMenu.promise;
-    }),
+    showContextMenu: nativeShowContextMenu,
   } as NonNullable<typeof window.desktopBridge>;
   try {
     const s2TabDesktop = screen.getByRole("button", { name: "支线二" }).element();
     const desktopEvent = dispatchContextMenu(s2TabDesktop);
     expect(desktopEvent.defaultPrevented).toBe(true);
-    await expect.poll(() => capturedItems.length).toBe(4);
-    expect(capturedItems.map(({ id, label, disabled }) => ({ id, label, disabled }))).toEqual([
-      { id: "close-all", label: "关闭全部", disabled: false },
-      { id: "close-others", label: "关闭其他", disabled: false },
-      { id: "close-left", label: "关闭左侧", disabled: false },
-      { id: "close-right", label: "关闭右侧", disabled: false },
+    const menu = page.getByRole("menu");
+    await expect.element(menu).toBeVisible();
+    expect(nativeShowContextMenu).not.toHaveBeenCalled();
+    const menuItems = [...menu.element().querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    expect(
+      menuItems.map((button) => ({
+        label: button.textContent,
+        disabled: button.disabled,
+        hasIcon: button.querySelector("svg") !== null,
+      })),
+    ).toEqual([
+      { label: "关闭全部", disabled: false, hasIcon: true },
+      { label: "关闭其他", disabled: false, hasIcon: true },
+      { label: "关闭左侧", disabled: false, hasIcon: true },
+      { label: "关闭右侧", disabled: false, hasIcon: true },
     ]);
 
     // Close others around non-current 支线二 -> switches active 支线三 to retained 支线二 without deleting/archiving/interrupting.
-    resolveMenu.resolve("close-others");
+    await userEvent.click(page.getByRole("menuitem", { name: "关闭其他" }));
     await expect
       .poll(() => mockNavigate)
       .toHaveBeenCalledWith({
@@ -2312,18 +2312,13 @@ it("unifies context menu across main, side, collaboration, and archived tabs wit
   expect(mockDeleteSession).not.toHaveBeenCalled();
   expect(mockInterruptSession).not.toHaveBeenCalled();
 
-  // 5. Desktop bridge + keyboard Shift+F10 on collaboration tab passes source "keyboard" and 关闭全部 returns to main.
+  // 5. Desktop bridge + keyboard Shift+F10 on collaboration tab opens the in-app menu on its first action and 关闭全部 returns to main.
   mockNavigate.mockClear();
   const previousDesktopBridge = window.desktopBridge;
-  let capturedSource: string | undefined;
-  let capturedItems: ReadonlyArray<{ readonly id: string; readonly disabled?: boolean }> = [];
+  const nativeShowContextMenu = vi.fn(async () => null);
   window.desktopBridge = {
     ...(previousDesktopBridge ?? ({} as NonNullable<typeof window.desktopBridge>)),
-    showContextMenu: vi.fn(async (items, _position, source) => {
-      capturedItems = items;
-      capturedSource = source;
-      return "close-all";
-    }),
+    showContextMenu: nativeShowContextMenu,
   } as NonNullable<typeof window.desktopBridge>;
   try {
     const collabContainer = screen
@@ -2333,14 +2328,27 @@ it("unifies context menu across main, side, collaboration, and archived tabs wit
     expect(collabContainer).not.toBeNull();
     collabContainer!.focus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
-    await expect.poll(() => capturedItems.length).toBe(4);
-    expect(capturedSource).toBe("keyboard");
-    expect(capturedItems.map(({ id, disabled }) => ({ id, disabled }))).toEqual([
-      { id: "close-all", disabled: false },
-      { id: "close-others", disabled: false },
-      { id: "close-left", disabled: false },
-      { id: "close-right", disabled: true },
+    const menu = page.getByRole("menu");
+    await expect.element(menu).toBeVisible();
+    expect(nativeShowContextMenu).not.toHaveBeenCalled();
+    const menuItems = [...menu.element().querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    expect(
+      menuItems.map((button) => ({
+        label: button.textContent,
+        disabled: button.disabled,
+        hasIcon: button.querySelector("svg") !== null,
+      })),
+    ).toEqual([
+      { label: "关闭全部", disabled: false, hasIcon: true },
+      { label: "关闭其他", disabled: false, hasIcon: true },
+      { label: "关闭左侧", disabled: false, hasIcon: true },
+      { label: "关闭右侧", disabled: true, hasIcon: true },
     ]);
+    // Move to the first item explicitly in case the prior click left the pointer over another row.
+    expect(menu.element().contains(document.activeElement)).toBe(true);
+    await userEvent.keyboard("{Home}");
+    expect(document.activeElement?.textContent).toBe("关闭全部");
+    await userEvent.keyboard("{Enter}");
     await expect
       .poll(() => mockNavigate)
       .toHaveBeenCalledWith({

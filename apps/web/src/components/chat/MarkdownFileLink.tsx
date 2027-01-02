@@ -300,23 +300,58 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
 
     try {
       const copyItems = markdownFileCopyMenuItems({ targetPath, workspaceRelativePath });
+      const hasActionItems = Boolean(
+        onOpenMedia ||
+        onOpen ||
+        onOpenInBrowser ||
+        onOpenInDefaultApp ||
+        (onReveal && revealLabel) ||
+        (onDownload && !isDirectory),
+      );
       const clicked = await api.contextMenu.show(
         [
-          ...(onOpenMedia ? ([{ id: "preview-media", label: gt("Preview media") }] as const) : []),
-          ...(onOpen ? ([{ id: "open", label: openInEditorMenuLabel }] as const) : []),
+          ...(onOpenMedia
+            ? ([{ id: "preview-media", label: gt("Preview media"), icon: "eye" }] as const)
+            : []),
+          ...(onOpen
+            ? ([{ id: "open", label: openInEditorMenuLabel, icon: "pencil" }] as const)
+            : []),
           ...(onOpenInBrowser
-            ? ([{ id: "open-in-browser", label: gt("Open in integrated browser") }] as const)
-            : []),
-          ...(onOpenInDefaultApp
-            ? ([{ id: "open-in-default-app", label: gt("Open in default app") }] as const)
-            : []),
-          ...(onReveal && revealLabel ? ([{ id: "reveal", label: revealLabel }] as const) : []),
-          ...(onDownload && !isDirectory
             ? ([
-                { id: "download", label: gt("Download", { $context: "verb, saves a file" }) },
+                {
+                  id: "open-in-browser",
+                  label: gt("Open in integrated browser"),
+                  icon: "globe",
+                },
               ] as const)
             : []),
-          ...copyItems.map(({ id, label }) => ({ id, label })),
+          ...(onOpenInDefaultApp
+            ? ([
+                {
+                  id: "open-in-default-app",
+                  label: gt("Open in default app"),
+                  icon: "external-link",
+                },
+              ] as const)
+            : []),
+          ...(onReveal && revealLabel
+            ? ([{ id: "reveal", label: revealLabel, icon: "folder-tree" }] as const)
+            : []),
+          ...(onDownload && !isDirectory
+            ? ([
+                {
+                  id: "download",
+                  label: gt("Download", { $context: "verb, saves a file" }),
+                  icon: "download",
+                },
+              ] as const)
+            : []),
+          ...copyItems.map(({ id, label }, index) => ({
+            id,
+            label,
+            icon: "copy",
+            ...(index === 0 && hasActionItems ? { separatorBefore: true } : {}),
+          })),
         ] as const,
         position,
         source,

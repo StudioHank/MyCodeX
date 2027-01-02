@@ -71,4 +71,28 @@ describe("LocalApi", () => {
 
     await expect(createLocalApi().dialogs.confirm("Delete this thread?")).resolves.toBe(false);
   });
+
+  it("uses the in-app context menu even when desktopBridge is present", async () => {
+    const nativeShow = vi.fn().mockResolvedValue("native");
+    Object.defineProperty(testWindow(), "desktopBridge", {
+      configurable: true,
+      value: { showContextMenu: nativeShow },
+    });
+    showContextMenuFallbackMock.mockResolvedValue("rename");
+    const { createLocalApi } = await import("./localApi");
+    const api = createLocalApi();
+
+    await expect(
+      api.contextMenu.show([{ id: "rename", label: "Rename", icon: "pencil" }], { x: 10, y: 20 }),
+    ).resolves.toBe("rename");
+    expect(showContextMenuFallbackMock).toHaveBeenCalledWith(
+      [{ id: "rename", label: "Rename", icon: "pencil" }],
+      { x: 10, y: 20 },
+      undefined,
+    );
+    expect(nativeShow).not.toHaveBeenCalled();
+
+    await api.contextMenu.close();
+    expect(dismissContextMenuMock).toHaveBeenCalledTimes(1);
+  });
 });

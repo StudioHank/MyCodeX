@@ -11,7 +11,15 @@ import { pickModelSelection } from "@t3tools/shared/model";
 import { AsyncResult } from "effect/reactivity";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { CheckIcon, MoreVertical, PlusIcon, ServerIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ListIcon,
+  MoreVertical,
+  PencilIcon,
+  PlusIcon,
+  ServerIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useId, useState } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 
@@ -54,7 +62,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Label } from "../ui/label";
 import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
@@ -153,15 +161,19 @@ export function TextGeneratorsSettings({
                       </MenuTrigger>
                       <MenuPopup align="end">
                         <MenuItem onClick={() => setEditing({ id, config })}>
+                          <PencilIcon aria-hidden="true" />
                           <T>Edit</T>
                         </MenuItem>
                         <MenuItem
                           disabled={!config.enabled}
                           onClick={() => setViewing({ id, config })}
                         >
+                          <ListIcon aria-hidden="true" />
                           <T>Show models</T>
                         </MenuItem>
+                        <MenuSeparator />
                         <MenuItem variant="destructive" onClick={() => setRemoving(id)}>
+                          <Trash2Icon aria-hidden="true" />
                           <T>Remove</T>
                         </MenuItem>
                       </MenuPopup>

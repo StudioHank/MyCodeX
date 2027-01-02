@@ -18,7 +18,7 @@ import {
   normalizePlanMarkdownForExport,
 } from "../../proposedPlan";
 import ChatMarkdown from "../ChatMarkdown";
-import { EllipsisIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, DownloadIcon, EllipsisIcon, FolderPlusIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -184,15 +184,18 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
           </MenuTrigger>
           <MenuPopup align="end">
             <MenuItem onClick={handleCopyPlan}>
+              {isCopied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
               {isCopied ? gt("Copied!") : gt("Copy to clipboard")}
             </MenuItem>
             <MenuItem onClick={handleDownload}>
+              <DownloadIcon aria-hidden="true" />
               <T>Download as markdown</T>
             </MenuItem>
             <MenuItem
               onClick={openSaveDialog}
               disabled={!canWriteFiles || !workspaceRoot || isSavingToWorkspace}
             >
+              <FolderPlusIcon aria-hidden="true" />
               <T>Save to workspace</T>
             </MenuItem>
           </MenuPopup>

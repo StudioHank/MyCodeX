@@ -2557,10 +2557,25 @@ export function BotWorkspacePanel({
       snapshotHasMainSession,
     );
     const items: ContextMenuItem<BotTopSideTabCloseAction>[] = [
-      { id: "close-all", label: gt("关闭全部"), disabled: disabled["close-all"] },
-      { id: "close-others", label: gt("关闭其他"), disabled: disabled["close-others"] },
-      { id: "close-left", label: gt("关闭左侧"), disabled: disabled["close-left"] },
-      { id: "close-right", label: gt("关闭右侧"), disabled: disabled["close-right"] },
+      { id: "close-all", label: gt("关闭全部"), icon: "circle-x", disabled: disabled["close-all"] },
+      {
+        id: "close-others",
+        label: gt("关闭其他"),
+        icon: "copy-x",
+        disabled: disabled["close-others"],
+      },
+      {
+        id: "close-left",
+        label: gt("关闭左侧"),
+        icon: "arrow-left-to-line",
+        disabled: disabled["close-left"],
+      },
+      {
+        id: "close-right",
+        label: gt("关闭右侧"),
+        icon: "arrow-right-to-line",
+        disabled: disabled["close-right"],
+      },
     ];
     const position = { x: event.clientX, y: event.clientY };
     const source = contextMenuSourceOf(event);

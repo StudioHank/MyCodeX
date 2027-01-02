@@ -217,10 +217,12 @@ export function buildThreadActionMenuItems(
                     id: `snooze:${preset.id}` as const,
                     label: preset.label,
                     detail: preset.whenLabel,
+                    icon: "clock",
                   })),
                   {
                     id: "snooze:custom" as const,
                     label: resolve(msg("Custom…")),
+                    icon: "pencil",
                     separatorBefore: state.snoozePresets.length > 0,
                   },
                 ],

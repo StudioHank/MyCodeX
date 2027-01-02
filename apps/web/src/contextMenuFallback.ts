@@ -167,6 +167,182 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
     { tag: "circle", attrs: { cx: "17", cy: "15", r: "3" } },
     { tag: "path", attrs: { d: "m21 19-1.9-1.9" } },
   ],
+  "archive-x": [
+    { tag: "rect", attrs: { width: "20", height: "5", x: "2", y: "3", rx: "1" } },
+    { tag: "path", attrs: { d: "M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" } },
+    { tag: "path", attrs: { d: "m9.5 17 5-5" } },
+    { tag: "path", attrs: { d: "m9.5 12 5 5" } },
+  ],
+  "arrow-up": [
+    { tag: "path", attrs: { d: "m5 12 7-7 7 7" } },
+    { tag: "path", attrs: { d: "M12 19V5" } },
+  ],
+  "arrow-down": [
+    { tag: "path", attrs: { d: "M12 5v14" } },
+    { tag: "path", attrs: { d: "m19 12-7 7-7-7" } },
+  ],
+  "arrow-down-to-line": [
+    { tag: "path", attrs: { d: "M12 17V3" } },
+    { tag: "path", attrs: { d: "m6 11 6 6 6-6" } },
+    { tag: "path", attrs: { d: "M19 21H5" } },
+  ],
+  "arrow-left-to-line": [
+    { tag: "path", attrs: { d: "M3 19V5" } },
+    { tag: "path", attrs: { d: "m13 6-6 6 6 6" } },
+    { tag: "path", attrs: { d: "M7 12h14" } },
+  ],
+  "arrow-right-to-line": [
+    { tag: "path", attrs: { d: "M17 12H3" } },
+    { tag: "path", attrs: { d: "m11 18 6-6-6-6" } },
+    { tag: "path", attrs: { d: "M21 5v14" } },
+  ],
+  "at-sign": [
+    { tag: "circle", attrs: { cx: "12", cy: "12", r: "4" } },
+    { tag: "path", attrs: { d: "M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" } },
+  ],
+  "circle-x": [
+    { tag: "circle", attrs: { cx: "12", cy: "12", r: "10" } },
+    { tag: "path", attrs: { d: "m15 9-6 6" } },
+    { tag: "path", attrs: { d: "m9 9 6 6" } },
+  ],
+  "clipboard-paste": [
+    { tag: "path", attrs: { d: "M11 14h10" } },
+    { tag: "path", attrs: { d: "M16 4h2a2 2 0 0 1 2 2v1.344" } },
+    { tag: "path", attrs: { d: "m17 18 4-4-4-4" } },
+    { tag: "path", attrs: { d: "M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 1.793-1.113" } },
+    { tag: "rect", attrs: { x: "8", y: "2", width: "8", height: "4", rx: "1" } },
+  ],
+  "copy-plus": [
+    { tag: "line", attrs: { x1: "15", x2: "15", y1: "12", y2: "18" } },
+    { tag: "line", attrs: { x1: "12", x2: "18", y1: "15", y2: "15" } },
+    { tag: "rect", attrs: { width: "14", height: "14", x: "8", y: "8", rx: "2", ry: "2" } },
+    { tag: "path", attrs: { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" } },
+  ],
+  "copy-x": [
+    { tag: "line", attrs: { x1: "12", x2: "18", y1: "12", y2: "18" } },
+    { tag: "line", attrs: { x1: "12", x2: "18", y1: "18", y2: "12" } },
+    { tag: "rect", attrs: { width: "14", height: "14", x: "8", y: "8", rx: "2", ry: "2" } },
+    { tag: "path", attrs: { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" } },
+  ],
+  download: [
+    { tag: "path", attrs: { d: "M12 15V3" } },
+    { tag: "path", attrs: { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" } },
+    { tag: "path", attrs: { d: "m7 10 5 5 5-5" } },
+  ],
+  "external-link": [
+    { tag: "path", attrs: { d: "M15 3h6v6" } },
+    { tag: "path", attrs: { d: "M10 14 21 3" } },
+    { tag: "path", attrs: { d: "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" } },
+  ],
+  eye: [
+    {
+      tag: "path",
+      attrs: {
+        d: "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0",
+      },
+    },
+    { tag: "circle", attrs: { cx: "12", cy: "12", r: "3" } },
+  ],
+  file: [
+    {
+      tag: "path",
+      attrs: {
+        d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
+      },
+    },
+    { tag: "path", attrs: { d: "M14 2v5a1 1 0 0 0 1 1h5" } },
+  ],
+  "folder-input": [
+    {
+      tag: "path",
+      attrs: {
+        d: "M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1",
+      },
+    },
+    { tag: "path", attrs: { d: "M2 13h10" } },
+    { tag: "path", attrs: { d: "m9 16 3-3-3-3" } },
+  ],
+  "folder-minus": [
+    { tag: "path", attrs: { d: "M9 13h6" } },
+    {
+      tag: "path",
+      attrs: {
+        d: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z",
+      },
+    },
+  ],
+  globe: [
+    { tag: "circle", attrs: { cx: "12", cy: "12", r: "10" } },
+    { tag: "path", attrs: { d: "M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" } },
+    { tag: "path", attrs: { d: "M2 12h20" } },
+  ],
+  image: [
+    { tag: "rect", attrs: { width: "18", height: "18", x: "3", y: "3", rx: "2", ry: "2" } },
+    { tag: "circle", attrs: { cx: "9", cy: "9", r: "2" } },
+    { tag: "path", attrs: { d: "m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" } },
+  ],
+  link: [
+    { tag: "path", attrs: { d: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" } },
+    { tag: "path", attrs: { d: "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" } },
+  ],
+  "link-2-off": [
+    { tag: "path", attrs: { d: "M9 17H7A5 5 0 0 1 7 7" } },
+    { tag: "path", attrs: { d: "M15 7h2a5 5 0 0 1 4 8" } },
+    { tag: "line", attrs: { x1: "8", x2: "12", y1: "12", y2: "12" } },
+    { tag: "line", attrs: { x1: "2", x2: "22", y1: "2", y2: "22" } },
+  ],
+  "maximize-2": [
+    { tag: "path", attrs: { d: "M15 3h6v6" } },
+    { tag: "path", attrs: { d: "m21 3-7 7" } },
+    { tag: "path", attrs: { d: "m3 21 7-7" } },
+    { tag: "path", attrs: { d: "M9 21H3v-6" } },
+  ],
+  "square-arrow-out-up-right": [
+    { tag: "path", attrs: { d: "M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6" } },
+    { tag: "path", attrs: { d: "m21 3-9 9" } },
+    { tag: "path", attrs: { d: "M15 3h6v6" } },
+  ],
+  "text-select": [
+    { tag: "path", attrs: { d: "M14 21h1" } },
+    { tag: "path", attrs: { d: "M14 3h1" } },
+    { tag: "path", attrs: { d: "M19 3a2 2 0 0 1 2 2" } },
+    { tag: "path", attrs: { d: "M21 14v1" } },
+    { tag: "path", attrs: { d: "M21 19a2 2 0 0 1-2 2" } },
+    { tag: "path", attrs: { d: "M21 9v1" } },
+    { tag: "path", attrs: { d: "M3 14v1" } },
+    { tag: "path", attrs: { d: "M3 9v1" } },
+    { tag: "path", attrs: { d: "M5 21a2 2 0 0 1-2-2" } },
+    { tag: "path", attrs: { d: "M5 3a2 2 0 0 0-2 2" } },
+    { tag: "path", attrs: { d: "M7 12h10" } },
+    { tag: "path", attrs: { d: "M7 16h6" } },
+    { tag: "path", attrs: { d: "M7 8h8" } },
+    { tag: "path", attrs: { d: "M9 21h1" } },
+    { tag: "path", attrs: { d: "M9 3h1" } },
+  ],
+  "volume-2": [
+    {
+      tag: "path",
+      attrs: {
+        d: "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z",
+      },
+    },
+    { tag: "path", attrs: { d: "M16 9a5 5 0 0 1 0 6" } },
+    { tag: "path", attrs: { d: "M19.364 18.364a9 9 0 0 0 0-12.728" } },
+  ],
+  "volume-x": [
+    {
+      tag: "path",
+      attrs: {
+        d: "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z",
+      },
+    },
+    { tag: "line", attrs: { x1: "22", x2: "16", y1: "9", y2: "15" } },
+    { tag: "line", attrs: { x1: "16", x2: "22", y1: "9", y2: "15" } },
+  ],
+  x: [
+    { tag: "path", attrs: { d: "M18 6 6 18" } },
+    { tag: "path", attrs: { d: "m6 6 12 12" } },
+  ],
   trash: [
     { tag: "path", attrs: { d: "M3 6h18" } },
     { tag: "path", attrs: { d: "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" } },
@@ -405,9 +581,9 @@ export function showContextMenuFallback<T extends string>(
 
       const menu = document.createElement("div");
       menu.className =
-        "dropdown-glass fixed z-[10000] min-w-32 max-w-sm overflow-hidden rounded-lg bg-clip-padding text-popover-foreground outline-none";
+        "dropdown-glass fixed z-[10000] min-w-32 max-w-sm overflow-hidden rounded-lg bg-clip-padding text-popover-foreground shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] outline-none [-webkit-app-region:no-drag] dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]";
       menu.style.cssText =
-        "position:fixed;z-index:10000;min-width:8rem;max-width:24rem;overflow:hidden;border-radius:var(--radius-lg);background-clip:padding-box;color:var(--contrast-popover-foreground);outline:none;pointer-events:auto;";
+        "position:fixed;z-index:10000;min-width:8rem;max-width:24rem;overflow:hidden;border-radius:var(--radius-lg);background-clip:padding-box;color:var(--contrast-popover-foreground);outline:none;pointer-events:auto;-webkit-app-region:no-drag;";
       menu.style.left = `${preferredLeft}px`;
       menu.style.top = `${preferredTop}px`;
       menu.dataset.level = String(level);

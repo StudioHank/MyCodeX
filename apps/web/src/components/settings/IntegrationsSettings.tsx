@@ -35,7 +35,14 @@ import {
 import { usePrimaryManagedPolicy } from "~/state/managedPolicy";
 import { isValidSearchUrlTemplate } from "@t3tools/shared/preview";
 import { PREVIEW_VIEWPORT_PRESETS } from "@t3tools/shared/previewViewport";
-import { MoreVertical, Plus as PlusIcon } from "lucide-react";
+import {
+  CheckIcon,
+  DownloadIcon,
+  EraserIcon,
+  MoreVertical,
+  Plus as PlusIcon,
+  Trash2Icon,
+} from "lucide-react";
 import * as Schema from "effect/Schema";
 import { useRef, useState } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -1169,10 +1176,11 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
               disabled={!settingsHydrated || atProfileLimit}
               onClick={() => createProfile(gt("New profile"))}
             >
+              <PlusIcon aria-hidden="true" />
               <T>Blank profile</T>
             </MenuItem>
             {atProfileLimit ? (
-              <MenuItem disabled>
+              <MenuItem inset disabled>
                 <T>You&rsquo;ve reached the profile limit</T>
               </MenuItem>
             ) : null}
@@ -1182,13 +1190,15 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
                 <T>Import from</T>
               </MenuGroupLabel>
               {cookieImportDenial !== undefined ? (
-                <MenuItem disabled>{cookieImportDenial}</MenuItem>
+                <MenuItem inset disabled>
+                  {cookieImportDenial}
+                </MenuItem>
               ) : sources === null ? (
-                <MenuItem disabled>
+                <MenuItem inset disabled>
                   <T>Looking for browsers…</T>
                 </MenuItem>
               ) : importableSources.length === 0 ? (
-                <MenuItem disabled>
+                <MenuItem inset disabled>
                   <T>No supported browsers found</T>
                 </MenuItem>
               ) : (
@@ -1210,11 +1220,12 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
                         });
                       }}
                     >
+                      <DownloadIcon aria-hidden="true" />
                       {source.name}
                     </MenuItem>
                   ))}
                   {primaryEnvironment == null ? (
-                    <MenuItem disabled>
+                    <MenuItem inset disabled>
                       <T>Connect to an environment to import cookies</T>
                     </MenuItem>
                   ) : null}
@@ -1287,9 +1298,12 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
                       }
                     }}
                   >
+                    <CheckIcon aria-hidden="true" />
                     <T>Set as default</T>
                   </MenuItem>
+                  <MenuSeparator />
                   <MenuItem
+                    variant="destructive"
                     disabled={!settingsHydrated || !removalAvailable}
                     onClick={() => {
                       if (serverProfileData.environmentIds.length > 0) {
@@ -1297,6 +1311,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
                       } else clearProfileData(profile.id, profile.name);
                     }}
                   >
+                    <EraserIcon aria-hidden="true" />
                     <T>Clear cookies and cache</T>
                   </MenuItem>
                   {builtIn ? null : (
@@ -1307,13 +1322,14 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
                         if (settingsHydrated) setProfilePendingRemoval(profile);
                       }}
                     >
+                      <Trash2Icon aria-hidden="true" />
                       <T>Remove profile and data</T>
                     </MenuItem>
                   )}
                   {!removalAvailable ? (
                     <>
                       <MenuSeparator />
-                      <MenuItem disabled>
+                      <MenuItem inset disabled>
                         {environmentsReady
                           ? gt("Connect to an environment to clear profile data")
                           : gt("Checking environments…")}
