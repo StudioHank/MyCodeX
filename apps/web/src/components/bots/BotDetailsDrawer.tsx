@@ -14,7 +14,7 @@ import {
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useLocale, useMessages } from "gt-react";
 import {
   ArrowUpRightIcon,
   BookOpenIcon,
@@ -78,6 +78,8 @@ import { Textarea } from "../ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BOT_MASCOT_IDS, BotAvatar, isCustomBotAvatar } from "./BotAvatar";
 import { useBotGroups } from "./botGroups";
+import type { SessionTurnUsageSummary } from "@t3tools/client-runtime/state/turn-usage";
+import { formatCompactSessionUsageValue, TurnUsageTooltipContent } from "../usage/TurnUsageBadge";
 import { BotGroupSelect } from "./BotGroupSelect";
 import {
   BotGrowthTimeline,
@@ -450,6 +452,7 @@ export function BotDetailsDrawer({
   bot,
   bots,
   dispatches,
+  sessionUsage,
   environmentId,
   docked = false,
   onAddKnowledge,
@@ -471,6 +474,7 @@ export function BotDetailsDrawer({
   readonly bot: BotRecord;
   readonly bots?: readonly BotRecord[];
   readonly dispatches: readonly BotDispatchRequest[];
+  readonly sessionUsage?: SessionTurnUsageSummary | null;
   readonly environmentId?: EnvironmentId | undefined;
   readonly docked?: boolean;
   readonly onDeleteKnowledge?: (fileName: string) => Promise<boolean>;
@@ -490,6 +494,7 @@ export function BotDetailsDrawer({
   readonly animationDurationMs?: number;
 }) {
   const gt = useGT();
+  const locale = useLocale();
   const m = useMessages();
   const fieldIdPrefix = useId();
   const isMobile = useMediaQuery("(max-width: 760px)");
@@ -989,6 +994,43 @@ export function BotDetailsDrawer({
                 <T>点击头像更换形象与主题色</T>
               </span>
             </div>
+
+            {/* Current session cumulative usage */}
+            {sessionUsage ? (
+              <div className="overflow-hidden rounded-2xl border border-border/70 bg-card">
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        data-slot="bot-drawer-session-usage"
+                        className="flex w-full cursor-default items-center justify-between gap-2 px-3 py-2 text-left text-xs outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      />
+                    }
+                  >
+                    <span className="text-muted-foreground">
+                      <T>当前对话消耗</T>
+                    </span>
+                    <span className="font-medium text-foreground tabular-nums">
+                      {formatCompactSessionUsageValue(sessionUsage.usage, locale)}
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipPopup side="left" sideOffset={10}>
+                    <TurnUsageTooltipContent
+                      usage={sessionUsage.usage}
+                      sessionSummary={{
+                        reportedTurns: sessionUsage.reportedTurns,
+                        totalTerminalTurns: sessionUsage.totalTerminalTurns,
+                        unreportedTurns: sessionUsage.unreportedTurns,
+                        pricedTurns: sessionUsage.pricedTurns,
+                        unpricedTurns: sessionUsage.unpricedTurns,
+                        models: sessionUsage.models,
+                      }}
+                    />
+                  </TooltipPopup>
+                </Tooltip>
+              </div>
+            ) : null}
 
             {/* Grouped Card 1: 基础身份 */}
             <div className="space-y-1.5">

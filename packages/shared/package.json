@@ -7,6 +7,10 @@
       "types": "./src/botWorkStatus.ts",
       "import": "./src/botWorkStatus.ts"
     },
+    "./turnUsage": {
+      "types": "./src/turnUsage.ts",
+      "import": "./src/turnUsage.ts"
+    },
     "./pullRequestAnchor": {
       "types": "./src/pullRequestAnchor.ts",
       "import": "./src/pullRequestAnchor.ts"

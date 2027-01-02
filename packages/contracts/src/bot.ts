@@ -22,6 +22,7 @@ import {
 } from "./orchestrationV2.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { ProviderUserInputAnswers } from "./providerPolicy.ts";
+import { SettledTurnUsage } from "./usage.ts";
 
 export const BotTriggerKind = Schema.Literals(["manual", "cron", "im_mention", "webhook"]);
 export type BotTriggerKind = typeof BotTriggerKind.Type;
@@ -141,6 +142,7 @@ export const BotDispatchAttemptRecord = Schema.Struct({
   failureReason: Schema.optional(BotExecutionFailureReason),
   result: Schema.optional(Schema.String),
   turnItems: Schema.optional(Schema.Array(OrchestrationV2TurnItemJson)),
+  settledUsage: Schema.optional(SettledTurnUsage),
   startedAt: Schema.optional(IsoDateTime),
   settledAt: IsoDateTime,
 });
@@ -192,6 +194,7 @@ export const BotDispatchRequest = Schema.Struct({
   streamingText: Schema.optional(Schema.String),
   result: Schema.optional(Schema.String),
   failureReason: Schema.optional(BotExecutionFailureReason),
+  settledUsage: Schema.optional(SettledTurnUsage),
   previousAttempts: Schema.optional(Schema.Array(BotDispatchAttemptRecord)),
   parentId: Schema.optional(TrimmedNonEmptyString),
   depth: Schema.Number,
@@ -261,6 +264,7 @@ export const BotChatMessage = Schema.Struct({
   completedAt: Schema.optional(IsoDateTime),
   turnItems: Schema.optional(Schema.Array(OrchestrationV2TurnItemJson)),
   pendingUserInputs: Schema.optional(Schema.Array(BotPendingUserInput)),
+  settledUsage: Schema.optional(SettledTurnUsage),
 });
 export type BotChatMessage = typeof BotChatMessage.Type;
 

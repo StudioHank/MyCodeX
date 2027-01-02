@@ -148,6 +148,11 @@ import { toastManager } from "../ui/toast";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 
 import { areModelOptionsEqual } from "./botModelOptions";
+import {
+  resolveBotCollaborationUsage,
+  resolveBotSessionUsage,
+} from "@t3tools/client-runtime/state/turn-usage";
+import { SessionUsageHeaderBadge, TurnUsageBadge } from "../usage/TurnUsageBadge";
 import { BotAvatar, BotUserAvatar } from "./BotAvatar";
 import {
   BotComposerAttachmentStrip,
@@ -639,10 +644,13 @@ function BotTimelineMessageRow({
                       onImageExpand={onExpandImage}
                     />
                   </div>
-                  <div className="mb-1 flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover/msg:opacity-100">
+                  <div className="mb-1 flex shrink-0 items-center gap-1 opacity-0 transition-opacity pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/msg:opacity-100">
                     <span className="text-2xs text-muted-foreground/75 tabular-nums">
                       {formatMessageTime(msg.createdAt)}
                     </span>
+                    {msg.status !== "running" && msg.settledUsage ? (
+                      <TurnUsageBadge usage={msg.settledUsage} className="text-2xs" />
+                    ) : null}
                     <button
                       type="button"
                       aria-label={gt("复制消息")}
@@ -685,12 +693,21 @@ function BotTimelineMessageRow({
                 </div>
               ) : null}
               {isInterrupted ? (
-                <span
-                  data-bot-message-interrupted="true"
-                  className="inline-flex items-center gap-1 rounded-full bg-muted/70 px-2 py-0.5 text-2xs text-muted-foreground select-none"
-                >
-                  {gt("已中断")}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    data-bot-message-interrupted="true"
+                    className="inline-flex items-center gap-1 rounded-full bg-muted/70 px-2 py-0.5 text-2xs text-muted-foreground select-none"
+                  >
+                    {gt("已中断")}
+                  </span>
+                  {displayBotText.trim().length === 0 && msg.settledUsage ? (
+                    <TurnUsageBadge
+                      usage={msg.settledUsage}
+                      className="text-2xs"
+                      revealClassName="opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/msg:opacity-100"
+                    />
+                  ) : null}
+                </div>
               ) : null}
               {isFailed && failureSummary ? (
                 <div className="w-fit max-w-[min(88%,620px)] rounded-2xl border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs text-foreground">
@@ -2613,6 +2630,11 @@ export function BotWorkspacePanel({
     visibleSideSessions.length > 0 ||
     collaboration !== undefined ||
     activeSession?.archivedAt !== undefined;
+  const activeSessionUsageSummary = collaboration
+    ? resolveBotCollaborationUsage(collaboration.dispatches)
+    : activeSession
+      ? resolveBotSessionUsage(visibleMessages)
+      : null;
   const retryUserMessageByReplyId = new Map<string, BotChatMessage>();
   let latestRetryableUserMsg: BotChatMessage | undefined;
   for (const entry of visibleMessages) {
@@ -2890,6 +2912,12 @@ export function BotWorkspacePanel({
               <span className="max-sm:hidden">{gt("新对话")}</span>
             </SharedTooltipTrigger>
           </div>
+          {activeSessionUsageSummary ? (
+            <SessionUsageHeaderBadge
+              summary={activeSessionUsageSummary}
+              className="hidden sm:inline-flex"
+            />
+          ) : null}
         </WorkspacePageHeader>
 
         {/* Main Full-Width Chat Area */}
@@ -3695,6 +3723,7 @@ export function BotWorkspacePanel({
         bot={bot}
         bots={bots}
         dispatches={dispatches ?? []}
+        sessionUsage={activeSessionUsageSummary}
         environmentId={primaryEnvironmentId}
         onAddKnowledge={handleAddKnowledge}
         onDeleteKnowledge={async (fileName) => {

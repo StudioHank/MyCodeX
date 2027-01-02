@@ -872,3 +872,125 @@ it.effect(
       ]);
     }),
 );
+
+it.effect(
+  "persists settledUsage on failed dispatches, archives it on retry, and clears it from the new attempt",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const rootDir = yield* fs.makeTempDirectoryScoped({ prefix: "mxcode-bot-usage-" });
+      const baseDir = path.join(rootDir, "bots-home");
+      const botsRoot = path.join(baseDir, "bots");
+      yield* fs.makeDirectory(botsRoot, { recursive: true });
+
+      const layer = BotService.layer.pipe(
+        Layer.provide(botTestSqlLayer),
+        Layer.provide(
+          ServerConfig.layerTest(baseDir, baseDir).pipe(Layer.provide(NodeServices.layer)),
+        ),
+        Layer.provide(NodeServices.layer),
+        Layer.provide(NodeCrypto.layer),
+      );
+
+      yield* Effect.gen(function* () {
+        const service = yield* BotService;
+        const { bot } = yield* service.upsert({
+          name: "Ethan",
+          soul: "Engineer",
+          primaryModel: "claude-sonnet-4-5",
+        });
+
+        let attempt = 0;
+        const attemptOneUsage = {
+          uncachedInputTokens: 1_000,
+          cachedInputTokens: 500,
+          cacheCreationTokens: 0,
+          outputTokens: 300,
+          reasoningTokens: 50,
+          totalTokens: 1_800,
+          model: "claude-sonnet-4-5",
+          costUsd: 0.015,
+          costSource: "modelPriced" as const,
+          costBasis: "publicRates" as const,
+        };
+        const attemptTwoUsage = {
+          uncachedInputTokens: 2_000,
+          cachedInputTokens: 0,
+          cacheCreationTokens: 0,
+          outputTokens: 400,
+          reasoningTokens: 0,
+          totalTokens: 2_400,
+          model: "claude-sonnet-4-5",
+          costUsd: 0.02,
+          costSource: "modelPriced" as const,
+          costBasis: "publicRates" as const,
+        };
+
+        const secondDone = yield* Deferred.make<void>();
+        yield* service.registerTurnExecutor((input) =>
+          Effect.gen(function* () {
+            if (input.dispatch === undefined) return { status: "completed", text: "ok" };
+            attempt += 1;
+            if (attempt === 1) {
+              return {
+                status: "failed",
+                text: "partial failure",
+                failureReason: "provider_error",
+                errorMessage: "boom",
+                settledUsage: attemptOneUsage,
+              };
+            }
+            yield* Deferred.await(secondDone);
+            return {
+              status: "completed",
+              text: "recovered",
+              settledUsage: attemptTwoUsage,
+            };
+          }),
+        );
+
+        const [failedCard] = yield* service.dispatch({
+          context: makeBotContextPack({
+            source: {
+              kind: "project",
+              projectId: ProjectId.make("proj_usage"),
+              threadId: ThreadId.make("thread_usage"),
+              messageId: MessageId.make("msg_usage"),
+            },
+            title: "Usage",
+            messages: [],
+          }),
+          request: "Check usage",
+          origin: "mention",
+          botIds: [bot.id],
+          sender: "Owner",
+        });
+        assert.strictEqual(failedCard?.status, "failed");
+        assert.deepStrictEqual(failedCard?.settledUsage, attemptOneUsage);
+
+        const retryRes = yield* service.dispatchAction({ id: failedCard!.id, action: "retry" });
+        assert.isTrue(retryRes.accepted);
+        const runningRetry = (yield* service.list).dispatches?.find((c) => c.id === failedCard!.id);
+        assert.isUndefined(runningRetry?.settledUsage);
+        assert.deepStrictEqual(runningRetry?.previousAttempts?.[0]?.settledUsage, attemptOneUsage);
+
+        yield* Deferred.succeed(secondDone, undefined);
+        const settledOption = yield* service.subscribeList().pipe(
+          Stream.filter(
+            (list) =>
+              list.dispatches?.some(
+                (card) => card.id === failedCard!.id && card.status === "completed",
+              ) === true,
+          ),
+          Stream.runHead,
+        );
+        assert.strictEqual(settledOption._tag, "Some");
+        if (settledOption._tag !== "Some") return;
+        const doneCard = settledOption.value.dispatches?.find((c) => c.id === failedCard!.id);
+        assert.strictEqual(doneCard?.status, "completed");
+        assert.deepStrictEqual(doneCard?.settledUsage, attemptTwoUsage);
+        assert.deepStrictEqual(doneCard?.previousAttempts?.[0]?.settledUsage, attemptOneUsage);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);

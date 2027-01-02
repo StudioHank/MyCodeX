@@ -11,6 +11,8 @@ import {
   type UsagePricing,
   type UsageSummary,
   type UsageSummaryInput,
+  type SettledTurnUsage,
+  type TurnTokenUsage,
   UsageReadError,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -56,6 +58,7 @@ import {
   parseRateTable,
   type RateTable,
 } from "./usagePricing.ts";
+import { priceTurnTokenUsage } from "./turnUsageSettlement.ts";
 import {
   DESKTOP_HOST_SCOPE_ENV,
   listTranscriptFiles,
@@ -172,6 +175,11 @@ export class UsageService extends Context.Service<
   {
     readonly readSummary: (input: UsageSummaryInput) => Effect.Effect<UsageSummary, UsageReadError>;
     readonly refreshRates: Effect.Effect<UsagePricing>;
+    readonly priceTurnUsage: (input: {
+      readonly turnTokenUsage: TurnTokenUsage | undefined;
+      readonly fallbackModel?: string | undefined;
+      readonly reportedCostUsd?: number | null | undefined;
+    }) => Effect.Effect<SettledTurnUsage | undefined>;
   }
 >()("t3/usage/UsageService") {}
 
@@ -1349,7 +1357,28 @@ export const make = Effect.gen(function* () {
     return yield* Deferred.await(deferred);
   });
 
-  return { readSummary, refreshRates, awaitPersisted } as const;
+  const priceTurnUsage = Effect.fn("UsageService.priceTurnUsage")(function* (input: {
+    readonly turnTokenUsage: TurnTokenUsage | undefined;
+    readonly fallbackModel?: string | undefined;
+    readonly reportedCostUsd?: number | null | undefined;
+  }) {
+    if (input.turnTokenUsage === undefined) return undefined;
+    // Load only the cached on-disk rate table so turn settlement never stalls on network I/O.
+    yield* loadSavedRates;
+    const overrides = yield* settingsService.getSettings.pipe(
+      Effect.map((settings) => createOverrideRateTable(settings.usagePriceOverrides)),
+      Effect.catchCause(() => Effect.undefined),
+    );
+    return priceTurnTokenUsage({
+      turnTokenUsage: input.turnTokenUsage,
+      ...(input.fallbackModel !== undefined ? { fallbackModel: input.fallbackModel } : {}),
+      ...(input.reportedCostUsd !== undefined ? { reportedCostUsd: input.reportedCostUsd } : {}),
+      rates,
+      priceOverrides: overrides,
+    });
+  });
+
+  return { readSummary, refreshRates, priceTurnUsage, awaitPersisted } as const;
 });
 
 export const layer = Layer.effect(UsageService, make);

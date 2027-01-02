@@ -993,11 +993,14 @@ function upsertProviderTurn(
   next: OrchestrationV2ProviderTurn,
 ): Array<OrchestrationV2ProviderTurn> {
   const current = turns.find((turn) => turn.id === next.id);
+  const tokenUsage = next.tokenUsage ?? current?.tokenUsage;
+  const turnTokenUsage = next.turnTokenUsage ?? current?.turnTokenUsage;
+  const settledUsage = next.settledUsage ?? current?.settledUsage;
   return upsertById(turns, {
     ...next,
-    ...((next.tokenUsage ?? current?.tokenUsage) === undefined
-      ? {}
-      : { tokenUsage: next.tokenUsage ?? current?.tokenUsage }),
+    ...(tokenUsage === undefined ? {} : { tokenUsage }),
+    ...(turnTokenUsage === undefined ? {} : { turnTokenUsage }),
+    ...(settledUsage === undefined ? {} : { settledUsage }),
   });
 }
 

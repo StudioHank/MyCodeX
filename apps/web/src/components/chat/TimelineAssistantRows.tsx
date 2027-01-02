@@ -25,6 +25,7 @@ import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { TurnUsageBadge } from "../usage/TurnUsageBadge";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
@@ -215,6 +216,9 @@ function AssistantMessageMeta({
 }) {
   const ctx = use(TimelineRowCtx);
   const m = useMessages();
+  const runId = message.runId ?? projectedItem?.item.runId ?? null;
+  const settledUsage =
+    !message.streaming && runId !== null ? ctx.turnUsageByRunId?.get(runId) : undefined;
 
   return (
     <div
@@ -248,6 +252,16 @@ function AssistantMessageMeta({
           {formatDayAwareTimestamp(message.updatedAt, ctx.timestampFormat, undefined, undefined, m)}
         </SharedTooltipTrigger>
       )}
+      {settledUsage ? (
+        <TurnUsageBadge
+          usage={settledUsage}
+          revealClassName={
+            alwaysVisible
+              ? "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100 group-data-[assistant-hovered=true]/assistant:opacity-100"
+              : undefined
+          }
+        />
+      ) : null}
     </div>
   );
 }

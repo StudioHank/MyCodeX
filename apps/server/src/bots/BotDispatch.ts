@@ -17,8 +17,10 @@ import {
   type ProviderDriverKind,
   type ProviderUserInputAnswers,
   type RuntimeRequestId,
+  type SettledTurnUsage,
   type TurnItemId,
 } from "@t3tools/contracts";
+import { sumSettledTurnUsages } from "@t3tools/shared/turnUsage";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -590,6 +592,9 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
     const id = initialCard.id;
     let confirmedDepth = params.initialConfirmedDepth;
 
+    const collectedUsages: SettledTurnUsage[] = [];
+    const accumulatedUsage = () => sumSettledTurnUsages(collectedUsages)?.usage;
+
     const run = Effect.gen(function* () {
       let current = initialCard;
       if (current.status === "needs_confirmation") {
@@ -669,6 +674,9 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
           },
           onDispatchProgress: (text) => publishStreamingText(current.id, dispatchDisplayText(text)),
           onDispatchActivity: (activity) => publishActivity(current.id, activity),
+          onDispatchSettledUsage: (usage) => {
+            collectedUsages.push(usage);
+          },
           onControllerReady: (controller) =>
             Effect.suspend(() => {
               liveEntry.controller = controller;
@@ -722,14 +730,17 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
           ...settled
         } = latest;
         const partial = dispatchDisplayText(result.trim()) || latest.streamingText?.trim() || "";
+        const settledUsage = accumulatedUsage();
         return {
           ...settled,
           ...(settledTurnItems ? { turnItems: settledTurnItems } : {}),
+          ...(settledUsage !== undefined ? { settledUsage } : {}),
           status: "cancelled" as const,
           ...(partial ? { result: partial.slice(0, 24_000) } : {}),
         };
       }
       const settledTurnItems = settleDispatchTurnItems(latest.turnItems, "completed", settledAt);
+      const settledUsage = accumulatedUsage();
       const {
         streamingText: _streamingText,
         startupPhase: _startupPhase,
@@ -743,6 +754,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
       return {
         ...settled,
         ...(settledTurnItems ? { turnItems: settledTurnItems } : {}),
+        ...(settledUsage !== undefined ? { settledUsage } : {}),
         status: "completed" as const,
         result: dispatchDisplayText(result.slice(0, 24_000)),
       };
@@ -770,10 +782,12 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
             ...settled
           } = latest;
           const partial = latest.streamingText?.trim();
+          const settledUsage = accumulatedUsage();
           if (wasCancelled) {
             return {
               ...settled,
               ...(settledTurnItems ? { turnItems: settledTurnItems } : {}),
+              ...(settledUsage !== undefined ? { settledUsage } : {}),
               status: "cancelled" as const,
               ...(partial ? { result: partial.slice(0, 24_000) } : {}),
             };
@@ -788,6 +802,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
           return {
             ...settled,
             ...(settledTurnItems ? { turnItems: settledTurnItems } : {}),
+            ...(settledUsage !== undefined ? { settledUsage } : {}),
             status: "failed" as const,
             failureReason,
             result: partial
@@ -885,6 +900,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
         ...(card.failureReason !== undefined ? { failureReason: card.failureReason } : {}),
         ...(card.result !== undefined ? { result: card.result } : {}),
         ...(card.turnItems?.length ? { turnItems: card.turnItems } : {}),
+        ...(card.settledUsage !== undefined ? { settledUsage: card.settledUsage } : {}),
         ...(card.startedAt !== undefined ? { startedAt: card.startedAt } : {}),
         settledAt: card.updatedAt ?? now,
       };
@@ -895,6 +911,7 @@ export const makeBotDispatch = Effect.fn("BotService.makeDispatch")(function* (s
         result: _result,
         failureReason: _failureReason,
         turnItems: _turnItems,
+        settledUsage: _settledUsage,
         pendingUserInputs: _pendingUserInputs,
         streamingText: _streamingText,
         startupPhase: _startupPhase,

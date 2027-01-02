@@ -5,6 +5,7 @@ import type {
   ProviderApprovalDecision,
   ResponseContextRecord,
   RuntimeRequestId,
+  SettledTurnUsage,
   WorktreeSetupSnapshot,
 } from "@t3tools/contracts";
 import {
@@ -93,6 +94,7 @@ export interface TimelineRowSharedState {
   onForkFromRun:
     | ((input: { readonly sourceThreadId: ThreadId; readonly runId: RunId }) => Promise<void>)
     | undefined;
+  turnUsageByRunId?: ReadonlyMap<RunId, SettledTurnUsage> | undefined;
   onToggleTurnFold: (runId: RunId) => void;
   onToggleAttemptFold: (attemptId: RunAttemptId) => void;
   onFileOpen: (attachment: ChatFileAttachment) => void;

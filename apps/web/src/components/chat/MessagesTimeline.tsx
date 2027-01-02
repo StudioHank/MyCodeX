@@ -288,6 +288,7 @@ interface MessagesTimelineProps {
   ) => void;
   renderHtmlRender?: TimelineRowSharedState["renderHtmlRender"];
   turnItemSource?: TimelineRowSharedState["turnItemSource"];
+  turnUsageByRunId?: TimelineRowSharedState["turnUsageByRunId"];
   /**
    * The thread this one is a subagent or side chat of; `open` is absent when it cannot be
    * opened from here.
@@ -407,6 +408,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onOpenThread,
   renderHtmlRender,
   turnItemSource,
+  turnUsageByRunId,
   parentThreadLink = null,
   workflowOpening = null,
   onForkFromRun,
@@ -1095,6 +1097,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onOpenThread,
     renderHtmlRender,
     turnItemSource,
+    turnUsageByRunId,
     workflowOpening,
     onForkFromRun,
     onToggleTurnFold,
@@ -1588,6 +1591,28 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
     (row.kind === "work-toggle" || row.kind === "work-live" || row.kind === "thinking") &&
     row.expanded === true;
 
+  const isAssistantMessageRow = row.kind === "message" && row.message.role === "assistant";
+  const setPairedAssistantMetaHovered = (
+    currentTarget: HTMLElement,
+    relatedTarget: EventTarget | null,
+    hovered: boolean,
+  ) => {
+    if (!isAssistantMessageRow) return;
+    const messageId = row.message.id;
+    const root = currentTarget.closest("[data-thread-find-root]") ?? document;
+    const selector = `[data-timeline-row-kind="assistant-meta"][data-message-id="${CSS.escape(messageId)}"]`;
+    const metaRow = root.querySelector<HTMLElement>(selector);
+    if (!metaRow) return;
+    if (!hovered && relatedTarget instanceof Node && metaRow.contains(relatedTarget)) {
+      return;
+    }
+    if (hovered) {
+      metaRow.dataset.assistantHovered = "true";
+    } else {
+      delete metaRow.dataset.assistantHovered;
+    }
+  };
+
   return (
     <div
       className={cn(
@@ -1610,11 +1635,19 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
                   row.kind === "tool-output-images"
                 ? "pb-2"
                 : "pb-4",
-        (row.kind === "message" && row.message.role === "assistant") ||
-          row.kind === "assistant-meta"
-          ? "group/assistant"
-          : null,
+        isAssistantMessageRow || row.kind === "assistant-meta" ? "group/assistant" : null,
       )}
+      onPointerEnter={
+        isAssistantMessageRow
+          ? (event) => setPairedAssistantMetaHovered(event.currentTarget, event.relatedTarget, true)
+          : undefined
+      }
+      onPointerLeave={
+        isAssistantMessageRow
+          ? (event) =>
+              setPairedAssistantMetaHovered(event.currentTarget, event.relatedTarget, false)
+          : undefined
+      }
       data-timeline-row-id={row.id}
       data-timeline-row-kind={row.kind}
       data-message-id={

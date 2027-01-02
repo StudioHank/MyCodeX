@@ -33,6 +33,34 @@ export type UsageResolution = typeof UsageResolution.Type;
 export const UsageCostSource = Schema.Literals(["providerReported", "modelPriced", "unpriced"]);
 export type UsageCostSource = typeof UsageCostSource.Type;
 
+export const UsageCostBasis = Schema.Literals([
+  "providerReported",
+  "customOverride",
+  "publicRates",
+  "unpriced",
+]);
+export type UsageCostBasis = typeof UsageCostBasis.Type;
+
+/**
+ * Settled usage for a single completed, interrupted, or failed turn.
+ * `reasoningTokens` is already included in `outputTokens`; `costUsd` is omitted when unpriced.
+ */
+export const SettledTurnUsage = Schema.Struct({
+  uncachedInputTokens: NonNegativeInt,
+  cachedInputTokens: NonNegativeInt,
+  cacheCreationTokens: NonNegativeInt,
+  outputTokens: NonNegativeInt,
+  reasoningTokens: NonNegativeInt,
+  totalTokens: NonNegativeInt,
+  model: Schema.optional(TrimmedNonEmptyString),
+  costUsd: Schema.optional(Schema.Number.check(Schema.isFinite())),
+  costSource: UsageCostSource,
+  costBasis: UsageCostBasis,
+  usageStatus: Schema.optional(Schema.Literals(["complete", "partial"])),
+  hasSubagents: Schema.optional(Schema.Boolean),
+});
+export type SettledTurnUsage = typeof SettledTurnUsage.Type;
+
 /** Sum uncached input, cache reads, and cache writes for input totals; reasoning is already included in output. */
 export const UsageTokenTotals = Schema.Struct({
   uncachedInputTokens: NonNegativeInt,

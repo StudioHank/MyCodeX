@@ -934,3 +934,119 @@ it("shows yellow soft stall warning on stalled running card with manual stop, cl
   await expect.element(screen.getByRole("button", { name: "继续执行" })).toBeDisabled();
   await expect.element(screen.getByRole("button", { name: "重新执行" })).toBeDisabled();
 });
+
+it("keeps settled token usage hidden until hovered, omits it from running cards and closed compact pills", async () => {
+  const envId = EnvironmentId.make("local");
+  const threadId = ThreadId.make("thread_usage");
+  const projectId = ProjectId.make("proj_usage");
+  const messageId = MessageId.make("msg_usage");
+  const botId = BotId.make("bot_ethan");
+  const now = IsoDateTime.make("2026-12-09T09:00:00.000Z");
+  const settledUsage = {
+    uncachedInputTokens: 2_000,
+    cachedInputTokens: 1_000,
+    cacheCreationTokens: 0,
+    outputTokens: 500,
+    reasoningTokens: 100,
+    totalTokens: 3_500,
+    model: "claude-sonnet-4-5",
+    costUsd: 0.02,
+    costSource: "modelPriced" as const,
+    costBasis: "publicRates" as const,
+  };
+
+  mockDirectory.mockReturnValue({
+    bots: [makeBot(botId, "Ethan")],
+    dispatches: [
+      {
+        id: "disp_usage_running",
+        source: { kind: "project", projectId, threadId, messageId },
+        botId,
+        botName: "Ethan",
+        mode: "handoff",
+        origin: "mention",
+        summary: "Running task",
+        status: "running",
+        settledUsage,
+        depth: 1,
+        callChain: [botId],
+        createdAt: now,
+      },
+    ],
+  });
+
+  await using screen = await render(
+    <BotDispatchCards
+      environmentId={envId}
+      sourceKind="project"
+      messageId={messageId}
+      sourceId={threadId}
+    />,
+  );
+  expect(screen.container.querySelector('[data-slot="turn-usage-badge"]')).toBeNull();
+
+  // Closed compact tool-dispatch pill stays compact without embedding the usage badge in summary.
+  mockDirectory.mockReturnValue({
+    bots: [makeBot(botId, "Ethan")],
+    dispatches: [
+      {
+        id: "disp_usage_compact",
+        source: { kind: "project", projectId, threadId, messageId },
+        botId,
+        botName: "Ethan",
+        mode: "ask",
+        origin: "tool",
+        summary: "Compact check",
+        status: "completed",
+        result: "Done",
+        settledUsage,
+        depth: 1,
+        callChain: [botId],
+        createdAt: now,
+      },
+    ],
+  });
+  await screen.rerender(
+    <BotDispatchCards
+      environmentId={envId}
+      sourceKind="project"
+      messageId={messageId}
+      sourceId={threadId}
+    />,
+  );
+  const summary = screen.container.querySelector("summary");
+  expect(summary?.querySelector('[data-slot="turn-usage-badge"]')).toBeNull();
+
+  // Settled mention card renders the badge hidden until hovered.
+  mockDirectory.mockReturnValue({
+    bots: [makeBot(botId, "Ethan")],
+    dispatches: [
+      {
+        id: "disp_usage_done",
+        source: { kind: "project", projectId, threadId, messageId },
+        botId,
+        botName: "Ethan",
+        mode: "handoff",
+        origin: "mention",
+        summary: "Completed task",
+        status: "completed",
+        result: "All done",
+        settledUsage,
+        depth: 1,
+        callChain: [botId],
+        createdAt: now,
+      },
+    ],
+  });
+  await screen.rerender(
+    <BotDispatchCards
+      environmentId={envId}
+      sourceKind="project"
+      messageId={messageId}
+      sourceId={threadId}
+    />,
+  );
+  const badge = screen.getByRole("button", { name: /Token usage:/i });
+  await expect.element(badge).toBeInTheDocument();
+  expect(getComputedStyle(badge.element()).opacity).toBe("0");
+});

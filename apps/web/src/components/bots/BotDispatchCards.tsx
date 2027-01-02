@@ -32,6 +32,7 @@ import { BotAvatar } from "./BotAvatar";
 import { BotDispatchWorkLog } from "./BotDispatchWorkLog";
 import { BotPendingUserInputPanel } from "./BotPendingUserInputPanel";
 import { resolveBotAccentColor } from "./botTheme";
+import { TurnUsageBadge } from "../usage/TurnUsageBadge";
 
 export function BotDispatchCards(props: {
   readonly environmentId: EnvironmentId;
@@ -128,13 +129,22 @@ function PreviousAttemptsHistory({
         {attempts.map((attempt, index) => (
           <div
             key={`${attempt.settledAt}:${attempt.startedAt ?? ""}:${attempt.status}:${attempt.result?.slice(0, 24) ?? ""}`}
-            className="rounded-lg border border-border/50 bg-background px-2.5 py-2"
+            className="group/dispatch-attempt rounded-lg border border-border/50 bg-background px-2.5 py-2"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 text-2xs text-muted-foreground">
               <span className="font-medium text-foreground">
                 #{index + 1} · {formatDispatchAttemptStatus(gt, attempt)}
               </span>
-              <span>{attempt.settledAt}</span>
+              <span className="flex items-center gap-1.5">
+                {attempt.settledUsage ? (
+                  <TurnUsageBadge
+                    usage={attempt.settledUsage}
+                    className="text-2xs"
+                    revealClassName="opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/dispatch-attempt:opacity-100"
+                  />
+                ) : null}
+                <span>{attempt.settledAt}</span>
+              </span>
             </div>
             {attempt.result ? (
               <div className="mt-1.5 text-xs">
@@ -316,7 +326,7 @@ export function BotDispatchCard({
           />
         </summary>
 
-        <section className="bot-bubble-in rounded-3xl rounded-tl-md bg-bot-surface px-4 py-3 text-sm">
+        <section className="group/dispatch-card bot-bubble-in rounded-3xl rounded-tl-md bg-bot-surface px-4 py-3 text-sm">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <BotAvatar {...target} size="xs" />
@@ -324,6 +334,13 @@ export function BotDispatchCard({
               <span className="text-xs text-muted-foreground" role="status">
                 {label}
               </span>
+              {card.settledUsage ? (
+                <TurnUsageBadge
+                  usage={card.settledUsage}
+                  className="text-2xs"
+                  revealClassName="opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/dispatch-card:opacity-100"
+                />
+              ) : null}
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {canAct && card.status === "cancelled" ? (
@@ -387,7 +404,7 @@ export function BotDispatchCard({
   return (
     <section
       className={cn(
-        "bot-bubble-in rounded-3xl bg-bot-surface px-4 py-3.5 text-sm transition-colors",
+        "group/dispatch-card bot-bubble-in rounded-3xl bg-bot-surface px-4 py-3.5 text-sm transition-colors",
         awaitingAction && !isDirectMention && !showConversation && "max-w-md",
       )}
     >
@@ -444,6 +461,16 @@ export function BotDispatchCard({
             >
               {label}
             </span>
+            {card.settledUsage &&
+            (card.status === "completed" ||
+              card.status === "failed" ||
+              card.status === "cancelled") ? (
+              <TurnUsageBadge
+                usage={card.settledUsage}
+                className="text-2xs"
+                revealClassName="opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/dispatch-card:opacity-100"
+              />
+            ) : null}
             {(card.status === "running" || card.status === "queued") && canAct && (
               <button
                 type="button"

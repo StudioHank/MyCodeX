@@ -64,6 +64,7 @@ import { readProjectConversationMessages } from "./ProjectBotCollaboration.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
+import * as UsageService from "../usage/UsageService.ts";
 import * as TextGenerators from "../textGeneration/TextGenerators.ts";
 import type { TextGeneratorImageInput } from "../textGeneration/textGeneratorDrivers.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
@@ -98,6 +99,7 @@ import {
   BOT_MEMORY_INSTRUCTIONS,
   makeBotMemoryTools,
 } from "./BotMemoryTools.ts";
+import { settledUsageFromTurnTokenUsage, sumSettledTurnUsages } from "@t3tools/shared/turnUsage";
 import { BOT_MCP_RELAY_ROUTE_PREFIX } from "./BotToolRelayHttp.ts";
 
 const MAX_KNOWLEDGE_FILES = 12;
@@ -538,6 +540,7 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
       const projectionStoreOption = yield* Effect.serviceOption(ProjectionStoreV2);
       const spawnerOption = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
       const documentTextOption = yield* Effect.serviceOption(DocumentText.DocumentText);
+      const usageServiceOption = yield* Effect.serviceOption(UsageService.UsageService);
 
       const loadTextGeneratorAttachments = Effect.fn("BotRunner.loadTextGeneratorAttachments")(
         function* (attachments: ReadonlyArray<ChatAttachment> | undefined) {
@@ -927,6 +930,7 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
 
         let interruptedByUser = false;
         let activeTurn: OrchestrationV2ProviderTurn | undefined;
+        const turnsById = new Map<string, OrchestrationV2ProviderTurn>();
         let turnStarted = false;
         let turnHasSideEffects = false;
         let turnTerminalSettled = false;
@@ -1038,13 +1042,47 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
           return Fiber.interrupt(fiber).pipe(Effect.ignore);
         });
 
-        const resolveOutcome = (status: BotTurnExecutionOutcome["status"]) =>
-          Effect.suspend(() =>
-            Deferred.succeed(completion, {
-              status,
-              text: latestAssistantText,
-            } as BotTurnExecutionOutcome).pipe(Effect.ignore),
-          );
+        const resolveSettledUsage = Effect.fnUntraced(function* () {
+          const turns = [...turnsById.values()];
+          if (turns.length === 0) return undefined;
+          const pricedTurns = yield* Effect.forEach(turns, (turn) => {
+            if (turn.settledUsage !== undefined) return Effect.succeed(turn.settledUsage);
+            if (turn.turnTokenUsage === undefined) return Effect.undefined;
+            if (usageServiceOption._tag === "None") {
+              return Effect.succeed(
+                settledUsageFromTurnTokenUsage(
+                  turn.turnTokenUsage,
+                  turn.model ?? input.candidate.model,
+                ),
+              );
+            }
+            return usageServiceOption.value
+              .priceTurnUsage({
+                turnTokenUsage: turn.turnTokenUsage,
+                fallbackModel: turn.model ?? input.candidate.model,
+              })
+              .pipe(
+                Effect.orElseSucceed(() =>
+                  settledUsageFromTurnTokenUsage(
+                    turn.turnTokenUsage,
+                    turn.model ?? input.candidate.model,
+                  ),
+                ),
+              );
+          });
+          return sumSettledTurnUsages(pricedTurns)?.usage;
+        });
+
+        const resolveOutcome = Effect.fnUntraced(function* (
+          status: BotTurnExecutionOutcome["status"],
+        ) {
+          const settledUsage = yield* resolveSettledUsage();
+          yield* Deferred.succeed(completion, {
+            status,
+            text: latestAssistantText,
+            ...(settledUsage !== undefined ? { settledUsage } : {}),
+          } as BotTurnExecutionOutcome).pipe(Effect.ignore);
+        });
 
         const controller: BotTurnRuntimeController = {
           trySteer: Effect.fn("BotRunner.trySteer")(
@@ -1350,6 +1388,12 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
                   (latestProviderThread?.id ?? providerThread.id)
               ) {
                 activeTurn = event.providerTurn;
+                if (
+                  event.providerTurn.turnTokenUsage !== undefined ||
+                  event.providerTurn.settledUsage !== undefined
+                ) {
+                  turnsById.set(event.providerTurn.id, event.providerTurn);
+                }
                 if (!isTerminalProviderTurnStatus(event.providerTurn.status)) {
                   yield* touchActivity();
                 }
@@ -1480,11 +1524,13 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
                   const errorMessage =
                     detail && detail.length > 0 ? detail : UNEXPECTED_INTERRUPTION_MESSAGE;
                   if (latestAssistantText.trim()) {
+                    const settledUsage = yield* resolveSettledUsage();
                     yield* Deferred.succeed(completion, {
                       status: "failed",
                       text: latestAssistantText,
                       failureReason: "provider_error",
                       errorMessage,
+                      ...(settledUsage !== undefined ? { settledUsage } : {}),
                     }).pipe(Effect.ignore);
                   } else {
                     if (!turnHasSideEffects && input.progress) {
@@ -1514,12 +1560,17 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
                 interruptedByUser
                   ? resolveOutcome("interrupted")
                   : latestAssistantText.trim()
-                    ? Deferred.succeed(completion, {
-                        status: "failed",
-                        text: latestAssistantText,
-                        failureReason: "provider_error",
-                        errorMessage: "模型事件流意外中断",
-                      }).pipe(Effect.ignore)
+                    ? resolveSettledUsage().pipe(
+                        Effect.flatMap((settledUsage) =>
+                          Deferred.succeed(completion, {
+                            status: "failed",
+                            text: latestAssistantText,
+                            failureReason: "provider_error",
+                            errorMessage: "模型事件流意外中断",
+                            ...(settledUsage !== undefined ? { settledUsage } : {}),
+                          }).pipe(Effect.ignore),
+                        ),
+                      )
                     : Deferred.fail(completion, "模型事件流意外中断").pipe(Effect.ignore),
               ),
             ),
@@ -2076,6 +2127,7 @@ export class BotRunner extends Context.Service<BotRunner, BotRunnerShape>()("t3/
               text: outcome.text.trim() ? `${outcome.text}\n\n${notice}` : notice,
               failureReason: outcome.failureReason ?? "provider_error",
               ...(outcome.errorMessage ? { errorMessage: outcome.errorMessage } : {}),
+              ...(outcome.settledUsage !== undefined ? { settledUsage: outcome.settledUsage } : {}),
             };
           };
 

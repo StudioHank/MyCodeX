@@ -43,6 +43,7 @@ import {
   type BotGroupsSnapshot,
   BotId,
   type BotInterruptSessionInput,
+  type SettledTurnUsage,
   type BotInterruptSessionResult,
   type BotRespondToUserInputInput,
   type BotRespondToUserInputResult,
@@ -156,6 +157,7 @@ export interface BotTurnExecutionOutcome {
   readonly text: string;
   readonly failureReason?: BotExecutionFailureReason;
   readonly errorMessage?: string;
+  readonly settledUsage?: SettledTurnUsage;
 }
 
 export type BotTurnExecutorResult = string | void | BotTurnExecutionOutcome;
@@ -174,6 +176,7 @@ export interface BotTurnExecutionInput {
   readonly onActivity?: (activity: BotDispatchActivityUpdate) => Effect.Effect<void>;
   readonly onDispatchProgress?: (text: string) => Effect.Effect<void>;
   readonly onDispatchActivity?: (activity: BotDispatchActivityUpdate) => Effect.Effect<void>;
+  readonly onDispatchSettledUsage?: (usage: SettledTurnUsage) => void;
   readonly onControllerReady?: (controller: BotTurnRuntimeController) => Effect.Effect<void>;
 }
 
@@ -2395,6 +2398,9 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
             ...(input.onControllerReady ? { onControllerReady: input.onControllerReady } : {}),
           });
           if (returned && typeof returned === "object") {
+            if (returned.settledUsage !== undefined && input.onDispatchSettledUsage) {
+              input.onDispatchSettledUsage(returned.settledUsage);
+            }
             if (returned.status === "failed") {
               return yield* new BotError({
                 message:
@@ -2826,6 +2832,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
             let returnedText = "";
             let failureReason: BotExecutionFailureReason | undefined;
             let errorMessage: string | undefined;
+            let settledUsage: SettledTurnUsage | undefined;
             if (execExit._tag === "Failure") {
               if (handle.interruptRequested) {
                 finalStatus = "interrupted";
@@ -2858,6 +2865,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
                   }
                 }
                 returnedText = returned.text;
+                settledUsage = returned.settledUsage;
               } else {
                 returnedText = typeof returned === "string" ? returned : "";
                 finalStatus = handle.interruptRequested
@@ -2966,6 +2974,7 @@ export class BotService extends Context.Service<BotService, BotServiceShape>()(
                     startedAt: liveSnapshot?.startedAt ?? existingMsg?.startedAt ?? startedAt,
                     completedAt,
                     ...(settledItems && settledItems.length > 0 ? { turnItems: settledItems } : {}),
+                    ...(settledUsage !== undefined ? { settledUsage } : {}),
                     createdAt: existingMsg?.createdAt ?? startedAt,
                   };
                   if (existingIdx >= 0) {

@@ -379,6 +379,10 @@ import {
   shouldOfferResumeCompaction,
 } from "@t3tools/client-runtime/state/context-window";
 import {
+  resolveSessionTurnUsage,
+  resolveTurnUsageByRunId,
+} from "@t3tools/client-runtime/state/turn-usage";
+import {
   MOBILE_COMPOSER_VIEW_TRANSITION_NAME,
   MOBILE_DRAFT_HEADLINE_VIEW_TRANSITION_NAME,
 } from "./chat/draftHeroTransition";
@@ -1614,6 +1618,14 @@ export default function ChatView(props: ChatViewProps) {
     activeThreadLiveTokenUsage,
     activeProviderThread,
   );
+  const turnUsageByRunId =
+    serverProjection === null
+      ? undefined
+      : resolveTurnUsageByRunId(serverProjection.providerTurns, serverProjection.runs);
+  const sessionTurnUsage =
+    serverProjection === null
+      ? null
+      : resolveSessionTurnUsage(serverProjection.providerTurns, serverProjection.runs);
   const pendingBackgroundTasks = deriveThreadPendingBackgroundTasks(serverProjection);
   const activeWorkStartedAt =
     deriveActiveWorkStartedAt(activeActivityRun, activeRuntime, localDispatchStartedAt) ??
@@ -3732,6 +3744,7 @@ export default function ChatView(props: ChatViewProps) {
                   canOperateThread={canOperateThread}
                   threadDetailRef={routeThreadDetailRef}
                   entriesInput={timelineEntriesInput}
+                  turnUsageByRunId={turnUsageByRunId}
                   draftEntries={isServerThread ? null : draftTimelineEntries}
                   activeThreadKey={activeThreadKey}
                   syncing={threadSyncPhase !== null}
@@ -4268,6 +4281,7 @@ export default function ChatView(props: ChatViewProps) {
                     providers: providerStatuses,
                     sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
                     contextWindow: activeContextWindow,
+                    sessionUsage: sessionTurnUsage,
                   }}
                   taskList={findLatestTaskList(serverProjection)}
                 />

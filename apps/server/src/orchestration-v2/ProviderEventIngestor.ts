@@ -8,6 +8,7 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   type ModelSelection,
+  type OrchestrationV2ProviderTurn,
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
@@ -30,6 +31,7 @@ import { modelSelectionsEqual } from "@t3tools/shared/model";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
+import * as UsageService from "../usage/UsageService.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -253,7 +255,28 @@ export const layer: Layer.Layer<
     const agentScope = yield* AgentScope;
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const usageLimitResets = yield* UsageLimitResetFallback;
+    const usageServiceOption = yield* Effect.serviceOption(UsageService.UsageService);
     const scope = yield* Effect.scope;
+
+    const enrichTerminalProviderTurnUsage = Effect.fnUntraced(function* (
+      providerTurn: OrchestrationV2ProviderTurn,
+    ) {
+      if (
+        usageServiceOption._tag === "None" ||
+        providerTurn.settledUsage !== undefined ||
+        providerTurn.turnTokenUsage === undefined ||
+        !["completed", "interrupted", "failed", "cancelled"].includes(providerTurn.status)
+      ) {
+        return providerTurn;
+      }
+      const settledUsage = yield* usageServiceOption.value
+        .priceTurnUsage({
+          turnTokenUsage: providerTurn.turnTokenUsage,
+          ...(providerTurn.model !== undefined ? { fallbackModel: providerTurn.model } : {}),
+        })
+        .pipe(Effect.orElseSucceed(() => undefined));
+      return settledUsage === undefined ? providerTurn : { ...providerTurn, settledUsage };
+    });
 
     const makeDomainEvent =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
@@ -547,14 +570,17 @@ export const layer: Layer.Layer<
                     })),
                   ];
             }
-            case "provider_turn.updated":
+            case "provider_turn.updated": {
+              const enrichedProviderTurn = yield* enrichTerminalProviderTurnUsage(
+                input.event.providerTurn,
+              );
               return [
                 ...(["completed", "interrupted", "failed", "cancelled"].includes(
-                  input.event.providerTurn.status,
+                  enrichedProviderTurn.status,
                 )
                   ? yield* dismissNativeUserInputs(
                       input,
-                      input.event.providerTurn.id,
+                      enrichedProviderTurn.id,
                       input.event.threadId,
                       input.event.retainedRuntimeRequestIds,
                     )
@@ -562,10 +588,11 @@ export const layer: Layer.Layer<
                 yield* makeDomainEvent(input, {
                   type: "provider-turn.updated",
                   ...(input.event.threadId === undefined ? {} : { threadId: input.event.threadId }),
-                  payload: input.event.providerTurn,
-                  nodeId: input.event.providerTurn.nodeId,
+                  payload: enrichedProviderTurn,
+                  nodeId: enrichedProviderTurn.nodeId,
                 }),
               ];
+            }
             case "node.updated":
               // Adapters send an unchanged node again with each text delta. Compare with the
               // stored node, not the last one sent, because the server also writes nodes.

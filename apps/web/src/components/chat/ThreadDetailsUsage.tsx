@@ -23,7 +23,9 @@ import { usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useEnvironmentScope } from "../../state/session";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import type { SessionTurnUsageSummary } from "@t3tools/client-runtime/state/turn-usage";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
+import { formatCompactSessionUsageValue, TurnUsageTooltipContent } from "../usage/TurnUsageBadge";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
@@ -50,6 +52,7 @@ export interface ThreadDetailsUsageInput {
   readonly providers: readonly ServerProvider[];
   readonly sources: UsageLimitSourceSnapshots;
   readonly contextWindow: ContextWindowSnapshot | null;
+  readonly sessionUsage?: SessionTurnUsageSummary | null;
 }
 
 export type UsageTone = "error" | "warning" | null;
@@ -174,6 +177,53 @@ function UsageAccessRow({
         />
       ) : null}
     </>
+  );
+}
+
+/** The thread's cumulative settled token usage across terminal turns. */
+export function ThreadDetailsSessionUsage({
+  summary,
+}: {
+  readonly summary: SessionTurnUsageSummary;
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  const value = formatCompactSessionUsageValue(summary.usage, locale);
+  const ariaValue = gt("{value} across {count} turn(s)", {
+    value,
+    count: summary.reportedTurns,
+  });
+
+  return (
+    <ThreadDetailsSection
+      headingId="thread-details-session-usage-heading"
+      title={gt("Session usage")}
+      showHeading={false}
+    >
+      <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
+        <UsageRow
+          label={gt("Session", { $context: "cumulative thread token usage row label" })}
+          fill={null}
+          tone={null}
+          muted
+          value={value}
+          ariaValue={ariaValue}
+          tooltip={
+            <TurnUsageTooltipContent
+              usage={summary.usage}
+              sessionSummary={{
+                reportedTurns: summary.reportedTurns,
+                totalTerminalTurns: summary.totalTerminalTurns,
+                unreportedTurns: summary.unreportedTurns,
+                pricedTurns: summary.pricedTurns,
+                unpricedTurns: summary.unpricedTurns,
+                models: summary.models,
+              }}
+            />
+          }
+        />
+      </div>
+    </ThreadDetailsSection>
   );
 }
 
