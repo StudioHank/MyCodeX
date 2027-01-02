@@ -1,3 +1,4 @@
+import "~/index.css";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   AuthSourceControlWriteScope,
@@ -470,4 +471,38 @@ it("updates the draft base branch instead of checking out a previous worktree wh
     worktreePath: null,
     envMode: "worktree",
   });
+});
+
+it("scales panel row font sizes with the root interface font size", async () => {
+  using fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain" });
+  const root = document.documentElement;
+  const hadFontSize = root.style.fontSize;
+  using _restoreFontSize = {
+    [Symbol.dispose]: () => {
+      if (hadFontSize) root.style.fontSize = hadFontSize;
+      else root.style.removeProperty("font-size");
+    },
+  };
+  await using _screen = await render(<Panel fixture={fixture} />);
+  const initButton = page.getByRole("button", { name: "Initialize Git" });
+  await expect.element(initButton).toBeVisible();
+  const rowElement = initButton.element();
+
+  const measure = (rootPx: number) => {
+    root.style.fontSize = `${rootPx}px`;
+    return {
+      row: Number.parseFloat(getComputedStyle(rowElement).fontSize),
+      rowHeight: rowElement.getBoundingClientRect().height,
+    };
+  };
+
+  const min = measure(12);
+  const base = measure(16);
+  const max = measure(20);
+
+  expect(min.row).toBeCloseTo(12 * 0.8125, 2);
+  expect(base.row).toBeCloseTo(16 * 0.8125, 2);
+  expect(max.row).toBeCloseTo(20 * 0.8125, 2);
+  expect(min.rowHeight).toBeLessThan(base.rowHeight);
+  expect(base.rowHeight).toBeLessThan(max.rowHeight);
 });

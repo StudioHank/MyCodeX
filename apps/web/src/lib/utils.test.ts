@@ -8,4 +8,8 @@ describe("cn", () => {
       "dark:before:bg-transparent dark:before:bg-composer-seam-below",
     );
   });
+
+  it("keeps text-compact next to a text color", () => {
+    expect(cn("text-compact text-foreground/80")).toBe("text-compact text-foreground/80");
+  });
 });
